@@ -1,3 +1,4 @@
+import { syntaxTree } from "@codemirror/language"
 import type { EditorState } from "@codemirror/state"
 import { EditorView, WidgetType } from "@codemirror/view"
 import type { SyntaxNode } from "@lezer/common"
@@ -159,12 +160,79 @@ export function parseTable(state: EditorState, node: SyntaxNode): TableModel | n
  */
 const REVEALABLE = ".cm-md-hr, .cm-md-table, .cm-md-image"
 
+/** The source range of the cell at `rowIndex`/`cellIndex` of the table at `pos`. */
+function cellAt(
+  state: EditorState,
+  pos: number,
+  rowIndex: number,
+  cellIndex: number,
+): SyntaxNode | null {
+  let table: SyntaxNode | null = syntaxTree(state).resolveInner(pos, 1)
+  while (table && table.name !== "Table") table = table.parent
+
+  const rows: SyntaxNode[] = []
+  for (let child = table?.firstChild ?? null; child; child = child.nextSibling) {
+    // The alignment row is a TableDelimiter and has no cells, so skipping it
+    // here keeps these indices lined up with the rendered table's rows.
+    if (child.name === "TableHeader" || child.name === "TableRow") rows.push(child)
+  }
+
+  const row = rows[rowIndex]
+  if (!row) return null
+
+  let seen = 0
+  for (let cell = row.firstChild; cell; cell = cell.nextSibling) {
+    if (cell.name !== "TableCell") continue
+    if (seen === cellIndex) return cell
+    seen++
+  }
+  return null
+}
+
+/** How far into the cell's text the click landed, in characters. */
+function offsetInCell(cell: Element, event: MouseEvent): number {
+  const doc = cell.ownerDocument as Document & {
+    caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null
+  }
+  const point = doc.caretPositionFromPoint?.(event.clientX, event.clientY)
+  if (point && cell.contains(point.offsetNode)) return point.offset
+  const range = doc.caretRangeFromPoint?.(event.clientX, event.clientY)
+  if (range && cell.contains(range.startContainer)) return range.startOffset
+  return 0
+}
+
+/**
+ * Where a click inside a rendered table belongs in the source.
+ *
+ * A cell renders its source text verbatim, so an offset into the rendered
+ * text is the same offset into the cell's source.
+ */
+function tableClickPosition(
+  view: EditorView,
+  table: Element,
+  target: Element,
+  event: MouseEvent,
+): number {
+  const base = view.posAtDOM(table)
+  const cellEl = target.closest("td, th") as HTMLTableCellElement | null
+  const rowEl = cellEl?.parentElement as HTMLTableRowElement | null
+  if (!cellEl || !rowEl) return base
+
+  const cell = cellAt(view.state, base, rowEl.rowIndex, cellEl.cellIndex)
+  if (!cell) return base
+
+  return cell.from + Math.min(offsetInCell(cellEl, event), cell.to - cell.from)
+}
+
 export const revealWidgetOnClick = EditorView.domEventHandlers({
   mousedown(event, view) {
     const target = event.target as HTMLElement | null
     const widget = target?.closest(REVEALABLE)
     if (!widget) return false
-    view.dispatch({ selection: { anchor: view.posAtDOM(widget) } })
+    const pos = widget.matches(".cm-md-table")
+      ? tableClickPosition(view, widget, target as Element, event)
+      : view.posAtDOM(widget)
+    view.dispatch({ selection: { anchor: pos } })
     return true
   },
 })
