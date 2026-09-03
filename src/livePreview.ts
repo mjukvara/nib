@@ -123,18 +123,26 @@ function build(view: EditorView): { all: DecorationSet; atomic: DecorationSet } 
         }
 
         if (name === "TaskMarker") {
-          const marker = state.doc.sliceString(node.from, node.to)
-          const checked = marker !== "[ ]"
-          // Unlike every other mark, this one is replaced whatever the cursor
-          // is doing. A checkbox that flickers back to `[ ]` as you arrow past
-          // it reads as a glitch, not as a reveal.
-          atomic.push(
-            Decoration.replace({ widget: new CheckboxWidget(checked) }).range(node.from, node.to),
-          )
+          const checked = state.doc.sliceString(node.from, node.to) !== "[ ]"
+
+          // Completion styling tracks the marker, not the reveal: a task stays
+          // done-looking while its source is showing.
           if (checked) {
             deco.push(
               Decoration.line({ class: "cm-md-task-done" }).range(
                 state.doc.lineAt(node.from).from,
+              ),
+            )
+          }
+
+          // Scoped to the marker itself rather than to the parent `Task`, so
+          // the raw `[ ]` comes back when the cursor reaches the box and not
+          // whenever the cursor is somewhere in the item's text.
+          if (!touchesSelection(state, node.from, node.to)) {
+            atomic.push(
+              Decoration.replace({ widget: new CheckboxWidget(checked) }).range(
+                node.from,
+                node.to,
               ),
             )
           }
