@@ -43,7 +43,12 @@ export const followWikiLink: Extension = [
   EditorView.domEventHandlers({
     mousedown(event, view) {
       if (!event.metaKey && !event.ctrlKey) return false
-      const pos = view.posAtCoords({ x: event.clientX, y: event.clientY })
+      // Prefer the DOM over the coordinates. `posAtCoords` depends on the
+      // height map being right, and anything that renders at a size the
+      // editor has not measured yet -- an image, most obviously -- throws it
+      // off for every line below it.
+      const span = (event.target as HTMLElement | null)?.closest(".cm-md-wikilink")
+      const pos = span ? view.posAtDOM(span) : view.posAtCoords({ x: event.clientX, y: event.clientY })
       if (pos === null) return false
       return follow(view, pos)
     },
