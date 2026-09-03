@@ -124,6 +124,8 @@ function buildState(doc: string) {
 
 async function main() {
   view = new EditorView({ state: buildState(""), parent: document.querySelector("#app")! })
+  // Handle for driving the editor from a browser test. Dev builds only.
+  if (import.meta.env.DEV) Object.assign(window, { __view: view })
   window.addEventListener("hashchange", () => void showNote(noteFromHash()))
   await showNote(currentNote)
 }
