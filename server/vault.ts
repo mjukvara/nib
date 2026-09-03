@@ -1,5 +1,5 @@
-import { readFile, writeFile } from "node:fs/promises"
-import { resolve, sep } from "node:path"
+import { readdir, readFile, writeFile } from "node:fs/promises"
+import { relative, resolve, sep } from "node:path"
 import type { Plugin } from "vite"
 
 /**
@@ -21,9 +21,26 @@ export function vault(root: string): Plugin {
     return abs
   }
 
+  /** Every note in the vault, as vault-relative paths. */
+  async function listNotes(dir: string): Promise<string[]> {
+    const notes: string[] = []
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith(".") || entry.name === "node_modules") continue
+      const abs = resolve(dir, entry.name)
+      if (entry.isDirectory()) notes.push(...(await listNotes(abs)))
+      else if (entry.name.endsWith(".md")) notes.push(relative(rootDir, abs))
+    }
+    return notes
+  }
+
   return {
     name: "vault",
     configureServer(server) {
+      server.middlewares.use("/api/notes", async (_req, res) => {
+        res.setHeader("Content-Type", "application/json")
+        res.end(JSON.stringify(await listNotes(rootDir)))
+      })
+
       server.middlewares.use("/api/file", async (req, res) => {
         const url = new URL(req.url ?? "/", "http://localhost")
         const abs = resolveNote(url.searchParams.get("path"))

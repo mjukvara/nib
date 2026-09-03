@@ -178,3 +178,10 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   background: var(--code-bg);
   font-weight: 600;
 }
+
+/* An unresolved wiki link: the note does not exist in the vault yet. */
+.cm-md-wikilink-missing {
+  color: var(--muted);
+  text-decoration: underline dotted;
+  text-underline-offset: 3px;
+}

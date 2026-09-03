@@ -11,6 +11,7 @@ import type { SyntaxNodeRef } from "@lezer/common"
 import { blockPreview, blockRendered } from "./blocks"
 import { CheckboxWidget, toggleTaskOnClick } from "./checkbox"
 import { enterBlockOnArrow } from "./motion"
+import { notesOf, resolveTarget, wikiTarget } from "./notes"
 import { touchesSelection } from "./reveal"
 import { ImageWidget, revealWidgetOnClick } from "./widgets"
 
@@ -32,7 +33,6 @@ const INLINE_CLASS: Record<string, string> = {
   Strikethrough: "cm-md-strike",
   InlineCode: "cm-md-code",
   Link: "cm-md-link",
-  WikiLink: "cm-md-wikilink",
 }
 
 /** Block containers: a class on every line they cover. */
@@ -111,6 +111,16 @@ function build(view: EditorView): { all: DecorationSet; atomic: DecorationSet } 
             }).range(node.from, node.to),
           )
           return false
+        }
+
+        if (name === "WikiLink") {
+          const resolved = resolveTarget(notesOf(state), wikiTarget(state, node.node))
+          deco.push(
+            Decoration.mark({
+              class: resolved ? "cm-md-wikilink" : "cm-md-wikilink cm-md-wikilink-missing",
+            }).range(node.from, node.to),
+          )
+          return // descend: the brackets are children
         }
 
         const heading = HEADING_CLASS[name]
@@ -217,7 +227,8 @@ const livePreviewPlugin = ViewPlugin.fromClass(
         update.docChanged ||
         update.selectionSet ||
         update.viewportChanged ||
-        syntaxTree(update.startState) !== syntaxTree(update.state)
+        syntaxTree(update.startState) !== syntaxTree(update.state) ||
+        notesOf(update.startState) !== notesOf(update.state)
       ) {
         const built = build(update.view)
         this.all = built.all

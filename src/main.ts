@@ -1,22 +1,20 @@
+import { autocompletion } from "@codemirror/autocomplete"
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands"
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown"
-import { languages } from "@codemirror/language-data"
 import { syntaxHighlighting } from "@codemirror/language"
+import { languages } from "@codemirror/language-data"
 import { EditorState } from "@codemirror/state"
-import {
-  EditorView,
-  drawSelection,
-  highlightActiveLine,
-  keymap,
-} from "@codemirror/view"
+import { EditorView, drawSelection, highlightActiveLine, keymap } from "@codemirror/view"
+import { followWikiLink, openNoteHandler } from "./follow"
 import { codeHighlighting } from "./highlight"
 import { livePreview } from "./livePreview"
+import { completeWikiLink, loadNoteIndex, noteIndex, noteIndexField, setNoteIndex } from "./notes"
 import { loadNote, saveNote } from "./vault"
 import { wikiLink } from "./wikilink"
 
 const SAVE_DEBOUNCE_MS = 500
+const DEFAULT_NOTE = "TODO.md"
 
-const note = decodeURIComponent(location.hash.slice(1)) || "TODO.md"
 const statusEl = document.querySelector<HTMLElement>("#status")!
 
 function status(text: string, state: "idle" | "pending" | "error" = "idle") {
@@ -24,61 +22,110 @@ function status(text: string, state: "idle" | "pending" | "error" = "idle") {
   statusEl.dataset.state = state
 }
 
-let saveTimer: ReturnType<typeof setTimeout> | undefined
+// --- saving ---------------------------------------------------------------
 
-function scheduleSave(text: string) {
-  status("unsaved", "pending")
+let saveTimer: ReturnType<typeof setTimeout> | undefined
+// The note is carried alongside the text: a save can still be pending when
+// navigation changes which note is open, and it belongs to the old one.
+let pending: { note: string; text: string } | null = null
+
+async function flushSave() {
   clearTimeout(saveTimer)
-  saveTimer = setTimeout(async () => {
-    try {
-      await saveNote(note, text)
-      status(`saved ${new Date().toLocaleTimeString()}`)
-    } catch (err) {
-      status(String(err), "error")
-    }
-  }, SAVE_DEBOUNCE_MS)
+  saveTimer = undefined
+  const job = pending
+  if (!job) return
+  pending = null
+  try {
+    await saveNote(job.note, job.text)
+    status(`saved ${new Date().toLocaleTimeString()}`)
+  } catch (err) {
+    status(String(err), "error")
+  }
 }
 
-const autosave = EditorView.updateListener.of((update) => {
-  if (update.docChanged) scheduleSave(update.state.doc.toString())
-})
+function scheduleSave(note: string, text: string) {
+  pending = { note, text }
+  status("unsaved", "pending")
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(() => void flushSave(), SAVE_DEBOUNCE_MS)
+}
 
-async function main() {
-  let doc: string
+// --- navigation -----------------------------------------------------------
+
+const noteFromHash = () => decodeURIComponent(location.hash.slice(1)) || DEFAULT_NOTE
+
+let currentNote = noteFromHash()
+let knownNotes: string[] = []
+let view: EditorView
+
+function openNote(path: string) {
+  const encoded = encodeURIComponent(path)
+  if (location.hash.slice(1) === encoded) void showNote(path)
+  else location.hash = encoded // the hashchange listener does the rest
+}
+
+async function showNote(path: string) {
+  await flushSave()
+  currentNote = path
+
+  let doc: string | null
   try {
-    doc = await loadNote(note)
+    doc = await loadNote(path)
   } catch (err) {
     status(String(err), "error")
     return
   }
 
-  const state = EditorState.create({
+  view.setState(buildState(doc ?? ""))
+  // setState discards the old field values, so the index has to be put back.
+  view.dispatch({ effects: setNoteIndex.of(knownNotes) })
+  view.focus()
+  status(doc === null ? `${path} (new)` : path)
+  void refreshIndex()
+}
+
+async function refreshIndex() {
+  await loadNoteIndex(view)
+  knownNotes = view.state.field(noteIndexField)
+}
+
+// --- editor ---------------------------------------------------------------
+
+function buildState(doc: string) {
+  return EditorState.create({
     doc,
     extensions: [
       history(),
       drawSelection(),
       highlightActiveLine(),
+      autocompletion(),
       EditorView.lineWrapping,
       // `base` matters: the default is plain CommonMark, without GFM
       // strikethrough or task lists. This also installs markdownKeymap, which
       // gives list continuation on Enter for free.
-      // `codeLanguages` is lazily imported per language, so this costs a
-      // network round trip on first use rather than bundle size up front.
       markdown({
         base: markdownLanguage,
         codeLanguages: languages,
         extensions: [wikiLink],
       }),
+      markdownLanguage.data.of({ autocomplete: completeWikiLink }),
       syntaxHighlighting(codeHighlighting),
+      noteIndex,
       livePreview,
-      autosave,
+      followWikiLink,
+      openNoteHandler.of(openNote),
+      EditorView.updateListener.of((update) => {
+        if (update.docChanged) scheduleSave(currentNote, update.state.doc.toString())
+      }),
       keymap.of([...defaultKeymap, ...historyKeymap]),
     ],
   })
-
-  const view = new EditorView({ state, parent: document.querySelector("#app")! })
-  view.focus()
-  status(note)
 }
 
-main()
+async function main() {
+  view = new EditorView({ state: buildState(""), parent: document.querySelector("#app")! })
+  window.addEventListener("hashchange", () => void showNote(noteFromHash()))
+  await showNote(currentNote)
+}
+
+void main()

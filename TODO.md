@@ -25,8 +25,13 @@ block layout and it needs them before it measures.
 
 ## Next
 
-- [ ] Wiki link autocompletion from the vault index
-- [ ] Follow a `[[link]]` on click and on `Enter`
+- [x] Wiki link autocompletion from the vault index
+- [x] Follow a `[[link]]`. Bound to `Mod-click` and `Mod-Enter`, not to a
+      plain click or `Enter`: both already mean something inside a link,
+      and a link has to stay editable text.
+- [x] Unresolved links are marked, and following one opens a note that is
+      created when it is first edited
+- [ ] `[[Note|alias]]` -- the alias is not parsed or hidden yet
 
 ## Editor core
 
@@ -41,7 +46,7 @@ block layout and it needs them before it measures.
 Cheap compared to the editor. None of it is interesting until the editing
 feels right.
 
-- [ ] Open arbitrary notes, not just the one in `location.hash`
+- [x] Open arbitrary notes, by hash or by following a link
 - [ ] Quick switcher
 - [ ] Backlinks, computed at index time
 - [ ] Search, shelling out to ripgrep
@@ -110,4 +115,5 @@ An image:
 ![alt](demo.svg)
 
 And the inline set: **strong**, *emphasis*, ~~strikethrough~~, `code`,
-an [inline link](https://codemirror.net), and a [[wiki link]].
+an [inline link](https://codemirror.net), a resolved [[TODO]], and an
+unresolved [[wiki link]].
