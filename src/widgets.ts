@@ -33,11 +33,17 @@ export class ImageWidget extends WidgetType {
     return other.url === this.url && other.alt === this.alt
   }
 
-  toDOM() {
+  toDOM(view: EditorView) {
     const img = document.createElement("img")
     img.className = "cm-md-image"
-    img.src = this.url
     img.alt = this.alt
+    // An image has no height until it loads, and the editor measures the
+    // widget when it renders it. Without re-measuring afterwards the height
+    // map stays wrong for as long as the note is open, and every coordinate
+    // below the image maps to the wrong position -- clicks included.
+    img.addEventListener("load", () => view.requestMeasure())
+    img.addEventListener("error", () => view.requestMeasure())
+    img.src = this.url
     return img
   }
 

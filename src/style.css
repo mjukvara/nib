@@ -156,7 +156,8 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 }
 
 .cm-md-image {
-  display: block;
+  display: inline-block;
+  vertical-align: top;
   max-width: 100%;
   border-radius: 4px;
   margin: 0.3em 0;
