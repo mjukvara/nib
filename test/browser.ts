@@ -79,6 +79,16 @@ await page.waitForTimeout(400)
 const hash = decodeURIComponent(new URL(page.url()).hash.slice(1))
 check(hash.length > 0, "mod-click follows a wiki link", `${label} -> ${hash || "(nothing)"}`)
 
+// Mod-click on an inline link opens it externally.
+const external = page.locator(".cm-md-link").first()
+await external.scrollIntoViewIfNeeded()
+const [popup] = await Promise.all([
+  page.waitForEvent("popup", { timeout: 3000 }).catch(() => null),
+  external.click({ modifiers: ["Control"] }),
+])
+check(popup !== null, "mod-click opens an inline link", popup ? popup.url() : "(no window opened)")
+await popup?.close()
+
 await browser.close()
 console.log(failures.length ? `\n${failures.length} failing` : "\nall checks passed")
 process.exit(failures.length ? 1 : 0)

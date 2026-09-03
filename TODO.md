@@ -31,6 +31,8 @@ block layout and it needs them before it measures.
       and a link has to stay editable text.
 - [x] Unresolved links are marked, and following one opens a note that is
       created when it is first edited
+- [x] Follow an inline `[text](url)` too: external schemes open in a new
+      tab, a relative `.md` target opens as a note
 - [ ] `[[Note|alias]]` -- the alias is not parsed or hidden yet
 
 ## Editor core
@@ -59,8 +61,11 @@ feels right.
       program loses one side.
 - [ ] `502 kB` bundle, mostly the markdown grammar's embedded HTML
       sublanguage. Trim once it matters.
-- [ ] No test coverage. The decoration builder needs an `EditorView`, so it
-      would have to be split from the view to be testable headlessly.
+- [x] Browser checks in `test/browser.ts` for the layout-dependent
+      behaviour a DOM stub cannot see. Run with `bun run check:browser`
+      against a running dev server.
+- [ ] No coverage of the decoration builder itself. It needs an
+      `EditorView`, so it would have to be split from the view first.
 - [ ] `blocks.ts` walks the whole syntax tree on every keystroke. A
       StateField has no viewport to restrict it to, so this needs a real
       answer before large notes.
