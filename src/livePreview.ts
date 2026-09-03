@@ -11,7 +11,7 @@ import type { SyntaxNodeRef } from "@lezer/common"
 import { blockPreview, blockRendered } from "./blocks"
 import { CheckboxWidget, toggleTaskOnClick } from "./checkbox"
 import { touchesSelection } from "./reveal"
-import { ImageWidget } from "./widgets"
+import { ImageWidget, revealWidgetOnClick } from "./widgets"
 
 /**
  * Live preview, in one idea:
@@ -230,4 +230,9 @@ const livePreviewPlugin = ViewPlugin.fromClass(
   },
 )
 
-export const livePreview: Extension = [blockPreview, livePreviewPlugin, toggleTaskOnClick]
+export const livePreview: Extension = [
+  blockPreview,
+  livePreviewPlugin,
+  toggleTaskOnClick,
+  revealWidgetOnClick,
+]

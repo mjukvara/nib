@@ -1,5 +1,5 @@
 import type { EditorState } from "@codemirror/state"
-import { WidgetType } from "@codemirror/view"
+import { EditorView, WidgetType } from "@codemirror/view"
 import type { SyntaxNode } from "@lezer/common"
 
 export class HorizontalRuleWidget extends WidgetType {
@@ -11,6 +11,12 @@ export class HorizontalRuleWidget extends WidgetType {
     const hr = document.createElement("hr")
     hr.className = "cm-md-hr"
     return hr
+  }
+
+  // Without this the editor discards events originating inside the widget,
+  // and the click handler below never runs.
+  ignoreEvent() {
+    return false
   }
 }
 
@@ -32,6 +38,12 @@ export class ImageWidget extends WidgetType {
     img.src = this.url
     img.alt = this.alt
     return img
+  }
+
+  // Without this the editor discards events originating inside the widget,
+  // and the click handler below never runs.
+  ignoreEvent() {
+    return false
   }
 }
 
@@ -82,6 +94,12 @@ export class TableWidget extends WidgetType {
 
     return table
   }
+
+  // Without this the editor discards events originating inside the widget,
+  // and the click handler below never runs.
+  ignoreEvent() {
+    return false
+  }
 }
 
 function cellsOf(state: EditorState, row: SyntaxNode): string[] {
@@ -131,3 +149,22 @@ export function parseTable(state: EditorState, node: SyntaxNode): TableModel | n
   if (!header.length && !body.length) return null
   return { source: state.doc.sliceString(node.from, node.to), aligns, header, body }
 }
+
+/**
+ * Put the cursor into a rendered widget when it is clicked.
+ *
+ * A replaced range draws no text, so there is nothing for the editor's own
+ * hit-testing to land on -- without this a rule or a table can be looked at
+ * but never entered, and so never edited.
+ */
+const REVEALABLE = ".cm-md-hr, .cm-md-table, .cm-md-image"
+
+export const revealWidgetOnClick = EditorView.domEventHandlers({
+  mousedown(event, view) {
+    const target = event.target as HTMLElement | null
+    const widget = target?.closest(REVEALABLE)
+    if (!widget) return false
+    view.dispatch({ selection: { anchor: view.posAtDOM(widget) } })
+    return true
+  },
+})
