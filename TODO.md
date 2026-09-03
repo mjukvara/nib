@@ -5,24 +5,31 @@ else is support.
 
 Editing this file in the editor itself is the smoke test.
 
+## Block elements
+
+Block decorations live in a StateField, not the view plugin. CodeMirror
+rejects block decorations from plugins because they change the document's
+block layout and it needs them before it measures.
+
+- [x] Hide code fences
+- [x] Syntax highlighting inside fenced code
+- [x] Tables
+- [x] Inline images
+- [x] Horizontal rules as a drawn line
+- [ ] Arrow-key and selection behaviour across widget boundaries. Verified
+      structurally, but vertical motion needs real layout, so it has only
+      been checked headlessly.
+- [ ] Render inline markdown inside table cells. Cells are plain text now.
+- [ ] Show the language of a fenced block once its fence line is hidden
+
 ## Next
 
-Block widgets are the next real chunk, and they are a different mechanism
-from what exists today: `Decoration.replace` with a **widget**, plus cursor
-navigation *around* the widget rather than through it.
-
-- [ ] Hide code fences and render the block as a widget
-- [ ] Syntax highlighting inside fenced code (`codeLanguages` in `markdown()`)
-- [ ] Tables
-- [ ] Inline images
-- [ ] Horizontal rules as a drawn line
-- [ ] Arrow-key and selection behaviour across widget boundaries
+- [ ] Wiki link autocompletion from the vault index
+- [ ] Follow a `[[link]]` on click and on `Enter`
 
 ## Editor core
 
 - [x] Task checkboxes: hide `[ ]`, draw a real checkbox, toggle on click
-- [ ] Wiki link autocompletion from the vault index
-- [ ] Follow a `[[link]]` on click and on `Enter`
 - [ ] Style list bullets without hiding them, the way Obsidian does
 - [ ] Audit what `markdownKeymap` already covers before writing list handling
 - [ ] IME / composition testing -- widgets are the usual thing that breaks it
@@ -48,6 +55,11 @@ feels right.
       sublanguage. Trim once it matters.
 - [ ] No test coverage. The decoration builder needs an `EditorView`, so it
       would have to be split from the view to be testable headlessly.
+- [ ] `blocks.ts` walks the whole syntax tree on every keystroke. A
+      StateField has no viewport to restrict it to, so this needs a real
+      answer before large notes.
+- [ ] Image URLs resolve against the page, not against the note, so images
+      break as soon as notes live in subfolders.
 
 ## Decisions
 
