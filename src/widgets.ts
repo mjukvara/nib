@@ -3,6 +3,21 @@ import type { EditorState } from "@codemirror/state"
 import { EditorView, WidgetType } from "@codemirror/view"
 import type { SyntaxNode } from "@lezer/common"
 
+/**
+ * Wrap a widget so its spacing can be padding.
+ *
+ * Widgets must not carry margins. The editor sizes a widget from its element
+ * box, which excludes margins, so any margin is height the height map never
+ * learns about -- it accumulates down the document and throws off every
+ * coordinate below it.
+ */
+function spaced(child: HTMLElement, className: string): HTMLElement {
+  const wrap = document.createElement("div")
+  wrap.className = `cm-md-block ${className}`
+  wrap.appendChild(child)
+  return wrap
+}
+
 export class HorizontalRuleWidget extends WidgetType {
   eq() {
     return true
@@ -11,7 +26,7 @@ export class HorizontalRuleWidget extends WidgetType {
   toDOM() {
     const hr = document.createElement("hr")
     hr.className = "cm-md-hr"
-    return hr
+    return spaced(hr, "cm-md-rule-block")
   }
 
   // Without this the editor discards events originating inside the widget,
@@ -99,7 +114,7 @@ export class TableWidget extends WidgetType {
       cells.forEach((text, i) => row.appendChild(cell(text, i, "td")))
     }
 
-    return table
+    return spaced(table, "cm-md-table-block")
   }
 
   // Without this the editor discards events originating inside the widget,
@@ -164,7 +179,7 @@ export function parseTable(state: EditorState, node: SyntaxNode): TableModel | n
  * hit-testing to land on -- without this a rule or a table can be looked at
  * but never entered, and so never edited.
  */
-const REVEALABLE = ".cm-md-hr, .cm-md-table, .cm-md-image"
+const REVEALABLE = ".cm-md-block, .cm-md-image"
 
 /** The source range of the cell at `rowIndex`/`cellIndex` of the table at `pos`. */
 function cellAt(
@@ -215,11 +230,10 @@ function offsetInCell(cell: Element, event: MouseEvent): number {
  */
 function tableClickPosition(
   view: EditorView,
-  table: Element,
+  base: number,
   target: Element,
   event: MouseEvent,
 ): number {
-  const base = view.posAtDOM(table)
   const cellEl = target.closest("td, th") as HTMLTableCellElement | null
   const rowEl = cellEl?.parentElement as HTMLTableRowElement | null
   if (!cellEl || !rowEl) return base
@@ -235,9 +249,10 @@ export const revealWidgetOnClick = EditorView.domEventHandlers({
     const target = event.target as HTMLElement | null
     const widget = target?.closest(REVEALABLE)
     if (!widget) return false
-    const pos = widget.matches(".cm-md-table")
-      ? tableClickPosition(view, widget, target as Element, event)
-      : view.posAtDOM(widget)
+    const base = view.posAtDOM(widget)
+    const pos = widget.querySelector(".cm-md-table")
+      ? tableClickPosition(view, base, target as Element, event)
+      : base
     view.dispatch({ selection: { anchor: pos } })
     return true
   },
