@@ -20,7 +20,7 @@ navigation *around* the widget rather than through it.
 
 ## Editor core
 
-- [ ] Task checkboxes: hide `[ ]`, draw a real checkbox, toggle on click
+- [x] Task checkboxes: hide `[ ]`, draw a real checkbox, toggle on click
 - [ ] Wiki link autocompletion from the vault index
 - [ ] Follow a `[[link]]` on click and on `Enter`
 - [ ] Style list bullets without hiding them, the way Obsidian does

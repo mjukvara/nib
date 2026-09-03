@@ -98,3 +98,33 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   max-width: 60vw;
   text-align: right;
 }
+
+/* --- task checkboxes ----------------------------------------------------- */
+
+.cm-md-checkbox {
+  appearance: none;
+  width: 0.95em;
+  height: 0.95em;
+  margin: 0;
+  vertical-align: -0.1em;
+  border: 1.5px solid var(--muted);
+  border-radius: 3px;
+  background: transparent;
+  cursor: pointer;
+}
+.cm-md-checkbox:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+.cm-md-checkbox:checked::after {
+  content: "";
+  display: block;
+  width: 0.22em;
+  height: 0.5em;
+  margin: 0.03em 0 0 0.3em;
+  border: solid var(--bg);
+  border-width: 0 2px 2px 0;
+  transform: rotate(43deg);
+}
+
+.cm-md-task-done { color: var(--muted); }

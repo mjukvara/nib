@@ -1,5 +1,5 @@
 import { syntaxTree } from "@codemirror/language"
-import type { EditorState, Range } from "@codemirror/state"
+import type { EditorState, Extension, Range } from "@codemirror/state"
 import {
   Decoration,
   EditorView,
@@ -8,6 +8,7 @@ import {
   type ViewUpdate,
 } from "@codemirror/view"
 import type { SyntaxNodeRef } from "@lezer/common"
+import { CheckboxWidget, toggleTaskOnClick } from "./checkbox"
 
 /**
  * Live preview, in one idea:
@@ -81,10 +82,10 @@ function eachLine(state: EditorState, from: number, to: number, fn: (start: numb
   }
 }
 
-function build(view: EditorView): { all: DecorationSet; hidden: DecorationSet } {
+function build(view: EditorView): { all: DecorationSet; atomic: DecorationSet } {
   const state = view.state
   const deco: Range<Decoration>[] = []
-  const hidden: Range<Decoration>[] = []
+  const atomic: Range<Decoration>[] = []
 
   for (const { from, to } of view.visibleRanges) {
     syntaxTree(state).iterate({
@@ -121,6 +122,25 @@ function build(view: EditorView): { all: DecorationSet; hidden: DecorationSet } 
           return // descend: the marks to hide are children
         }
 
+        if (name === "TaskMarker") {
+          const marker = state.doc.sliceString(node.from, node.to)
+          const checked = marker !== "[ ]"
+          // Unlike every other mark, this one is replaced whatever the cursor
+          // is doing. A checkbox that flickers back to `[ ]` as you arrow past
+          // it reads as a glitch, not as a reveal.
+          atomic.push(
+            Decoration.replace({ widget: new CheckboxWidget(checked) }).range(node.from, node.to),
+          )
+          if (checked) {
+            deco.push(
+              Decoration.line({ class: "cm-md-task-done" }).range(
+                state.doc.lineAt(node.from).from,
+              ),
+            )
+          }
+          return
+        }
+
         if (!MARKS.has(name)) return
 
         const parent = node.node.parent
@@ -133,36 +153,36 @@ function build(view: EditorView): { all: DecorationSet; hidden: DecorationSet } 
         let end = node.to
         // `# ` and `> ` swallow their trailing space, or the text stays indented.
         if (LINE_SCOPED.has(name) && state.doc.sliceString(end, end + 1) === " ") end++
-        if (end > node.from) hidden.push(hide.range(node.from, end))
+        if (end > node.from) atomic.push(hide.range(node.from, end))
 
         return
       },
     })
   }
 
-  // Hidden ranges must also land in `all`, or they render as plain text.
+  // Replaced ranges must also land in `all`, or they render as plain text.
   return {
-    all: Decoration.set(deco.concat(hidden), true),
-    hidden: Decoration.set(hidden, true),
+    all: Decoration.set(deco.concat(atomic), true),
+    atomic: Decoration.set(atomic, true),
   }
 }
 
-export const livePreview = ViewPlugin.fromClass(
+const livePreviewPlugin = ViewPlugin.fromClass(
   class {
     all: DecorationSet
-    hidden: DecorationSet
+    atomic: DecorationSet
 
     constructor(view: EditorView) {
       const built = build(view)
       this.all = built.all
-      this.hidden = built.hidden
+      this.atomic = built.atomic
     }
 
     update(update: ViewUpdate) {
       if (update.docChanged || update.selectionSet || update.viewportChanged) {
         const built = build(update.view)
         this.all = built.all
-        this.hidden = built.hidden
+        this.atomic = built.atomic
       }
     }
   },
@@ -171,6 +191,8 @@ export const livePreview = ViewPlugin.fromClass(
     // Only the *replaced* ranges are atomic. Making the styled spans atomic too
     // would turn every bold run into a single uncrossable block.
     provide: (plugin) =>
-      EditorView.atomicRanges.of((view) => view.plugin(plugin)?.hidden ?? Decoration.none),
+      EditorView.atomicRanges.of((view) => view.plugin(plugin)?.atomic ?? Decoration.none),
   },
 )
+
+export const livePreview: Extension = [livePreviewPlugin, toggleTaskOnClick]
