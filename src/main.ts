@@ -1,5 +1,7 @@
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands"
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown"
+import { languages } from "@codemirror/language-data"
+import { syntaxHighlighting } from "@codemirror/language"
 import { EditorState } from "@codemirror/state"
 import {
   EditorView,
@@ -7,6 +9,7 @@ import {
   highlightActiveLine,
   keymap,
 } from "@codemirror/view"
+import { codeHighlighting } from "./highlight"
 import { livePreview } from "./livePreview"
 import { loadNote, saveNote } from "./vault"
 import { wikiLink } from "./wikilink"
@@ -59,7 +62,14 @@ async function main() {
       // `base` matters: the default is plain CommonMark, without GFM
       // strikethrough or task lists. This also installs markdownKeymap, which
       // gives list continuation on Enter for free.
-      markdown({ base: markdownLanguage, extensions: [wikiLink] }),
+      // `codeLanguages` is lazily imported per language, so this costs a
+      // network round trip on first use rather than bundle size up front.
+      markdown({
+        base: markdownLanguage,
+        codeLanguages: languages,
+        extensions: [wikiLink],
+      }),
+      syntaxHighlighting(codeHighlighting),
       livePreview,
       autosave,
       keymap.of([...defaultKeymap, ...historyKeymap]),

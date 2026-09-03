@@ -5,6 +5,15 @@
   --accent: #3b6ea5;
   --rule: #e6e2da;
   --code-bg: #f2efe9;
+  --code-keyword: #8250a8;
+  --code-string: #2c7a4b;
+  --code-number: #a8560a;
+  --code-comment: #8d8880;
+  --code-type: #1a7a86;
+  --code-function: #2d5fa8;
+  --code-property: #3b6ea5;
+  --code-punctuation: #6f6a62;
+  --code-meta: #a8560a;
   color-scheme: light dark;
 }
 
@@ -16,6 +25,15 @@
     --accent: #8fb4dd;
     --rule: #302e2a;
     --code-bg: #262421;
+    --code-keyword: #c39ae0;
+    --code-string: #8fce9b;
+    --code-number: #e0a86a;
+    --code-comment: #6f6a62;
+    --code-type: #74c7d4;
+    --code-function: #8fb4dd;
+    --code-property: #9ec4e8;
+    --code-punctuation: #8a857c;
+    --code-meta: #e0a86a;
   }
 }
 
