@@ -141,18 +141,21 @@ function build(view: EditorView): { all: DecorationSet; atomic: DecorationSet } 
           return // descend: the marks to hide are children
         }
 
-        if (name === "TaskMarker") {
-          const checked = state.doc.sliceString(node.from, node.to) !== "[ ]"
-
-          // Completion styling tracks the marker, not the reveal: a task stays
-          // done-looking while its source is showing.
-          if (checked) {
-            deco.push(
-              Decoration.line({ class: "cm-md-task-done" }).range(
-                state.doc.lineAt(node.from).from,
-              ),
+        if (name === "Task") {
+          // Styling is driven from `Task` rather than from the marker so that
+          // it covers an item's continuation lines. `Task` stops before a
+          // nested list, so a checked parent does not grey out its children.
+          const marker = node.node.getChild("TaskMarker")
+          if (marker && state.doc.sliceString(marker.from, marker.to) !== "[ ]") {
+            eachLine(state, node.from, node.to, (start) =>
+              deco.push(Decoration.line({ class: "cm-md-task-done" }).range(start)),
             )
           }
+          return
+        }
+
+        if (name === "TaskMarker") {
+          const checked = state.doc.sliceString(node.from, node.to) !== "[ ]"
 
           // Scoped to the marker itself rather than to the parent `Task`, so
           // the raw `[ ]` comes back when the cursor reaches the box and not
