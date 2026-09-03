@@ -205,7 +205,16 @@ const livePreviewPlugin = ViewPlugin.fromClass(
     }
 
     update(update: ViewUpdate) {
-      if (update.docChanged || update.selectionSet || update.viewportChanged) {
+      // The tree check is not optional. Parsing continues after the view is
+      // created and as it scrolls, and a parse-progress transaction changes
+      // neither the document nor the selection -- without this, decorations
+      // for anything not yet parsed never appear.
+      if (
+        update.docChanged ||
+        update.selectionSet ||
+        update.viewportChanged ||
+        syntaxTree(update.startState) !== syntaxTree(update.state)
+      ) {
         const built = build(update.view)
         this.all = built.all
         this.atomic = built.atomic

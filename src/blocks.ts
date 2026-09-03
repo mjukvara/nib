@@ -77,11 +77,13 @@ function build(state: EditorState): DecorationSet {
   return Decoration.set(deco, true)
 }
 
-const blockField = StateField.define<DecorationSet>({
+/** Exported so tests can inspect the decorations without a rendered view. */
+export const blockField = StateField.define<DecorationSet>({
   create: (state) => build(state),
   update(value, tr) {
     const selectionMoved = !tr.startState.selection.eq(tr.state.selection)
-    if (tr.docChanged || selectionMoved) return build(tr.state)
+    const treeChanged = syntaxTree(tr.state) !== syntaxTree(tr.startState)
+    if (tr.docChanged || selectionMoved || treeChanged) return build(tr.state)
     return value.map(tr.changes)
   },
   provide: (field) => EditorView.decorations.from(field),
