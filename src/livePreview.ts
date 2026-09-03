@@ -8,7 +8,10 @@ import {
   type ViewUpdate,
 } from "@codemirror/view"
 import type { SyntaxNodeRef } from "@lezer/common"
+import { blockPreview, blockRendered } from "./blocks"
 import { CheckboxWidget, toggleTaskOnClick } from "./checkbox"
+import { touchesSelection } from "./reveal"
+import { ImageWidget } from "./widgets"
 
 /**
  * Live preview, in one idea:
@@ -59,10 +62,6 @@ const MARKS = new Set([
 /** Marks revealed by touching anywhere on the line, not just the node. */
 const LINE_SCOPED = new Set(["HeaderMark", "QuoteMark"])
 
-function touchesSelection(state: EditorState, from: number, to: number): boolean {
-  return state.selection.ranges.some((r) => r.from <= to && r.to >= from)
-}
-
 /** The range the cursor must touch for `node`'s syntax to be revealed. */
 function revealScope(node: SyntaxNodeRef, state: EditorState): { from: number; to: number } {
   if (LINE_SCOPED.has(node.name)) {
@@ -93,6 +92,25 @@ function build(view: EditorView): { all: DecorationSet; atomic: DecorationSet } 
       to,
       enter: (node) => {
         const name = node.name
+
+        if (name === "Table" && blockRendered(state, node.from, node.to)) return false
+
+        if (name === "Image") {
+          if (touchesSelection(state, node.from, node.to)) return false
+          const marks = node.node.getChildren("LinkMark")
+          const url = node.node.getChild("URL")
+          // `![` and `]` bracket the alt text, which is not a node of its own.
+          if (!url || marks.length < 2) return false
+          atomic.push(
+            Decoration.replace({
+              widget: new ImageWidget(
+                state.doc.sliceString(url.from, url.to),
+                state.doc.sliceString(marks[0].to, marks[1].from),
+              ),
+            }).range(node.from, node.to),
+          )
+          return false
+        }
 
         const heading = HEADING_CLASS[name]
         if (heading) {
@@ -203,4 +221,4 @@ const livePreviewPlugin = ViewPlugin.fromClass(
   },
 )
 
-export const livePreview: Extension = [livePreviewPlugin, toggleTaskOnClick]
+export const livePreview: Extension = [blockPreview, livePreviewPlugin, toggleTaskOnClick]
