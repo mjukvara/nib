@@ -1,6 +1,8 @@
 import { defineConfig } from "vite"
+import { vault } from "./server/vault"
 
 export default defineConfig({
+  plugins: [vault(".")],
   server: {
     // Bind IPv4 loopback explicitly. Vite's default `localhost` resolves to
     // ::1 on some hosts, which silently breaks `ssh -L …:127.0.0.1:5173`.

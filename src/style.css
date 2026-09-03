@@ -80,3 +80,21 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   font-size: 0.85em;
   background: var(--code-bg);
 }
+
+/* --- save indicator ------------------------------------------------------ */
+
+#status {
+  position: fixed;
+  right: 1rem;
+  bottom: 0.9rem;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  color: var(--muted);
+  pointer-events: none;
+}
+#status[data-state="pending"] { color: var(--accent); }
+#status[data-state="error"] {
+  color: #c0392b;
+  max-width: 60vw;
+  text-align: right;
+}

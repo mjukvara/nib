@@ -8,23 +8,67 @@ import {
   keymap,
 } from "@codemirror/view"
 import { livePreview } from "./livePreview"
-import { sample } from "./sample"
+import { loadNote, saveNote } from "./vault"
 import { wikiLink } from "./wikilink"
 
-const state = EditorState.create({
-  doc: sample,
-  extensions: [
-    history(),
-    drawSelection(),
-    highlightActiveLine(),
-    EditorView.lineWrapping,
-    // `base` matters: the default is plain CommonMark, without GFM strikethrough
-    // or task lists. This also installs markdownKeymap, which gives list
-    // continuation on Enter for free.
-    markdown({ base: markdownLanguage, extensions: [wikiLink] }),
-    livePreview,
-    keymap.of([...defaultKeymap, ...historyKeymap]),
-  ],
+const SAVE_DEBOUNCE_MS = 500
+
+const note = decodeURIComponent(location.hash.slice(1)) || "TODO.md"
+const statusEl = document.querySelector<HTMLElement>("#status")!
+
+function status(text: string, state: "idle" | "pending" | "error" = "idle") {
+  statusEl.textContent = text
+  statusEl.dataset.state = state
+}
+
+let saveTimer: ReturnType<typeof setTimeout> | undefined
+
+function scheduleSave(text: string) {
+  status("unsaved", "pending")
+  clearTimeout(saveTimer)
+  saveTimer = setTimeout(async () => {
+    try {
+      await saveNote(note, text)
+      status(`saved ${new Date().toLocaleTimeString()}`)
+    } catch (err) {
+      status(String(err), "error")
+    }
+  }, SAVE_DEBOUNCE_MS)
+}
+
+const autosave = EditorView.updateListener.of((update) => {
+  if (update.docChanged) scheduleSave(update.state.doc.toString())
 })
 
-new EditorView({ state, parent: document.querySelector("#app")! })
+async function main() {
+  let doc: string
+  try {
+    doc = await loadNote(note)
+  } catch (err) {
+    status(String(err), "error")
+    return
+  }
+
+  const state = EditorState.create({
+    doc,
+    extensions: [
+      history(),
+      drawSelection(),
+      highlightActiveLine(),
+      EditorView.lineWrapping,
+      // `base` matters: the default is plain CommonMark, without GFM
+      // strikethrough or task lists. This also installs markdownKeymap, which
+      // gives list continuation on Enter for free.
+      markdown({ base: markdownLanguage, extensions: [wikiLink] }),
+      livePreview,
+      autosave,
+      keymap.of([...defaultKeymap, ...historyKeymap]),
+    ],
+  })
+
+  const view = new EditorView({ state, parent: document.querySelector("#app")! })
+  view.focus()
+  status(note)
+}
+
+main()
