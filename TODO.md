@@ -17,8 +17,9 @@ block layout and it needs them before it measures.
 - [x] Inline images
 - [x] Horizontal rules as a drawn line
 - [x] Click a rendered widget to put the cursor in it and reveal its source
-- [ ] Arrow-key motion across widget boundaries. Vertical motion needs real
-      layout, so it cannot be checked headlessly.
+- [x] Arrow-key motion lands on a rendered block instead of stepping over
+      it. The landing logic is tested; the `moveVertically` call it builds
+      on needs real layout, so that part is unchecked.
 - [ ] Render inline markdown inside table cells. Cells are plain text now.
 - [ ] Show the language of a fenced block once its fence line is hidden
 

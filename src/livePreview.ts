@@ -10,6 +10,7 @@ import {
 import type { SyntaxNodeRef } from "@lezer/common"
 import { blockPreview, blockRendered } from "./blocks"
 import { CheckboxWidget, toggleTaskOnClick } from "./checkbox"
+import { enterBlockOnArrow } from "./motion"
 import { touchesSelection } from "./reveal"
 import { ImageWidget, revealWidgetOnClick } from "./widgets"
 
@@ -235,4 +236,5 @@ export const livePreview: Extension = [
   livePreviewPlugin,
   toggleTaskOnClick,
   revealWidgetOnClick,
+  enterBlockOnArrow,
 ]
