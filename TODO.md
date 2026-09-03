@@ -76,3 +76,37 @@ See [slint#1325](https://github.com/slint-ui/slint/issues/1325). Revisit if
 that changes.
 
 **Tauri over Electron** when this gets packaged.
+
+## Rendering check
+
+Nothing below is roadmap. It is here so that opening this file exercises
+every element the editor knows how to draw. Put the cursor in any of them
+to see the source come back.
+
+A fenced block, with the fences hidden and the contents highlighted:
+
+```ts
+export function touchesSelection(state: EditorState, from: number, to: number) {
+  return state.selection.ranges.some((r) => r.from <= to && r.to >= from)
+}
+```
+
+A table, including alignment:
+
+| element | mechanism | reveals on |
+|---------|-----------|-----------:|
+| `**bold**` | inline mark | touch |
+| `[ ]` | inline widget | touch |
+| table | block widget | selection inside |
+| fence | hidden line | selection inside |
+
+A horizontal rule:
+
+---
+
+An image:
+
+![alt](demo.svg)
+
+And the inline set: **strong**, *emphasis*, ~~strikethrough~~, `code`,
+an [inline link](https://codemirror.net), and a [[wiki link]].
