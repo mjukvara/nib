@@ -1,5 +1,5 @@
 import { defineConfig } from "vite"
-import { vault } from "./server/vault"
+import { vault } from "./server/vault.ts"
 
 export default defineConfig({
   // The vault is a directory of its own, so notes written in the app do
