@@ -34,7 +34,7 @@ block layout and it needs them before it measures.
       created when it is first edited
 - [x] Follow an inline `[text](url)` too: external schemes open in a new
       tab, a relative `.md` target opens as a note
-- [ ] `[[Note|alias]]` -- the alias is not parsed or hidden yet
+- [x] `[[Note|alias]]` renders the alias and resolves the target
 
 ## Editor core
 
@@ -124,5 +124,5 @@ An image:
 ![alt](demo.svg)
 
 And the inline set: **strong**, *emphasis*, ~~strikethrough~~, `code`,
-an [inline link](https://codemirror.net), a resolved [[TODO]], and an
-unresolved [[wiki link]].
+an [inline link](https://codemirror.net), a resolved [[TODO]], an aliased
+[[TODO|link with its own text]], and an unresolved [[wiki link]].

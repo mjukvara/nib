@@ -32,11 +32,18 @@ export async function loadNoteIndex(view: EditorView): Promise<void> {
   view.dispatch({ effects: setNoteIndex.of(await res.json()) })
 }
 
-/** The text between `[[` and `]]`. */
+/**
+ * The note a wiki link names: the text between `[[` and either the alias
+ * pipe or `]]`.
+ *
+ * With a well formed alias the pipe is its own mark, so the slice is already
+ * just the target. Splitting again catches the half-typed shapes -- `[[x|]]`
+ * on the way to an alias -- where the pipe is still ordinary text.
+ */
 export function wikiTarget(state: EditorState, node: SyntaxNode): string {
   const marks = node.getChildren("WikiLinkMark")
   if (marks.length < 2) return ""
-  return state.doc.sliceString(marks[0].to, marks[1].from).trim()
+  return state.doc.sliceString(marks[0].to, marks[1].from).split("|")[0].trim()
 }
 
 const stripExtension = (path: string) => path.replace(/\.md$/, "")
@@ -62,6 +69,8 @@ export function targetPath(target: string): string {
 export function completeWikiLink(context: CompletionContext): CompletionResult | null {
   const before = context.matchBefore(/\[\[[^\]\n]*/)
   if (!before) return null
+  // Past the pipe the text is an alias, which is prose, not a note name.
+  if (before.text.includes("|")) return null
 
   return {
     from: before.from + 2,

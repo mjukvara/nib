@@ -56,6 +56,7 @@ const MARKS = new Set([
   "QuoteMark",
   "LinkMark",
   "WikiLinkMark",
+  "WikiLinkTarget",
   "URL",
   "LinkTitle",
 ])
