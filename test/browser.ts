@@ -7,7 +7,7 @@
  *
  *   bun run test/browser.ts            # CHROME_PATH overrides the binary
  */
-import { existsSync, rmSync, unlinkSync } from "node:fs"
+import { existsSync, readFileSync, rmSync, unlinkSync } from "node:fs"
 import { chromium } from "playwright"
 
 const APP_URL = process.env.MD_URL ?? "http://127.0.0.1:5173/"
@@ -740,6 +740,45 @@ try {
     (await page.inputValue("#note-title")) === RENAMED && existsSync(renamedFile),
     "escape abandons a title edit",
   )
+
+  // Links pointing at the note follow it.
+  const REFERRER = "browser-check-referrer"
+  const referrerFile = `${process.env.HOME}/md/notes/${REFERRER}.md`
+  if (existsSync(referrerFile)) unlinkSync(referrerFile)
+  try {
+    await page.keyboard.press("Control+o")
+    await page.waitForTimeout(250)
+    await page.keyboard.type(REFERRER)
+    await page.keyboard.press("Enter")
+    await page.waitForTimeout(400)
+    // Lower case and an alias: neither survives a plain text replacement.
+    await page.keyboard.type(`see [[${RENAMED.toLowerCase()}]] and [[${RENAMED}|a label]]`)
+    await page.waitForTimeout(1300)
+
+    await page.keyboard.press("Control+o")
+    await page.waitForTimeout(250)
+    await page.keyboard.type(RENAMED)
+    await page.keyboard.press("Enter")
+    await page.waitForTimeout(700)
+
+    const FINAL = "browser-check-final"
+    await page.fill("#note-title", FINAL)
+    await page.keyboard.press("Enter")
+    await page.waitForTimeout(1400)
+
+    const referrer = readFileSync(referrerFile, "utf8")
+    check(
+      referrer === `see [[${FINAL}]] and [[${FINAL}|a label]]`,
+      "links pointing at a renamed note are repointed",
+      JSON.stringify(referrer),
+    )
+    if (existsSync(`${process.env.HOME}/md/notes/${FINAL}.md`)) {
+      unlinkSync(`${process.env.HOME}/md/notes/${FINAL}.md`)
+    }
+  } finally {
+    if (existsSync(referrerFile)) unlinkSync(referrerFile)
+  }
+
 } finally {
   for (const f of [renamedFile, sourceFile]) if (existsSync(f)) unlinkSync(f)
 }

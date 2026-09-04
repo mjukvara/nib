@@ -41,12 +41,10 @@ block layout and it needs them before it measures.
 
 - [x] The note's name shown above it and editable, which renames the file.
       A name with a slash in it moves the note
-- [ ] Rewrite the links pointing at a note when it is renamed. Nothing
-      does now, so `[[old name]]` elsewhere silently stops resolving. The
-      backlinks are already known, so it is a rewrite of those notes rather
-      than a search -- but a link can be written `[[Old Name|alias]]` or
-      with different case, so the replacement has to go through the parser
-      rather than through a string swap
+- [x] Renaming a note repoints the links that named it, through the
+      parser rather than by replacing text -- a link can be written
+      `[[old name]]` in any case, or `[[Old Name|with a label]]` whose
+      label is not part of the target
 
 ## Editor core
 

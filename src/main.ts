@@ -14,6 +14,7 @@ import {
   completeWikiLink,
   loadLinks,
   loadNoteIndex,
+  resolveTarget,
   noteIndex,
   noteIndexField,
   setNoteIndex,
@@ -24,6 +25,7 @@ import { openSearch } from "./search"
 import { applySidebarLayout, reloadSidebarState, renderSidebar, toggleSidebar } from "./sidebar"
 import { noteOpened, noteRenamed, recentNotes } from "./recent"
 import { setStorageNamespace } from "./storage"
+import { rewriteWikiLinks } from "./rewrite"
 import { mountTitle, showTitle } from "./title"
 import { openSwitcher } from "./switcher"
 import {
@@ -108,6 +110,8 @@ async function renameCurrent(title: string) {
     return
   }
 
+  const updated = await repointLinks(currentNote, target)
+
   positionRenamed(currentNote, target)
   noteRenamed(currentNote, target)
   currentNote = target
@@ -117,9 +121,37 @@ async function renameCurrent(title: string) {
   window.history.replaceState(null, "", `#${encodeURIComponent(target)}`)
 
   showTitle(titleOf(target))
-  status(target)
+  status(updated ? `${target} - ${updated} link${updated === 1 ? "" : "s"} updated` : target)
   await refreshIndex()
   view.focus()
+}
+
+/**
+ * Point every link that named `from` at `to`.
+ *
+ * The vault index still describes the note under its old name at this point,
+ * which is what makes a link written `[[todo]]` recognisable as one that
+ * meant it. Returns how many links were changed.
+ */
+async function repointLinks(from: string, to: string): Promise<number> {
+  const name = titleOf(to)
+  let changed = 0
+  try {
+    const links = await loadLinks()
+    for (const note of backlinksFor(links, knownNotes, from)) {
+      const text = await loadNote(note)
+      if (text === null) continue
+      const rewritten = rewriteWikiLinks(text, (t) => resolveTarget(knownNotes, t) === from, name)
+      if (!rewritten.changed) continue
+      await saveNote(note, rewritten.text)
+      changed += rewritten.changed
+    }
+  } catch (err) {
+    // The rename itself has already happened, so this is a note about the
+    // links rather than a failure of the rename.
+    status(`renamed, but links were not updated: ${err}`, "error")
+  }
+  return changed
 }
 
 let currentNote = noteFromHash()
