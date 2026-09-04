@@ -185,20 +185,6 @@ function buildState(doc: string) {
         // Tab nests list items. It deliberately does nothing to a plain
         // line: indenting one changes what the markdown means.
         indentListItem,
-        {
-          key: "Mod-b",
-          run: () => {
-            toggleSidebar()
-            return true
-          },
-        },
-        {
-          key: "Mod-o",
-          run: () => {
-            void showSwitcher()
-            return true
-          },
-        },
       ]),
       keymap.of([...defaultKeymap, ...historyKeymap]),
     ],
@@ -211,6 +197,21 @@ async function main() {
   view = new EditorView({ state: buildState(""), parent: document.querySelector("#app")! })
   // Handle for driving the editor from a browser test. Dev builds only.
   if (import.meta.env.DEV) Object.assign(window, { __view: view })
+  // On the document, not in the editor's keymap. A binding there only fires
+  // while the editor has focus, so clicking the tree and pressing Mod-B gave
+  // you the browser's bookmark bar instead.
+  window.addEventListener("keydown", (event) => {
+    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return
+    const key = event.key.toLowerCase()
+    if (key === "b") {
+      event.preventDefault()
+      toggleSidebar()
+    } else if (key === "o") {
+      event.preventDefault()
+      void showSwitcher()
+    }
+  })
+
   window.addEventListener("hashchange", () => void showNote(noteFromHash()))
   // Leaving the page is the case this exists for, and it is the one moment
   // there is no chance to save asynchronously.

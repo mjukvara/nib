@@ -460,6 +460,35 @@ try {
     "the open note is marked",
   )
 
+  // The shortcut has to work with the focus anywhere, not only in the text:
+  // clicking the tree and pressing it gave the browser's bookmark bar.
+  await page.locator(".md-tree-heading").click()
+  await page.waitForTimeout(150)
+  const focusedOutside = await page.evaluate(
+    () => !document.querySelector(".cm-content")?.contains(document.activeElement),
+  )
+  check(focusedOutside, "clicking the tree takes focus out of the editor")
+  await page.keyboard.press("Control+b")
+  await page.waitForTimeout(250)
+  check(
+    !(await page.locator("#sidebar").isVisible()),
+    "mod-b works with the focus outside the editor",
+  )
+  await page.keyboard.press("Control+b")
+  await page.waitForTimeout(250)
+  check(await page.locator("#sidebar").isVisible(), "and toggles back")
+
+  // Same for the palette, which would otherwise be the browser's file dialog.
+  await page.locator(".md-tree-heading").click()
+  await page.keyboard.press("Control+o")
+  await page.waitForTimeout(250)
+  check(
+    await page.locator(".md-switcher").isVisible(),
+    "mod-o works with the focus outside the editor",
+  )
+  await page.keyboard.press("Escape")
+  await page.waitForTimeout(200)
+
   await page.keyboard.press("Control+b")
   await page.waitForTimeout(200)
   check(!(await page.locator("#sidebar").isVisible()), "mod-b hides the sidebar")
