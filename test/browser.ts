@@ -7,12 +7,18 @@
  *
  *   bun run test/browser.ts            # CHROME_PATH overrides the binary
  */
+import { existsSync, unlinkSync } from "node:fs"
 import { chromium } from "playwright"
 
 const APP_URL = process.env.MD_URL ?? "http://127.0.0.1:5173/"
 const CHROME =
   process.env.CHROME_PATH ??
   `${process.env.HOME}/.cache/ms-playwright/chromium-1208/chrome-linux64/chrome`
+
+/** A note this check creates. Named so it cannot collide with a real one. */
+const PROBE = "browser-check-probe"
+const probeFile = `${process.env.HOME}/md/${PROBE}.md`
+if (existsSync(probeFile)) unlinkSync(probeFile)
 
 const failures: string[] = []
 const check = (ok: boolean, label: string, detail = "") => {
@@ -175,14 +181,14 @@ check((await page.locator(".md-switcher").count()) === 0, "escape closes the swi
 // write a file until the note is edited.
 await page.keyboard.press("Control+o")
 await page.waitForTimeout(200)
-await page.keyboard.type("Scratch note")
+await page.keyboard.type(PROBE)
 await page.waitForTimeout(200)
 const last = await page.locator(".md-switcher-item").last().textContent()
 check(last?.includes("new") === true, "an unmatched name offers to create it", JSON.stringify(last))
 await page.keyboard.press("Enter")
 await page.waitForTimeout(500)
 const opened = decodeURIComponent(page.url().split("#")[1] ?? "")
-check(opened === "Scratch note.md", "creating opens the new note", opened)
+check(opened === `${PROBE}.md`, "creating opens the new note", opened)
 check(
   (await page.textContent("#status"))?.includes("(new)") === true,
   "a note that does not exist yet is marked new",
@@ -190,6 +196,34 @@ check(
 )
 const listed = await (await page.request.get(`${APP_URL}api/notes`)).json()
 check(!listed.includes("Scratch note.md"), "opening it did not write a file", JSON.stringify(listed))
+
+// A note created since the palette last opened has to show up in it, and a
+// note opened a moment ago has to rank above one that was not.
+// The note the palette created above is still open, and still unwritten.
+try {
+  await page.keyboard.type("written by the browser check")
+  await page.waitForTimeout(1200) // past the autosave debounce
+  check(existsSync(probeFile), "editing a new note writes it")
+
+  await page.keyboard.press("Control+o")
+  await page.waitForTimeout(300)
+  await page.keyboard.type("TODO")
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(600)
+
+  await page.keyboard.press("Control+o")
+  await page.waitForTimeout(400)
+  const listed = await page.locator(".md-switcher-item").allTextContents()
+  check(
+    listed.some((item) => item.startsWith(PROBE)),
+    "a note created since the last open appears in the palette",
+    JSON.stringify(listed),
+  )
+  await page.keyboard.press("Escape")
+  await page.waitForTimeout(200)
+} finally {
+  if (existsSync(probeFile)) unlinkSync(probeFile)
+}
 
 // Position survives a reload, which is what coming back from a followed
 // link actually is.

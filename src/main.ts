@@ -40,6 +40,9 @@ async function flushSave() {
   try {
     await saveNote(job.note, job.text)
     status(`saved ${new Date().toLocaleTimeString()}`)
+    // A save can be the moment a note starts existing, and links to it stay
+    // marked unresolved until the index knows about it.
+    if (!knownNotes.includes(job.note)) void refreshIndex()
   } catch (err) {
     status(String(err), "error")
   }
@@ -107,7 +110,11 @@ async function showNote(path: string) {
   void refreshIndex()
 }
 
-function showSwitcher() {
+async function showSwitcher() {
+  // The vault can change without this tab doing anything -- another window,
+  // another program -- so the list is fetched when the palette opens rather
+  // than whenever a note last happened to be opened.
+  await refreshIndex()
   openSwitcher({
     notes: knownNotes,
     onPick: (path) => openNote(path),
@@ -154,7 +161,7 @@ function buildState(doc: string) {
         {
           key: "Mod-o",
           run: () => {
-            showSwitcher()
+            void showSwitcher()
             return true
           },
         },
