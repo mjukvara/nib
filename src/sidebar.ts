@@ -126,6 +126,8 @@ export function applySidebarLayout() {
 interface Options {
   notes: string[]
   current: string
+  /** Notes that link to the one open, shown under the tree. */
+  backlinks: string[]
   onOpen: (path: string) => void
 }
 
@@ -155,7 +157,7 @@ export function renderSidebar(options: Options) {
   heading.className = "md-tree-heading"
   heading.textContent = "notes"
 
-  host.replaceChildren(heading, list)
+  host.replaceChildren(heading, list, ...backlinkSection(options))
 }
 
 function item(node: TreeNode, options: Options): HTMLLIElement {
@@ -196,3 +198,25 @@ function item(node: TreeNode, options: Options): HTMLLIElement {
   return li
 }
 
+/** The notes pointing at this one. Absent rather than empty when there are none. */
+function backlinkSection(options: Options): HTMLElement[] {
+  if (!options.backlinks.length) return []
+
+  const heading = document.createElement("div")
+  heading.className = "md-tree-heading md-backlinks-heading"
+  heading.textContent = `linked from ${options.backlinks.length}`
+
+  const list = document.createElement("ul")
+  list.className = "md-tree"
+  for (const path of options.backlinks) {
+    const li = document.createElement("li")
+    const row = document.createElement("button")
+    row.type = "button"
+    row.className = "md-tree-file"
+    row.textContent = stripExtension(path)
+    row.addEventListener("click", () => options.onOpen(path))
+    li.appendChild(row)
+    list.appendChild(li)
+  }
+  return [heading, list]
+}

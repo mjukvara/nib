@@ -588,6 +588,40 @@ check(
   `${where} -> line ${landed.number} ${JSON.stringify(landed.text)}`,
 )
 
+// Backlinks: a note that links here is listed under the tree.
+const LINKER = "browser-check-linker"
+const linkerFile = `${process.env.HOME}/md/notes/${LINKER}.md`
+if (existsSync(linkerFile)) unlinkSync(linkerFile)
+try {
+  await page.keyboard.press("Control+o")
+  await page.waitForTimeout(250)
+  await page.keyboard.type(LINKER)
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(400)
+  await page.keyboard.type("points at [[TODO]] from here")
+  await page.waitForTimeout(1300)
+  check(existsSync(linkerFile), "the linking note was written")
+
+  await page.keyboard.press("Control+o")
+  await page.waitForTimeout(300)
+  await page.keyboard.type("TODO")
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(1200)
+
+  const heading = await page.locator(".md-backlinks-heading").textContent()
+  const listed = await page.locator(".md-backlinks-heading + .md-tree .md-tree-file").allTextContents()
+  check(listed.includes(LINKER), "a note linking here is listed as a backlink", `${heading}: ${JSON.stringify(listed)}`)
+
+  await page.locator(".md-backlinks-heading + .md-tree .md-tree-file", { hasText: LINKER }).click()
+  await page.waitForTimeout(500)
+  check(
+    decodeURIComponent(page.url().split("#")[1] ?? "") === `${LINKER}.md`,
+    "clicking a backlink opens it",
+  )
+} finally {
+  if (existsSync(linkerFile)) unlinkSync(linkerFile)
+}
+
 // Position survives a reload, which is what coming back from a followed
 // link actually is.
 await page.goto(APP_URL, { waitUntil: "networkidle" })

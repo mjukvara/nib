@@ -9,7 +9,16 @@ import { followLink, openNoteHandler, openUrlHandler } from "./follow"
 import { codeHighlighting } from "./highlight"
 import { emptyItemOutdent, indentListItem } from "./indent"
 import { livePreview } from "./livePreview"
-import { completeWikiLink, loadNoteIndex, noteIndex, noteIndexField, setNoteIndex } from "./notes"
+import {
+  backlinksFor,
+  completeWikiLink,
+  loadLinks,
+  loadNoteIndex,
+  noteIndex,
+  noteIndexField,
+  setNoteIndex,
+  type LinkMap,
+} from "./notes"
 import { restorePosition, savePosition } from "./position"
 import { openSearch } from "./search"
 import { applySidebarLayout, renderSidebar, toggleSidebar } from "./sidebar"
@@ -68,6 +77,7 @@ let currentNote = noteFromHash()
 // whose content has not been put in the editor yet.
 let loadedNote: string | null = null
 let knownNotes: string[] = []
+let knownLinks: LinkMap = {}
 // Consumed by the next note that opens, so a search hit lands on its line.
 let pendingLine: number | null = null
 let view: EditorView
@@ -152,12 +162,19 @@ async function refreshIndex() {
   await loadNoteIndex(view)
   knownNotes = view.state.field(noteIndexField)
   drawSidebar()
+  // Links are a second walk of the vault, so they are not waited on: the
+  // tree is useful before the backlinks arrive.
+  void loadLinks().then((links) => {
+    knownLinks = links
+    drawSidebar()
+  })
 }
 
 function drawSidebar() {
   renderSidebar({
     notes: knownNotes,
     current: currentNote,
+    backlinks: backlinksFor(knownLinks, knownNotes, currentNote),
     onOpen: (path) => {
       openNote(path)
       view.focus()

@@ -82,3 +82,24 @@ export function completeWikiLink(context: CompletionContext): CompletionResult |
   }
 }
 
+/** Wiki-link targets found in each note, as note -> targets. */
+export type LinkMap = Record<string, string[]>
+
+export async function loadLinks(): Promise<LinkMap> {
+  const res = await fetch("/api/links")
+  if (!res.ok) return {}
+  return (await res.json()) as LinkMap
+}
+
+/**
+ * The notes that link to `target`.
+ *
+ * Targets are resolved the same way following a link resolves them, so a
+ * link written `[[todo]]` counts as a mention of `TODO.md`.
+ */
+export function backlinksFor(links: LinkMap, notes: string[], target: string): string[] {
+  return Object.entries(links)
+    .filter(([from, targets]) => from !== target && targets.some((t) => resolveTarget(notes, t) === target))
+    .map(([from]) => from)
+    .sort((a, b) => a.localeCompare(b))
+}

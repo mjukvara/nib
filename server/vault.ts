@@ -79,6 +79,29 @@ export function vault(root: string): Plugin {
     }
   }
 
+  /** Every `[[wiki link]]` in the vault, as note -> targets. */
+  async function links(): Promise<Record<string, string[]>> {
+    try {
+      const { stdout } = await run(
+        "rg",
+        ["--no-heading", "--color=never", "--only-matching", "--glob=*.md", "--", "\\[\\[[^\\]\\n|]+", rootDir],
+        { maxBuffer: 8 << 20 },
+      )
+      const out: Record<string, string[]> = {}
+      for (const row of stdout.split("\n")) {
+        if (!row) continue
+        const match = /^(.*?):\[\[(.*)$/.exec(row)
+        if (!match) continue
+        const from = relative(rootDir, match[1]!)
+        ;(out[from] ??= []).push(match[2]!.trim())
+      }
+      return out
+    } catch (err) {
+      if ((err as { code?: number }).code === 1) return {}
+      throw err
+    }
+  }
+
   return {
     name: "vault",
     configureServer(server) {
@@ -87,6 +110,16 @@ export function vault(root: string): Plugin {
         res.setHeader("Content-Type", "application/json")
         try {
           res.end(JSON.stringify(await search(url.searchParams.get("q") ?? "", 200)))
+        } catch (err) {
+          res.statusCode = 500
+          res.end(JSON.stringify({ error: String(err) }))
+        }
+      })
+
+      server.middlewares.use("/api/links", async (_req, res) => {
+        res.setHeader("Content-Type", "application/json")
+        try {
+          res.end(JSON.stringify(await links()))
         } catch (err) {
           res.statusCode = 500
           res.end(JSON.stringify({ error: String(err) }))

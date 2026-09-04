@@ -68,7 +68,8 @@ feels right.
 - [x] A file tree in a sidebar, on `Mod-b` or the button beside it. Built
       from the note index, so it never disagrees with the palette -- which
       does mean a directory holding no notes does not appear
-- [ ] Backlinks, computed at index time
+- [x] Backlinks, under the tree. Resolved the way following a link
+      resolves, so `[[todo]]` counts as a mention of `TODO.md`
 - [x] Search on `Mod-Shift-F`, shelling out to ripgrep. A hit opens its
       note at its line
 - [ ] Replace the dev-server middleware in `server/vault.ts` with a Tauri
