@@ -7,7 +7,7 @@
  *
  *   bun run test/browser.ts            # CHROME_PATH overrides the binary
  */
-import { existsSync, unlinkSync } from "node:fs"
+import { existsSync, rmSync, unlinkSync } from "node:fs"
 import { chromium } from "playwright"
 
 const APP_URL = process.env.MD_URL ?? "http://127.0.0.1:5173/"
@@ -458,6 +458,13 @@ const marker = await page.evaluate(() => {
   return pos
 })
 await page.waitForTimeout(600)
+// What has to survive is where the caret sits on screen. Total document
+// height is not stable across a reload -- the editor measures lazily, so
+// regions it has not visited are estimated -- which makes a raw scroll
+// offset the wrong thing to compare.
+const caretBefore = await page.evaluate(
+  () => (window as any).__view.coordsAtPos((window as any).__view.state.selection.main.head)?.top ?? -1,
+)
 const scrolledTo = await page.evaluate(() => window.scrollY || (window as any).__view.scrollDOM.scrollTop)
 
 await page.reload({ waitUntil: "networkidle" })
@@ -465,14 +472,19 @@ await page.waitForSelector(".cm-content")
 await page.waitForTimeout(900)
 const after = await page.evaluate(() => {
   const view = (window as any).__view
-  return { head: view.state.selection.main.head, top: window.scrollY || view.scrollDOM.scrollTop }
+  return {
+    head: view.state.selection.main.head,
+    top: window.scrollY || view.scrollDOM.scrollTop,
+    caretTop: view.coordsAtPos(view.state.selection.main.head)?.top ?? -1,
+  }
 })
 check(after.head === marker, "cursor position survives a reload", `${after.head} vs ${marker}`)
 check(
-  Math.abs(after.top - scrolledTo) <= 40,
-  "scroll position survives a reload",
-  `${Math.round(after.top)} vs ${Math.round(scrolledTo)}`,
+  Math.abs(after.caretTop - caretBefore) <= 30,
+  "the caret comes back to the same place on screen",
+  `${Math.round(after.caretTop)} vs ${Math.round(caretBefore)}`,
 )
+check(after.top > 0, "the note reopens scrolled, not at the top", `${Math.round(after.top)}`)
 check(scrolledTo > 0, "the probe actually scrolled", `top ${Math.round(scrolledTo)}`)
 
 await browser.close()

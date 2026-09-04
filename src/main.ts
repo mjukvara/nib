@@ -107,8 +107,10 @@ async function showNote(path: string) {
   view.dispatch({ effects: setNoteIndex.of(knownNotes) })
   loadedNote = path
   noteOpened(path)
-  restorePosition(path, view)
+  // Focus first: focusing scrolls the caret into view, which would undo a
+  // scroll position restored before it.
   view.focus()
+  restorePosition(path, view)
   status(doc === null ? `${path} (new)` : path)
   void refreshIndex()
 }

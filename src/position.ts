@@ -1,5 +1,6 @@
+import { forceParsing } from "@codemirror/language"
 import { EditorSelection } from "@codemirror/state"
-import type { EditorView } from "@codemirror/view"
+import { EditorView } from "@codemirror/view"
 
 /**
  * Where you were in a note, remembered across reloads.
@@ -11,13 +12,17 @@ import type { EditorView } from "@codemirror/view"
 interface Position {
   anchor: number
   head: number
-  /** The editor's own scroller, when it is the thing that scrolls. */
+  /** Where the caret sat on screen. Survives the note above it changing height. */
+  caretTop: number | null
+  /** Pixel offsets, for when the caret is not rendered and cannot be measured. */
   top: number
-  /** The window, when the editor has no height of its own and the page scrolls. */
   pageTop: number
 }
 
 const key = (note: string) => `md:position:${note}`
+
+/** Long enough for a note, short enough not to stall opening a huge one. */
+const PARSE_BUDGET_MS = 150
 
 export function savePosition(note: string, view: EditorView) {
   const { anchor, head } = view.state.selection.main
@@ -27,6 +32,7 @@ export function savePosition(note: string, view: EditorView) {
   const position: Position = {
     anchor,
     head,
+    caretTop: view.coordsAtPos(head)?.top ?? null,
     top: view.scrollDOM.scrollTop,
     pageTop: window.scrollY,
   }
@@ -57,8 +63,19 @@ export function restorePosition(note: string, view: EditorView) {
   const head = Math.min(Math.max(saved.head ?? anchor, 0), max)
   view.dispatch({ selection: EditorSelection.range(anchor, head) })
 
-  // Scrolling has to wait for the document to be laid out; before that the
-  // scroller has no height to scroll within and the offset is clamped to 0.
+  // Parse first: the editor measures lazily, and a position restored while
+  // the note is still short leaves it growing underneath.
+  forceParsing(view, view.state.doc.length, PARSE_BUDGET_MS)
+
+  if (saved.caretTop !== null) {
+    // Put the caret back where it was on screen. Anchoring to the caret
+    // rather than to a scroll offset means anything above it changing
+    // height -- an image loading, a widget drawing -- does not shift it.
+    const margin = Math.max(0, Math.min(saved.caretTop, window.innerHeight))
+    view.dispatch({ effects: EditorView.scrollIntoView(head, { y: "start", yMargin: margin }) })
+    return
+  }
+
   view.requestMeasure({
     read: () => null,
     write: () => {
