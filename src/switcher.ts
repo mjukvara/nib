@@ -127,6 +127,15 @@ export function openSwitcher({ notes, recent, onPick, onClose }: Options) {
           hint.textContent = "new"
           item.appendChild(hint)
         }
+        // Hovering moves the highlight, so the mouse and the keyboard agree
+        // on what Enter would pick. The class is moved rather than the list
+        // rebuilt: rebuilding under the pointer flickers.
+        item.addEventListener("mouseenter", () => {
+          if (active === index) return
+          active = index
+          list.querySelector(".is-active")?.classList.remove("is-active")
+          item.classList.add("is-active")
+        })
         item.addEventListener("mousedown", (event) => {
           if (event.button !== 0 && event.button !== 1) return
           event.preventDefault()

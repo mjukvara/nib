@@ -85,6 +85,12 @@ export function openSearch({ onOpen, onClose }: Options) {
       }
 
       item.append(line, where)
+      item.addEventListener("mouseenter", () => {
+        if (active === index) return
+        active = index
+        list.querySelector(".is-active")?.classList.remove("is-active")
+        item.classList.add("is-active")
+      })
       item.addEventListener("mousedown", (event) => {
         if (event.button !== 0 && event.button !== 1) return
         event.preventDefault()

@@ -290,6 +290,19 @@ await page.waitForTimeout(200)
 const items = await page.locator(".md-switcher-item").allTextContents()
 check(items[0]?.startsWith("TODO"), "the switcher filters and ranks", JSON.stringify(items))
 
+// Hovering a row highlights it, and takes the highlight from the keyboard.
+const rows = page.locator(".md-switcher-item")
+if ((await rows.count()) > 1) {
+  await rows.nth(1).hover()
+  await page.waitForTimeout(150)
+  const highlighted = await page.locator(".md-switcher-item.is-active").allTextContents()
+  check(
+    highlighted.length === 1 && highlighted[0] === (await rows.nth(1).textContent()),
+    "hovering a palette row highlights it, and only it",
+    JSON.stringify(highlighted),
+  )
+}
+
 await page.keyboard.press("Escape")
 await page.waitForTimeout(200)
 check((await page.locator(".md-switcher").count()) === 0, "escape closes the switcher")
