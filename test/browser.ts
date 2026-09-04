@@ -107,6 +107,24 @@ await page.locator(".cm-md-wikilink").first().click()
 await page.waitForTimeout(300)
 check(page.url() === before, "click inside the current link does not follow")
 
+// Table cells render their inline markup, and a click in one lands on the
+// character under the pointer.
+const cellMarkup = await page.evaluate(() => {
+  const table = document.querySelector("table.cm-md-table")
+  return {
+    strong: !!table?.querySelector("strong"),
+    code: !!table?.querySelector("code"),
+    del: !!table?.querySelector("del"),
+    link: !!table?.querySelector(".cm-md-cell-link"),
+    raw: (table?.textContent ?? "").includes("**"),
+  }
+})
+check(
+  cellMarkup.strong && cellMarkup.code && cellMarkup.del && cellMarkup.link && !cellMarkup.raw,
+  "table cells render inline markup",
+  JSON.stringify(cellMarkup),
+)
+
 // Position survives a reload, which is what coming back from a followed
 // link actually is.
 await page.goto(APP_URL, { waitUntil: "networkidle" })

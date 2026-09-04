@@ -20,7 +20,7 @@ block layout and it needs them before it measures.
 - [x] Arrow-key motion lands on a rendered block instead of stepping over
       it. The landing logic is tested; the `moveVertically` call it builds
       on needs real layout, so that part is unchecked.
-- [ ] Render inline markdown inside table cells. Cells are plain text now.
+- [x] Render inline markdown inside table cells
 - [ ] Show the language of a fenced block once its fence line is hidden
 
 ## Next
@@ -110,10 +110,10 @@ A table, including alignment:
 
 | element | mechanism | reveals on |
 |---------|-----------|-----------:|
-| `**bold**` | inline mark | touch |
+| **bold** | inline mark | touch |
 | `[ ]` | inline widget | touch |
-| table | block widget | selection inside |
-| fence | hidden line | selection inside |
+| ~~table~~ | block widget | selection inside |
+| [fence](#) | hidden line | selection inside |
 
 A horizontal rule:
 

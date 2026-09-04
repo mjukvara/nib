@@ -71,12 +71,65 @@ export class ImageWidget extends WidgetType {
 
 export type Align = "left" | "center" | "right" | null
 
+/** A run of cell text, with the inline markup that applies to it. */
+export interface Span {
+  text: string
+  tags: string[]
+  /** Offset from the start of the table, so it survives edits above it. */
+  at: number
+}
+
+/** Inline containers that survive into a rendered cell, and what draws them. */
+const CELL_TAG: Record<string, string> = {
+  StrongEmphasis: "strong",
+  Emphasis: "em",
+  InlineCode: "code",
+  Strikethrough: "del",
+  Link: "cell-link",
+  WikiLink: "cell-link",
+}
+
+/** Syntax that is dropped when a cell is drawn. */
+const CELL_MARKS = new Set([
+  "EmphasisMark",
+  "CodeMark",
+  "StrikethroughMark",
+  "LinkMark",
+  "WikiLinkMark",
+  "WikiLinkTarget",
+  "URL",
+  "LinkTitle",
+])
+
+function collectSpans(
+  state: EditorState,
+  node: SyntaxNode,
+  origin: number,
+  tags: string[],
+  out: Span[],
+) {
+  const push = (from: number, to: number) => {
+    if (to > from) out.push({ text: state.doc.sliceString(from, to), tags, at: from - origin })
+  }
+
+  let pos = node.from
+  for (let child = node.firstChild; child; child = child.nextSibling) {
+    push(pos, child.from)
+    if (!CELL_MARKS.has(child.name)) {
+      const tag = CELL_TAG[child.name]
+      collectSpans(state, child, origin, tag ? [...tags, tag] : tags, out)
+    }
+    pos = child.to
+  }
+  push(pos, node.to)
+}
+
 export interface TableModel {
   /** Kept verbatim so `eq` does not have to compare the parsed shape. */
   source: string
   aligns: Align[]
-  header: string[]
-  body: string[][]
+  header: Span[][]
+  body: Span[][][]
 }
 
 export class TableWidget extends WidgetType {
@@ -93,11 +146,23 @@ export class TableWidget extends WidgetType {
     const table = document.createElement("table")
     table.className = "cm-md-table"
 
-    const cell = (text: string, index: number, tag: "th" | "td") => {
+    const cell = (spans: Span[], index: number, tag: "th" | "td") => {
       const el = document.createElement(tag)
-      // Cell contents are rendered as plain text. Inline markdown inside a
-      // cell would need the inline parser run per cell.
-      el.textContent = text
+      for (const span of spans) {
+        // Innermost tag first, so nesting reads outwards from the text.
+        let node: HTMLElement = document.createElement("span")
+        node.textContent = span.text
+        // The offset is relative to the table, so a click can be mapped back
+        // to the source without the widget caring where the table now sits.
+        node.dataset.at = String(span.at)
+        for (const tagName of span.tags) {
+          const wrap = document.createElement(tagName === "cell-link" ? "span" : tagName)
+          if (tagName === "cell-link") wrap.className = "cm-md-cell-link"
+          wrap.appendChild(node)
+          node = wrap
+        }
+        el.appendChild(node)
+      }
       const align = aligns[index]
       if (align) el.style.textAlign = align
       return el
@@ -124,12 +189,13 @@ export class TableWidget extends WidgetType {
   }
 }
 
-function cellsOf(state: EditorState, row: SyntaxNode): string[] {
-  const cells: string[] = []
+function cellsOf(state: EditorState, row: SyntaxNode, origin: number): Span[][] {
+  const cells: Span[][] = []
   for (let child = row.firstChild; child; child = child.nextSibling) {
-    if (child.name === "TableCell") {
-      cells.push(state.doc.sliceString(child.from, child.to).trim())
-    }
+    if (child.name !== "TableCell") continue
+    const spans: Span[] = []
+    collectSpans(state, child, origin, [], spans)
+    cells.push(spans)
   }
   return cells
 }
@@ -156,13 +222,13 @@ function parseAligns(delimiterRow: string): Align[] {
  * tell the alignment row apart.
  */
 export function parseTable(state: EditorState, node: SyntaxNode): TableModel | null {
-  let header: string[] = []
+  let header: Span[][] = []
   let aligns: Align[] = []
-  const body: string[][] = []
+  const body: Span[][][] = []
 
   for (let child = node.firstChild; child; child = child.nextSibling) {
-    if (child.name === "TableHeader") header = cellsOf(state, child)
-    else if (child.name === "TableRow") body.push(cellsOf(state, child))
+    if (child.name === "TableHeader") header = cellsOf(state, child, node.from)
+    else if (child.name === "TableRow") body.push(cellsOf(state, child, node.from))
     else if (child.name === "TableDelimiter") {
       aligns = parseAligns(state.doc.sliceString(child.from, child.to))
     }
@@ -210,23 +276,24 @@ function cellAt(
   return null
 }
 
-/** How far into the cell's text the click landed, in characters. */
-function offsetInCell(cell: Element, event: MouseEvent): number {
-  const doc = cell.ownerDocument as Document & {
+/** Where the browser says the click landed, if it can say. */
+function caretAt(doc: Document, event: MouseEvent): { offsetNode: Node; offset: number } | null {
+  const withCaret = doc as Document & {
     caretPositionFromPoint?: (x: number, y: number) => { offsetNode: Node; offset: number } | null
   }
-  const point = doc.caretPositionFromPoint?.(event.clientX, event.clientY)
-  if (point && cell.contains(point.offsetNode)) return point.offset
+  const point = withCaret.caretPositionFromPoint?.(event.clientX, event.clientY)
+  if (point) return point
   const range = doc.caretRangeFromPoint?.(event.clientX, event.clientY)
-  if (range && cell.contains(range.startContainer)) return range.startOffset
-  return 0
+  return range ? { offsetNode: range.startContainer, offset: range.startOffset } : null
 }
 
 /**
  * Where a click inside a rendered table belongs in the source.
  *
- * A cell renders its source text verbatim, so an offset into the rendered
- * text is the same offset into the cell's source.
+ * Each rendered run carries its offset from the start of the table, so the
+ * character under the pointer maps back exactly even though the cell no
+ * longer shows its markup. Relative offsets mean an edit above the table
+ * does not invalidate what is already drawn.
  */
 function tableClickPosition(
   view: EditorView,
@@ -234,14 +301,25 @@ function tableClickPosition(
   target: Element,
   event: MouseEvent,
 ): number {
+  const caret = caretAt(target.ownerDocument, event)
+  if (caret) {
+    const node =
+      caret.offsetNode.nodeType === Node.TEXT_NODE
+        ? caret.offsetNode.parentElement
+        : (caret.offsetNode as Element)
+    const run = node?.closest<HTMLElement>("[data-at]")
+    if (run?.dataset.at) {
+      const at = base + Number(run.dataset.at)
+      return at + Math.min(caret.offset, run.textContent?.length ?? 0)
+    }
+  }
+
+  // No caret API, or the click missed the text: settle for the cell.
   const cellEl = target.closest("td, th") as HTMLTableCellElement | null
   const rowEl = cellEl?.parentElement as HTMLTableRowElement | null
   if (!cellEl || !rowEl) return base
-
   const cell = cellAt(view.state, base, rowEl.rowIndex, cellEl.cellIndex)
-  if (!cell) return base
-
-  return cell.from + Math.min(offsetInCell(cellEl, event), cell.to - cell.from)
+  return cell ? cell.from : base
 }
 
 export const revealWidgetOnClick = EditorView.domEventHandlers({
