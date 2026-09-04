@@ -240,6 +240,38 @@ const painting = await page.evaluate(() => {
 })
 check(painting.caret === painting.accent, "the caret takes the accent colour", `${painting.caret} vs ${painting.accent}`)
 check(painting.selectionPaint === painting.selection, "the selection is painted", `${painting.selectionPaint} vs ${painting.selection}`)
+// Visible against the page, and still readable through. Selections that
+// only just differ from the background are the usual failure here.
+const legible = await page.evaluate(() => {
+  const luminance = (rgb: string) => {
+    const [r, g, b] = rgb.match(/\d+/g)!.slice(0, 3).map((n) => {
+      const c = Number(n) / 255
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+    })
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+  }
+  const ratio = (a: string, b: string) => {
+    const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p)
+    return (x! + 0.05) / (y! + 0.05)
+  }
+  const content = document.querySelector(".cm-content")!
+  const styles = getComputedStyle(content)
+  const selection = getComputedStyle(content, "::selection").backgroundColor
+  return {
+    vsPage: ratio(selection, getComputedStyle(document.body).backgroundColor),
+    textOnIt: ratio(selection, styles.color),
+  }
+})
+check(
+  legible.vsPage >= 1.8,
+  "the selection stands out from the page",
+  `contrast ${legible.vsPage.toFixed(2)}`,
+)
+check(
+  legible.textOnIt >= 4.5,
+  "text stays readable through the selection",
+  `contrast ${legible.textOnIt.toFixed(2)}`,
+)
 check(painting.selectedText > 0, "dragging across inline code selects it", `${painting.selectedText} chars`)
 check(painting.drawn === 0, "no drawn cursor or selection layer is in use")
 check(
