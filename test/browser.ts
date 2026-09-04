@@ -219,6 +219,11 @@ try {
     "a note created since the last open appears in the palette",
     JSON.stringify(listed),
   )
+  check(
+    listed[0]?.startsWith(PROBE) === true,
+    "the recently opened note outranks the one already on screen",
+    JSON.stringify(listed),
+  )
   await page.keyboard.press("Escape")
   await page.waitForTimeout(200)
 } finally {

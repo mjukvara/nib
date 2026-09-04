@@ -53,8 +53,9 @@ feels right.
 - [x] Remember the cursor and scroll position of each note across
       reloads, so following a link out and coming back returns you to
       where you were
-- [x] Quick switcher on `Mod-o`: fuzzy match over the index, `Enter`
-      opens, and a name that matches nothing offers to create it
+- [x] Quick switcher on `Mod-o`: fuzzy match over the index, weighted by
+      how recently a note was opened. `Enter` opens, and a name that
+      matches nothing offers to create it
 - [ ] Backlinks, computed at index time
 - [ ] Search, shelling out to ripgrep
 - [ ] Replace the dev-server middleware in `server/vault.ts` with a Tauri

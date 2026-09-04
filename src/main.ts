@@ -10,6 +10,7 @@ import { codeHighlighting } from "./highlight"
 import { livePreview } from "./livePreview"
 import { completeWikiLink, loadNoteIndex, noteIndex, noteIndexField, setNoteIndex } from "./notes"
 import { restorePosition, savePosition } from "./position"
+import { noteOpened, recentNotes } from "./recent"
 import { openSwitcher } from "./switcher"
 import { loadNote, saveNote } from "./vault"
 import { wikiLink } from "./wikilink"
@@ -104,6 +105,7 @@ async function showNote(path: string) {
   // setState discards the old field values, so the index has to be put back.
   view.dispatch({ effects: setNoteIndex.of(knownNotes) })
   loadedNote = path
+  noteOpened(path)
   restorePosition(path, view)
   view.focus()
   status(doc === null ? `${path} (new)` : path)
@@ -117,6 +119,9 @@ async function showSwitcher() {
   await refreshIndex()
   openSwitcher({
     notes: knownNotes,
+    // The note already on screen is the least useful thing to offer, and it
+    // is always the newest entry, so it would otherwise sit at the top.
+    recent: recentNotes().filter((note) => note !== currentNote),
     onPick: (path) => openNote(path),
     onClose: () => view.focus(),
   })

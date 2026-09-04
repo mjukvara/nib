@@ -31,9 +31,28 @@ export function fuzzyScore(query: string, text: string): number | null {
   return score
 }
 
-export function rank(query: string, notes: string[]): string[] {
+/**
+ * How much being recently opened is worth, for the most recent note.
+ *
+ * It decays fast with age. Sized to settle ties and lift a near match, not
+ * to outrank a clearly better one: a four character prefix match already
+ * scores around twenty.
+ */
+const RECENT_WEIGHT = 5
+
+/** Enough to outrank the recency bonus: typing a name in full is deliberate. */
+const EXACT_WEIGHT = RECENT_WEIGHT + 3
+
+export function rank(query: string, notes: string[], recent: string[] = []): string[] {
+  const boost = new Map(recent.map((note, index) => [note, RECENT_WEIGHT / (index + 1)]))
   return notes
-    .map((note) => ({ note, score: fuzzyScore(query, stripExtension(note)) }))
+    .map((note) => {
+      const name = stripExtension(note)
+      const score = fuzzyScore(query, name)
+      if (score === null) return { note, score: null }
+      const exact = query.length > 0 && name.toLowerCase() === query.toLowerCase()
+      return { note, score: score + (boost.get(note) ?? 0) + (exact ? EXACT_WEIGHT : 0) }
+    })
     .filter((entry): entry is { note: string; score: number } => entry.score !== null)
     // Shorter wins a tie: "todo" matches "TODO" and "todos-archive" equally
     // well by position, but the exact one is what was meant.
@@ -48,6 +67,8 @@ export function rank(query: string, notes: string[]): string[] {
 
 interface Options {
   notes: string[]
+  /** Most recently opened first. The open note belongs elsewhere: see main. */
+  recent: string[]
   onPick: (path: string) => void
   /** Hand focus back. Without it the editor's own bindings stay dead. */
   onClose: () => void
@@ -59,7 +80,7 @@ export function switcherIsOpen(): boolean {
   return close !== null
 }
 
-export function openSwitcher({ notes, onPick, onClose }: Options) {
+export function openSwitcher({ notes, recent, onPick, onClose }: Options) {
   close?.()
 
   const backdrop = document.createElement("div")
@@ -90,7 +111,7 @@ export function openSwitcher({ notes, onPick, onClose }: Options) {
 
   function render() {
     const query = input.value
-    matches = rank(query, notes)
+    matches = rank(query, notes, recent)
     const creating = newNote(query)
     if (creating) matches = [...matches, creating]
     active = Math.min(active, Math.max(matches.length - 1, 0))
