@@ -62,6 +62,11 @@ fn write_note(path: String, text: String, notes: State<'_, Notes>) -> Result<(),
 }
 
 #[tauri::command]
+fn delete_note(path: String, notes: State<'_, Notes>) -> Result<(), String> {
+    vault(&notes).delete(&path).map_err(fail)
+}
+
+#[tauri::command]
 fn rename_note(from: String, to: String, notes: State<'_, Notes>) -> Result<(), String> {
     vault(&notes).rename(&from, &to).map_err(fail)
 }
@@ -155,6 +160,7 @@ fn main() {
             read_note,
             write_note,
             rename_note,
+            delete_note,
             search_notes,
             note_links,
             current_vault,

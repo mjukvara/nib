@@ -52,6 +52,14 @@ export async function saveNote(path: string, text: string): Promise<void> {
   if (!res.ok) throw new Error(`save ${path}: ${res.status} ${await res.text()}`)
 }
 
+/** Remove a note. A note that is already gone is not an error. */
+export async function deleteNote(path: string): Promise<void> {
+  if (desktop) return invoke("delete_note", { path })
+
+  const res = await fetch(`/api/file?path=${encodeURIComponent(path)}`, { method: "DELETE" })
+  if (!res.ok && res.status !== 404) throw new Error(await res.text())
+}
+
 /** Move a note. Rejects if `to` is taken, rather than replacing it. */
 export async function renameNote(from: string, to: string): Promise<void> {
   if (desktop) return invoke("rename_note", { from, to })

@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises"
 import { dirname, relative, resolve, sep } from "node:path"
 import { promisify } from "node:util"
 import type { Plugin } from "vite"
@@ -211,6 +211,16 @@ export function vault(root: string): Plugin {
             // made; there is nowhere else in the app to create one.
             await mkdir(dirname(abs), { recursive: true })
             await writeFile(abs, Buffer.concat(chunks).toString("utf8"), "utf8")
+            res.statusCode = 204
+            res.end()
+            return
+          }
+
+          if (req.method === "DELETE") {
+            // Already gone is what was asked for.
+            await unlink(abs).catch((err: NodeJS.ErrnoException) => {
+              if (err.code !== "ENOENT") throw err
+            })
             res.statusCode = 204
             res.end()
             return

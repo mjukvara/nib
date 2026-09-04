@@ -101,6 +101,16 @@ impl Vault {
         Ok(())
     }
 
+    /// Remove a note. Missing is not an error: it is already gone.
+    pub fn delete(&self, relative: &str) -> Result<()> {
+        let path = self.resolve(relative)?;
+        match fs::remove_file(&path) {
+            Ok(()) => Ok(()),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(err) => Err(Error::Io(err)),
+        }
+    }
+
     /// Move a note, which is what renaming one is.
     ///
     /// Refuses to write over an existing note: a rename that silently
@@ -371,6 +381,24 @@ mod tests {
         f.put("a.md", "body");
         assert!(f.vault.rename("a.md", "../escaped.md").is_err());
         assert!(f.vault.rename("../escaped.md", "b.md").is_err());
+    }
+
+    #[test]
+    fn delete_removes_a_note_and_forgives_a_missing_one() {
+        let f = Fixture::new("delete");
+        f.put("gone.md", "body");
+
+        f.vault.delete("gone.md").unwrap();
+        assert!(matches!(f.vault.read("gone.md"), Err(Error::NotFound(_))));
+        // Deleting what is not there has already achieved what was asked.
+        f.vault.delete("gone.md").unwrap();
+    }
+
+    #[test]
+    fn delete_stays_inside_the_vault() {
+        let f = Fixture::new("delete-escape");
+        assert!(f.vault.delete("../outside.md").is_err());
+        assert!(f.vault.delete("/etc/hosts.md").is_err());
     }
 
     #[test]
