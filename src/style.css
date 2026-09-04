@@ -271,3 +271,21 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   font-size: 12px;
   align-self: center;
 }
+
+/* The language of a fenced block, in the corner of its first line. */
+.cm-line.cm-md-codeblock { position: relative; }
+.cm-md-codeblock[data-lang]::after {
+  content: attr(data-lang);
+  position: absolute;
+  top: 0.15em;
+  right: 0.6em;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 10px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--muted);
+  pointer-events: none;
+}
+
+/* Bullets stay as text, the way Obsidian keeps them, but recede. */
+.cm-md-listmark { color: var(--muted); }

@@ -33,6 +33,7 @@ const INLINE_CLASS: Record<string, string> = {
   Strikethrough: "cm-md-strike",
   InlineCode: "cm-md-code",
   Link: "cm-md-link",
+  ListMark: "cm-md-listmark",
 }
 
 /** Block containers: a class on every line they cover. */
@@ -140,8 +141,24 @@ function build(view: EditorView): { all: DecorationSet; atomic: DecorationSet } 
         }
 
         if (name === "FencedCode" || name === "CodeBlock") {
+          const info = node.node.getChild("CodeInfo")
+          const language = info ? state.doc.sliceString(info.from, info.to).trim() : ""
+          // The fence carrying the language is hidden while the block is not
+          // being edited, so the label goes in the corner of the first line
+          // of code instead. With the fence showing it would just repeat it.
+          const labelled =
+            language && blockRendered(state, node.from, node.to)
+              ? state.doc.lineAt(node.from).to + 1
+              : -1
+
           eachLine(state, node.from, node.to, (start) =>
-            deco.push(Decoration.line({ class: "cm-md-codeblock" }).range(start)),
+            deco.push(
+              Decoration.line(
+                start === labelled
+                  ? { class: "cm-md-codeblock", attributes: { "data-lang": language } }
+                  : { class: "cm-md-codeblock" },
+              ).range(start),
+            ),
           )
           return false // never hide the fences
         }

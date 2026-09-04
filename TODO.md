@@ -21,7 +21,7 @@ block layout and it needs them before it measures.
       it. The landing logic is tested; the `moveVertically` call it builds
       on needs real layout, so that part is unchecked.
 - [x] Render inline markdown inside table cells
-- [ ] Show the language of a fenced block once its fence line is hidden
+- [x] Show the language of a fenced block once its fence line is hidden
 
 ## Next
 
@@ -39,10 +39,12 @@ block layout and it needs them before it measures.
 ## Editor core
 
 - [x] Task checkboxes: hide `[ ]`, draw a real checkbox, toggle on click
-- [ ] Style list bullets without hiding them, the way Obsidian does
-- [ ] Audit what `markdownKeymap` already covers before writing list handling
+- [x] Style list bullets without hiding them, the way Obsidian does
+- [x] Audit what `markdownKeymap` already covers. Enter continues a list
+      and `pasteURLAsLink` is on by default, both from `markdown()` rather
+      than from here, so both are pinned by a browser check
 - [ ] IME / composition testing -- widgets are the usual thing that breaks it
-- [ ] Smart paste: URL over a selection becomes a link
+- [x] Smart paste: already provided by `pasteURLAsLink`
 
 ## Vault
 
@@ -56,6 +58,8 @@ feels right.
 - [x] Quick switcher on `Mod-o`: fuzzy match over the index, weighted by
       how recently a note was opened. `Enter` opens, and a name that
       matches nothing offers to create it
+- [ ] A file tree in a sidebar: the vault's directories, expandable, as a
+      way of getting around that does not need a name typed first
 - [ ] Backlinks, computed at index time
 - [ ] Search, shelling out to ripgrep
 - [ ] Replace the dev-server middleware in `server/vault.ts` with a Tauri

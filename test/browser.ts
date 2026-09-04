@@ -162,6 +162,37 @@ check(
   `offset ${atStart.offset}`,
 )
 
+// A fenced block labels its language once the fence is hidden.
+const langLabel = await page.evaluate(() => {
+  const line = document.querySelector(".cm-md-codeblock[data-lang]")
+  if (!line) return null
+  return {
+    lang: line.getAttribute("data-lang"),
+    shown: getComputedStyle(line, "::after").content,
+  }
+})
+check(
+  langLabel?.lang === "ts" && (langLabel?.shown ?? "").includes("ts"),
+  "a fenced block shows its language",
+  JSON.stringify(langLabel),
+)
+// Only rendered lines exist in the DOM, so scroll to a list before looking
+// for one.
+await page.evaluate(() => {
+  const view = (window as any).__view
+  const at = view.state.doc.toString().indexOf("- [x] Hide code fences")
+  view.dispatch({ selection: { anchor: at }, scrollIntoView: true })
+})
+await page.waitForTimeout(500)
+const bullets = await page.evaluate(() =>
+  [...document.querySelectorAll(".cm-md-listmark")].map((el) => el.textContent),
+)
+check(
+  bullets.length > 0 && bullets.every((b) => b === "-"),
+  "list bullets keep their character and take a class",
+  `${bullets.length} found`,
+)
+
 // The switcher opens, filters and navigates.
 await page.locator(".cm-content").click()
 await page.keyboard.press("Control+o")
@@ -204,6 +235,42 @@ try {
   await page.keyboard.type("written by the browser check")
   await page.waitForTimeout(1200) // past the autosave debounce
   check(existsSync(probeFile), "editing a new note writes it")
+
+  // Behaviour that comes from lang-markdown rather than from this code, so
+  // worth pinning: it would go unnoticed if a config change dropped it.
+  await page.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: "- first item" },
+      selection: { anchor: 12 },
+    })
+  })
+  await page.keyboard.press("Enter")
+  await page.keyboard.type("second")
+  await page.waitForTimeout(200)
+  const continued = await page.evaluate(() => (window as any).__view.state.doc.toString())
+  check(continued === "- first item\n- second", "Enter continues a list", JSON.stringify(continued))
+
+  await page.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: "the docs" },
+      selection: { anchor: 0, head: 8 },
+    })
+    const data = new DataTransfer()
+    data.setData("text/plain", "https://codemirror.net")
+    view.contentDOM.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+    )
+  })
+  await page.waitForTimeout(200)
+  const pasted = await page.evaluate(() => (window as any).__view.state.doc.toString())
+  check(
+    pasted === "[the docs](https://codemirror.net)",
+    "pasting a URL over a selection makes a link",
+    JSON.stringify(pasted),
+  )
+  await page.waitForTimeout(900) // let the autosave settle before cleanup
 
   await page.keyboard.press("Control+o")
   await page.waitForTimeout(300)
