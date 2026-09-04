@@ -22,18 +22,23 @@ const EXTERNAL = /^(https?:|mailto:)/i
 
 const LINK_SELECTOR = ".cm-md-wikilink, .cm-md-link"
 
+/** `URL` on its own is a bare autolink; `Autolink` is the `<…>` form. */
+const LINK_NODES = new Set(["WikiLink", "Link", "Autolink", "URL"])
+
 function linkAt(state: EditorState, pos: number): SyntaxNode | null {
   for (const side of [1, -1] as const) {
     let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, side)
-    while (node && node.name !== "WikiLink" && node.name !== "Link") node = node.parent
+    while (node && !LINK_NODES.has(node.name)) node = node.parent
     if (node) return node
   }
   return null
 }
 
 function urlOf(state: EditorState, link: SyntaxNode): string {
-  const url = link.getChild("URL")
-  return url ? state.doc.sliceString(url.from, url.to).trim() : ""
+  const url = link.name === "URL" ? link : link.getChild("URL")
+  const text = url ? state.doc.sliceString(url.from, url.to).trim() : ""
+  // GFM autolinks a bare `www.`, which is not a scheme the browser accepts.
+  return /^www\./i.test(text) ? `https://${text}` : text
 }
 
 function follow(view: EditorView, link: SyntaxNode, newTab: boolean): boolean {
@@ -84,6 +89,7 @@ export const followLink: Extension = [
 
       return follow(view, link, event.metaKey || event.ctrlKey)
     },
+
   }),
   keymap.of([
     {

@@ -270,6 +270,35 @@ try {
     "pasting a URL over a selection makes a link",
     JSON.stringify(pasted),
   )
+  // A URL pasted with nothing selected is inserted bare, and GFM autolinks
+  // it, so it has to look and behave like a link too.
+  await page.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: "see " },
+      selection: { anchor: 4 },
+    })
+    const data = new DataTransfer()
+    data.setData("text/plain", "https://codemirror.net/docs")
+    view.contentDOM.dispatchEvent(
+      new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
+    )
+  })
+  await page.waitForTimeout(300)
+  const bare = await page.evaluate(() => {
+    const el = document.querySelector(".cm-md-link")
+    return {
+      doc: (window as any).__view.state.doc.toString(),
+      linked: el?.textContent ?? null,
+      cursor: el ? getComputedStyle(el).cursor : null,
+    }
+  })
+  check(
+    bare.linked === "https://codemirror.net/docs" && bare.cursor === "pointer",
+    "a pasted bare URL is drawn as a link",
+    JSON.stringify(bare),
+  )
+
   await page.waitForTimeout(900) // let the autosave settle before cleanup
 
   await page.keyboard.press("Control+o")

@@ -33,6 +33,7 @@ const INLINE_CLASS: Record<string, string> = {
   Strikethrough: "cm-md-strike",
   InlineCode: "cm-md-code",
   Link: "cm-md-link",
+  Autolink: "cm-md-link",
   ListMark: "cm-md-listmark",
 }
 
@@ -202,8 +203,15 @@ function build(view: EditorView): { all: DecorationSet; atomic: DecorationSet } 
         if (!MARKS.has(name)) return
 
         const parent = node.node.parent
-        // `URL` also shows up in autolinks, where it is the visible content.
-        if ((name === "URL" || name === "LinkTitle") && parent?.name !== "Link") return
+        if ((name === "URL" || name === "LinkTitle") && parent?.name !== "Link") {
+          // Outside a `[…](…)` a URL is an autolink: it is the visible text
+          // rather than syntax to hide, and it should look like the link it
+          // already behaves as.
+          if (name === "URL") {
+            deco.push(Decoration.mark({ class: "cm-md-link" }).range(node.from, node.to))
+          }
+          return
+        }
 
         const scope = revealScope(node, state)
         if (touchesSelection(state, scope.from, scope.to)) return
