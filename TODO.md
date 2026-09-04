@@ -26,9 +26,10 @@ block layout and it needs them before it measures.
 ## Next
 
 - [x] Wiki link autocompletion from the vault index
-- [x] Follow a `[[link]]`. Bound to `Mod-click` and `Mod-Enter`, not to a
-      plain click or `Enter`: both already mean something inside a link,
-      and a link has to stay editable text.
+- [x] Follow a `[[link]]` on click. `Mod-click` opens it in a new tab, and
+      `Mod-Enter` follows the link under the cursor. A click inside a link
+      the cursor is already in repositions instead of following, so a link
+      can still be edited with the mouse.
 - [x] Unresolved links are marked, and following one opens a note that is
       created when it is first edited
 - [x] Follow an inline `[text](url)` too: external schemes open in a new

@@ -5,7 +5,7 @@ import { syntaxHighlighting } from "@codemirror/language"
 import { languages } from "@codemirror/language-data"
 import { EditorState } from "@codemirror/state"
 import { EditorView, drawSelection, highlightActiveLine, keymap } from "@codemirror/view"
-import { followWikiLink, openNoteHandler } from "./follow"
+import { followLink, openNoteHandler, openUrlHandler } from "./follow"
 import { codeHighlighting } from "./highlight"
 import { livePreview } from "./livePreview"
 import { completeWikiLink, loadNoteIndex, noteIndex, noteIndexField, setNoteIndex } from "./notes"
@@ -58,10 +58,25 @@ let currentNote = noteFromHash()
 let knownNotes: string[] = []
 let view: EditorView
 
-function openNote(path: string) {
+function openNote(path: string, newTab = false) {
   const encoded = encodeURIComponent(path)
+  if (newTab) {
+    window.open(`#${encoded}`, "_blank", "noopener")
+    return
+  }
   if (location.hash.slice(1) === encoded) void showNote(path)
   else location.hash = encoded // the hashchange listener does the rest
+}
+
+async function openUrl(url: string, newTab: boolean) {
+  if (newTab) {
+    window.open(url, "_blank", "noopener,noreferrer")
+    return
+  }
+  // Following in this tab leaves the app, so a debounced save has to land
+  // first or the last half second of typing goes with it.
+  await flushSave()
+  location.href = url
 }
 
 async function showNote(path: string) {
@@ -112,8 +127,9 @@ function buildState(doc: string) {
       syntaxHighlighting(codeHighlighting),
       noteIndex,
       livePreview,
-      followWikiLink,
+      followLink,
       openNoteHandler.of(openNote),
+      openUrlHandler.of(openUrl),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) scheduleSave(currentNote, update.state.doc.toString())
       }),

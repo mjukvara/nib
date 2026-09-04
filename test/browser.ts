@@ -70,24 +70,42 @@ const drift = await page.evaluate(() => {
 })
 check(drift.length === 0, "posAtCoords agrees with the browser", drift.slice(0, 3).join(" | "))
 
-// Mod-click follows a wiki link.
+// A plain click follows a wiki link.
 const link = page.locator(".cm-md-wikilink").first()
 await link.scrollIntoViewIfNeeded()
 const label = await link.textContent()
-await link.click({ modifiers: ["Control"] })
+await link.click()
 await page.waitForTimeout(400)
-const hash = decodeURIComponent(new URL(page.url()).hash.slice(1))
-check(hash.length > 0, "mod-click follows a wiki link", `${label} -> ${hash || "(nothing)"}`)
+const hash = decodeURIComponent(page.url().split("#")[1] ?? "")
+check(hash.length > 0, "click follows a wiki link", `${label} -> ${hash || "(nothing)"}`)
 
-// Mod-click on an inline link opens it externally.
+// Links look followable.
+check(
+  (await link.evaluate((el) => getComputedStyle(el).cursor)) === "pointer",
+  "links show a pointer cursor",
+)
+
+// Ctrl-click on an inline link opens it in a new tab.
 const external = page.locator(".cm-md-link").first()
 await external.scrollIntoViewIfNeeded()
 const [popup] = await Promise.all([
   page.waitForEvent("popup", { timeout: 3000 }).catch(() => null),
   external.click({ modifiers: ["Control"] }),
 ])
-check(popup !== null, "mod-click opens an inline link", popup ? popup.url() : "(no window opened)")
+check(popup !== null, "ctrl-click opens a link in a new tab", popup ? popup.url() : "(no window opened)")
 await popup?.close()
+
+// A click inside a link the cursor is already in edits rather than follows.
+await page.evaluate(() => {
+  const view = (window as any).__view
+  const i = view.state.doc.toString().indexOf("[[TODO]]")
+  view.dispatch({ selection: { anchor: i + 3 }, scrollIntoView: true })
+})
+await page.waitForTimeout(300)
+const before = page.url()
+await page.locator(".cm-md-wikilink").first().click()
+await page.waitForTimeout(300)
+check(page.url() === before, "click inside the current link does not follow")
 
 await browser.close()
 console.log(failures.length ? `\n${failures.length} failing` : "\nall checks passed")

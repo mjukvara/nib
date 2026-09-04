@@ -192,3 +192,9 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   text-decoration: underline dotted;
   text-underline-offset: 3px;
 }
+
+/* Links are followed on click, so they should look followable. */
+.cm-md-link,
+.cm-md-wikilink {
+  cursor: pointer;
+}

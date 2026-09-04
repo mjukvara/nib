@@ -3,14 +3,24 @@ import { Facet, type EditorState, type Extension } from "@codemirror/state"
 import { EditorView, keymap } from "@codemirror/view"
 import type { SyntaxNode } from "@lezer/common"
 import { resolveTarget, notesOf, targetPath, wikiTarget } from "./notes"
+import { touchesSelection } from "./reveal"
 
-/** How the app opens a note. Supplied by the shell, used by the bindings here. */
-export const openNoteHandler = Facet.define<(path: string) => void, (path: string) => void>({
+export type OpenNote = (path: string, newTab: boolean) => void
+export type OpenUrl = (url: string, newTab: boolean) => void
+
+/** How the app opens things. Supplied by the shell, used by the bindings here. */
+export const openNoteHandler = Facet.define<OpenNote, OpenNote>({
+  combine: (handlers) => handlers[0] ?? (() => {}),
+})
+
+export const openUrlHandler = Facet.define<OpenUrl, OpenUrl>({
   combine: (handlers) => handlers[0] ?? (() => {}),
 })
 
 /** Schemes safe to hand to the browser. A note is text from anywhere. */
 const EXTERNAL = /^(https?:|mailto:)/i
+
+const LINK_SELECTOR = ".cm-md-wikilink, .cm-md-link"
 
 function linkAt(state: EditorState, pos: number): SyntaxNode | null {
   for (const side of [1, -1] as const) {
@@ -26,56 +36,59 @@ function urlOf(state: EditorState, link: SyntaxNode): string {
   return url ? state.doc.sliceString(url.from, url.to).trim() : ""
 }
 
-function follow(view: EditorView, pos: number): boolean {
-  const link = linkAt(view.state, pos)
-  if (!link) return false
-
+function follow(view: EditorView, link: SyntaxNode, newTab: boolean): boolean {
   if (link.name === "WikiLink") {
     const target = wikiTarget(view.state, link)
     if (!target) return false
     // An unresolved link still opens: the note is created when it is first
     // edited, which is how a link becomes a note.
     const path = resolveTarget(notesOf(view.state), target) ?? targetPath(target)
-    view.state.facet(openNoteHandler)(path)
+    view.state.facet(openNoteHandler)(path, newTab)
     return true
   }
 
   const url = urlOf(view.state, link)
   if (EXTERNAL.test(url)) {
-    // A note is ordinary text, so anything but a known-safe scheme is left
-    // alone rather than handed to the browser.
-    window.open(url, "_blank", "noopener,noreferrer")
+    view.state.facet(openUrlHandler)(url, newTab)
     return true
   }
   if (url.endsWith(".md")) {
-    view.state.facet(openNoteHandler)(url)
+    view.state.facet(openNoteHandler)(url, newTab)
     return true
   }
   return false
 }
 
-/**
- * Following is bound to the modifier, not to a plain click or Enter.
- *
- * Both of those already mean something inside a link here -- a click puts the
- * cursor in it, and Enter breaks the line -- and a link is ordinary text that
- * has to stay editable.
- */
-export const followWikiLink: Extension = [
+function followAt(view: EditorView, pos: number, newTab: boolean): boolean {
+  const link = linkAt(view.state, pos)
+  if (!link) return false
+  return follow(view, link, newTab)
+}
+
+export const followLink: Extension = [
   EditorView.domEventHandlers({
     mousedown(event, view) {
-      if (!event.metaKey && !event.ctrlKey) return false
-      // Prefer the DOM over the coordinates. `posAtCoords` depends on the
-      // height map being right, and anything that renders at a size the
-      // editor has not measured yet -- an image, most obviously -- throws it
-      // off for every line below it.
-      const span = (event.target as HTMLElement | null)?.closest(".cm-md-wikilink, .cm-md-link")
-      const pos = span ? view.posAtDOM(span) : view.posAtCoords({ x: event.clientX, y: event.clientY })
-      if (pos === null) return false
-      return follow(view, pos)
+      const span = (event.target as HTMLElement | null)?.closest(LINK_SELECTOR)
+      if (!span) return false
+
+      // Prefer the DOM over the coordinates: `posAtDOM` does not depend on
+      // the height map being right.
+      const pos = view.posAtDOM(span)
+      const link = linkAt(view.state, pos)
+      if (!link) return false
+
+      // A click inside a link the cursor is already in is for editing it,
+      // not for following it. Otherwise a link could never be repositioned
+      // in with the mouse at all.
+      if (touchesSelection(view.state, link.from, link.to)) return false
+
+      return follow(view, link, event.metaKey || event.ctrlKey)
     },
   }),
   keymap.of([
-    { key: "Mod-Enter", run: (view) => follow(view, view.state.selection.main.head) },
+    {
+      key: "Mod-Enter",
+      run: (view) => followAt(view, view.state.selection.main.head, false),
+    },
   ]),
 ]
