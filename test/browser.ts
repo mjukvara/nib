@@ -125,22 +125,35 @@ check(
   JSON.stringify(cellMarkup),
 )
 
-// Clicking the right half of a rule puts the cursor at the right end of it.
+// A rule is three characters drawn the width of the line, so a click maps
+// to where it would land in plain text: the end, unless it is right at the
+// start of the line.
 const rule = page.locator("hr.cm-md-hr").first()
 await rule.scrollIntoViewIfNeeded()
 const ruleBox = (await rule.boundingBox())!
-await page.mouse.click(ruleBox.x + ruleBox.width - 6, ruleBox.y + ruleBox.height / 2)
-await page.waitForTimeout(250)
-const rightEnd = await page.evaluate(() => {
-  const view = (window as any).__view
-  const head = view.state.selection.main.head
-  const line = view.state.doc.lineAt(head)
-  return { head, from: line.from, to: line.to, text: line.text }
-})
+const clickRule = async (fraction: number) => {
+  await page.mouse.click(ruleBox.x + ruleBox.width * fraction, ruleBox.y + ruleBox.height / 2)
+  await page.waitForTimeout(200)
+  return page.evaluate(() => {
+    const view = (window as any).__view
+    const head = view.state.selection.main.head
+    const line = view.state.doc.lineAt(head)
+    return { offset: head - line.from, len: line.length, text: line.text }
+  })
+}
+for (const fraction of [0.25, 0.5, 0.9]) {
+  const at = await clickRule(fraction)
+  check(
+    at.text === "---" && at.offset === at.len,
+    `click at ${fraction * 100}% of a rule lands at its end`,
+    `offset ${at.offset} of ${at.len} in ${JSON.stringify(at.text)}`,
+  )
+}
+const atStart = await clickRule(0)
 check(
-  rightEnd.head === rightEnd.to && rightEnd.text === "---",
-  "clicking the right of a rule lands at its end",
-  `head ${rightEnd.head} in [${rightEnd.from},${rightEnd.to}] ${JSON.stringify(rightEnd.text)}`,
+  atStart.text === "---" && atStart.offset === 0,
+  "click at the very start of a rule lands at its start",
+  `offset ${atStart.offset}`,
 )
 
 // Position survives a reload, which is what coming back from a followed

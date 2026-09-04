@@ -335,16 +335,24 @@ function replacedEnd(state: EditorState, from: number): number {
 }
 
 /**
- * Which end of a widget the click was nearer.
+ * Where the click would have landed if the widget were showing its source.
  *
  * A widget draws no text, so there is no character under the pointer to land
- * on, and always taking its start puts the cursor to the left of a rule that
- * was clicked on the right.
+ * on. Measuring the distance from its left edge in characters puts the
+ * cursor where the same click would have gone in plain text -- which, for a
+ * rule three characters long drawn the full width of the line, means
+ * anywhere but the first few pixels lands at the end.
  */
-function clickSide(state: EditorState, widget: Element, base: number, event: MouseEvent): number {
+function clickPosition(
+  view: EditorView,
+  widget: Element,
+  base: number,
+  event: MouseEvent,
+): number {
   const box = widget.getBoundingClientRect()
-  if (event.clientX <= box.left + box.width / 2) return base
-  return replacedEnd(state, base)
+  const characters = Math.round((event.clientX - box.left) / view.defaultCharacterWidth)
+  const end = replacedEnd(view.state, base)
+  return Math.min(end, base + Math.max(0, characters))
 }
 
 export const revealWidgetOnClick = EditorView.domEventHandlers({
@@ -355,7 +363,7 @@ export const revealWidgetOnClick = EditorView.domEventHandlers({
     const base = view.posAtDOM(widget)
     const pos = widget.querySelector(".cm-md-table")
       ? tableClickPosition(view, base, target as Element, event)
-      : clickSide(view.state, widget, base, event)
+      : clickPosition(view, widget, base, event)
     view.dispatch({ selection: { anchor: pos } })
     return true
   },
