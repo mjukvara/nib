@@ -38,6 +38,7 @@ import {
   openExternal,
   renameNote,
   deleteNote,
+  revealNote,
   saveNote,
 } from "./backend"
 import { wikiLink } from "./wikilink"
@@ -312,6 +313,17 @@ function noteMenu(path: string, x: number, y: number) {
   openMenu(x, y, [
     { label: "Duplicate", run: () => void duplicateNote(path) },
     { label: "Rename", run: () => void renameFromMenu(path) },
+    // Only where there is a file manager to show it in.
+    ...(desktop
+      ? [
+          {
+            label: "Show in file manager",
+            run: () => {
+              revealNote(path).catch((err) => status(String(err), "error"))
+            },
+          },
+        ]
+      : []),
     { label: "Delete", destructive: true, run: () => void removeNote(path) },
   ])
 }

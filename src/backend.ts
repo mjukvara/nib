@@ -52,6 +52,17 @@ export async function saveNote(path: string, text: string): Promise<void> {
   if (!res.ok) throw new Error(`save ${path}: ${res.status} ${await res.text()}`)
 }
 
+/**
+ * Show a note in the system's file manager.
+ *
+ * The desktop app only: a browser has no file manager to point at, and no
+ * business knowing where the vault is on disk.
+ */
+export async function revealNote(path: string): Promise<void> {
+  if (!desktop) return
+  return invoke("reveal_note", { path })
+}
+
 /** Remove a note. A note that is already gone is not an error. */
 export async function deleteNote(path: string): Promise<void> {
   if (desktop) return invoke("delete_note", { path })

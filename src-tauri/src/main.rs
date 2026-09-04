@@ -61,6 +61,16 @@ fn write_note(path: String, text: String, notes: State<'_, Notes>) -> Result<(),
     vault(&notes).write(&path, &text).map_err(fail)
 }
 
+/// Show the note in the system's file manager, selected.
+///
+/// The path is resolved here rather than passed in, so this cannot be used
+/// to point the file manager at anything outside the vault.
+#[tauri::command]
+fn reveal_note(path: String, notes: State<'_, Notes>) -> Result<(), String> {
+    let full = vault(&notes).resolve(&path).map_err(fail)?;
+    tauri_plugin_opener::reveal_item_in_dir(full).map_err(|err| err.to_string())
+}
+
 #[tauri::command]
 fn delete_note(path: String, notes: State<'_, Notes>) -> Result<(), String> {
     vault(&notes).delete(&path).map_err(fail)
@@ -161,6 +171,7 @@ fn main() {
             write_note,
             rename_note,
             delete_note,
+            reveal_note,
             search_notes,
             note_links,
             current_vault,

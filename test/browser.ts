@@ -990,6 +990,12 @@ try {
     "right click offers duplicate, rename and delete",
     JSON.stringify(await page.locator(".md-menu-item").allTextContents()),
   )
+  // Showing a note in a file manager is a desktop thing; a browser has none
+  // and no business knowing where the vault is.
+  check(
+    (await page.locator(".md-menu-item", { hasText: "file manager" }).count()) === 0,
+    "no file manager entry in a browser",
+  )
 
   await page.locator(".md-menu-item", { hasText: "Duplicate" }).click()
   await page.waitForTimeout(900)
