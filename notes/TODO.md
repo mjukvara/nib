@@ -90,6 +90,7 @@ feels right.
 - [ ] Animate collapsing file tree.
 - [ ] Tabs. But do not reopen multiple tabs if one already exists for a given document. Maybe web version should just use browser tabs.
 - [ ] Tags
+- [ ] Nicer font
 
 ## Known issues
 

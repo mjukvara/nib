@@ -20,6 +20,8 @@ pub enum Error {
     /// The path escaped the vault, or is not a note.
     Rejected(String),
     NotFound(String),
+    /// The destination of a rename is already a note.
+    Exists(String),
     Io(io::Error),
 }
 
@@ -28,6 +30,7 @@ impl std::fmt::Display for Error {
         match self {
             Error::Rejected(path) => write!(f, "not a note in this vault: {path}"),
             Error::NotFound(path) => write!(f, "no such note: {path}"),
+            Error::Exists(path) => write!(f, "a note is already called that: {path}"),
             Error::Io(err) => write!(f, "{err}"),
         }
     }
@@ -95,6 +98,29 @@ impl Vault {
             fs::create_dir_all(parent)?;
         }
         fs::write(path, text)?;
+        Ok(())
+    }
+
+    /// Move a note, which is what renaming one is.
+    ///
+    /// Refuses to write over an existing note: a rename that silently
+    /// replaced one would lose it with no way back.
+    pub fn rename(&self, from: &str, to: &str) -> Result<()> {
+        let source = self.resolve(from)?;
+        let destination = self.resolve(to)?;
+        if source == destination {
+            return Ok(());
+        }
+        if !source.exists() {
+            return Err(Error::NotFound(from.to_string()));
+        }
+        if destination.exists() {
+            return Err(Error::Exists(to.to_string()));
+        }
+        if let Some(parent) = destination.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::rename(source, destination)?;
         Ok(())
     }
 
@@ -308,6 +334,43 @@ mod tests {
         f.put("a.md", "x\nx\nx\nx\n");
         assert_eq!(f.vault.search("x", 2).unwrap().len(), 2);
         assert!(f.vault.search("   ", 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn rename_moves_a_note_and_makes_its_folder() {
+        let f = Fixture::new("rename");
+        f.put("old.md", "body");
+
+        f.vault.rename("old.md", "folder/new.md").unwrap();
+        assert_eq!(f.vault.read("folder/new.md").unwrap(), "body");
+        assert!(matches!(f.vault.read("old.md"), Err(Error::NotFound(_))));
+    }
+
+    #[test]
+    fn rename_refuses_to_replace_a_note() {
+        let f = Fixture::new("rename-clash");
+        f.put("a.md", "first");
+        f.put("b.md", "second");
+
+        assert!(matches!(f.vault.rename("a.md", "b.md"), Err(Error::Exists(_))));
+        assert_eq!(f.vault.read("a.md").unwrap(), "first");
+        assert_eq!(f.vault.read("b.md").unwrap(), "second");
+    }
+
+    #[test]
+    fn renaming_a_note_to_itself_does_nothing() {
+        let f = Fixture::new("rename-same");
+        f.put("a.md", "body");
+        f.vault.rename("a.md", "a.md").unwrap();
+        assert_eq!(f.vault.read("a.md").unwrap(), "body");
+    }
+
+    #[test]
+    fn rename_stays_inside_the_vault() {
+        let f = Fixture::new("rename-escape");
+        f.put("a.md", "body");
+        assert!(f.vault.rename("a.md", "../escaped.md").is_err());
+        assert!(f.vault.rename("../escaped.md", "b.md").is_err());
     }
 
     #[test]
