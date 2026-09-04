@@ -430,6 +430,17 @@ async function refreshIndex() {
   await loadNoteIndex(view)
   knownNotes = view.state.field(noteIndexField)
 
+  // Tabs are remembered across restarts, and a note can be deleted or moved
+  // in between. Keep the ones that still exist, the one showing, and any
+  // whose text is only in the editor because it has not been saved yet.
+  const live = tabs.filter(
+    (tab) => knownNotes.includes(tab) || tab === currentNote || states.has(tab),
+  )
+  if (live.length !== tabs.length) {
+    tabs = live
+    showTabs(tabs, currentNote)
+  }
+
   drawSidebar()
   // Links are a second walk of the vault, so they are not waited on: the
   // tree is useful before the backlinks arrive.
