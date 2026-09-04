@@ -5,6 +5,7 @@
   --accent: #3b6ea5;
   --rule: #e6e2da;
   --code-bg: #f2efe9;
+  --selection: #b9d2ee;
   --code-keyword: #8250a8;
   --code-string: #2c7a4b;
   --code-number: #a8560a;
@@ -25,6 +26,7 @@
     --accent: #8fb4dd;
     --rule: #302e2a;
     --code-bg: #262421;
+    --selection: #2f4a68;
     --code-keyword: #c39ae0;
     --code-string: #8fce9b;
     --code-number: #e0a86a;
@@ -44,7 +46,9 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 .cm-editor { background: transparent; }
 .cm-editor.cm-focused { outline: none; }
 
-.cm-content {
+/* Scoped through .cm-editor to match the specificity of CodeMirror's own
+   generated rules, which are class-prefixed and would otherwise win. */
+.cm-editor .cm-content {
   font-family: ui-serif, Charter, Georgia, serif;
   font-size: 17px;
   line-height: 1.7;
@@ -55,6 +59,14 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 
 .cm-line { padding: 0; }
 .cm-activeLine { background: transparent; }
+
+/* Native caret and native selection. CodeMirror's drawn ones sit behind the
+   content, so an inline background -- `code`, a table -- hides the
+   selection, and the drawn caret does not follow the colour scheme. */
+.cm-editor .cm-content::selection,
+.cm-editor .cm-content ::selection {
+  background: var(--selection);
+}
 
 /* --- live preview styling ------------------------------------------------ */
 

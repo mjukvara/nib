@@ -4,7 +4,7 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown"
 import { syntaxHighlighting } from "@codemirror/language"
 import { languages } from "@codemirror/language-data"
 import { EditorState } from "@codemirror/state"
-import { EditorView, drawSelection, highlightActiveLine, keymap } from "@codemirror/view"
+import { EditorView, highlightActiveLine, keymap } from "@codemirror/view"
 import { followLink, openNoteHandler, openUrlHandler } from "./follow"
 import { codeHighlighting } from "./highlight"
 import { indentListItem } from "./indent"
@@ -140,7 +140,6 @@ function buildState(doc: string) {
     doc,
     extensions: [
       history(),
-      drawSelection(),
       highlightActiveLine(),
       autocompletion(),
       EditorView.lineWrapping,

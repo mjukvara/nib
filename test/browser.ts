@@ -210,6 +210,39 @@ check(
   `${bullets.length} found`,
 )
 
+// The caret and the selection have to be visible, and visible over an
+// inline background. CodeMirror's drawn ones are black whatever the theme
+// and sit behind the content, so this is worth pinning.
+const codeSpan = page.locator(".cm-md-code").first()
+await codeSpan.scrollIntoViewIfNeeded()
+const codeBox = (await codeSpan.boundingBox())!
+await page.mouse.move(codeBox.x - 30, codeBox.y + codeBox.height / 2)
+await page.mouse.down()
+await page.mouse.move(codeBox.x + codeBox.width + 30, codeBox.y + codeBox.height / 2, { steps: 8 })
+await page.mouse.up()
+await page.waitForTimeout(200)
+const painting = await page.evaluate(() => {
+  const content = document.querySelector(".cm-content")!
+  const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()
+  const selection = getComputedStyle(document.documentElement).getPropertyValue("--selection").trim()
+  const hex = (rgb: string) => {
+    const [r, g, b] = rgb.match(/\d+/g)!.map(Number)
+    return `#${[r, g, b].map((n) => n.toString(16).padStart(2, "0")).join("")}`
+  }
+  return {
+    caret: hex(getComputedStyle(content).caretColor),
+    accent,
+    selectionPaint: hex(getComputedStyle(content, "::selection").backgroundColor),
+    selection,
+    selectedText: (window.getSelection()?.toString() ?? "").length,
+    drawn: document.querySelectorAll(".cm-cursor, .cm-selectionBackground").length,
+  }
+})
+check(painting.caret === painting.accent, "the caret takes the accent colour", `${painting.caret} vs ${painting.accent}`)
+check(painting.selectionPaint === painting.selection, "the selection is painted", `${painting.selectionPaint} vs ${painting.selection}`)
+check(painting.selectedText > 0, "dragging across inline code selects it", `${painting.selectedText} chars`)
+check(painting.drawn === 0, "no drawn cursor or selection layer is in use")
+
 // The switcher opens, filters and navigates.
 await page.locator(".cm-content").click()
 await page.keyboard.press("Control+o")
