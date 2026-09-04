@@ -28,7 +28,7 @@ export function highlight(text: string, query: string): { text: string; hit: boo
 }
 
 interface Options {
-  onOpen: (path: string, line: number) => void
+  onOpen: (path: string, line: number, newTab: boolean) => void
   onClose: () => void
 }
 
@@ -86,8 +86,9 @@ export function openSearch({ onOpen, onClose }: Options) {
 
       item.append(line, where)
       item.addEventListener("mousedown", (event) => {
+        if (event.button !== 0 && event.button !== 1) return
         event.preventDefault()
-        pick(index)
+        pick(index, event.button === 1 || event.metaKey || event.ctrlKey)
       })
       list.appendChild(item)
     })
@@ -114,11 +115,11 @@ export function openSearch({ onOpen, onClose }: Options) {
     }
   }
 
-  function pick(index: number) {
+  function pick(index: number, newTab = false) {
     const match = matches[index]
     if (!match) return
     dismiss()
-    onOpen(match.path, match.line)
+    onOpen(match.path, match.line, newTab)
   }
 
   function dismiss() {
@@ -142,7 +143,7 @@ export function openSearch({ onOpen, onClose }: Options) {
       render(input.value.trim())
     } else if (event.key === "Enter") {
       event.preventDefault()
-      pick(active)
+      pick(active, event.metaKey || event.ctrlKey)
     }
   }
 

@@ -181,9 +181,9 @@ let vaultRoot = "notes"
 let pendingLine: number | null = null
 let view: EditorView
 
-function openAt(path: string, line: number) {
+function openAt(path: string, line: number, newTab = false) {
   pendingLine = line
-  openNote(path)
+  openNote(path, newTab)
 }
 
 /**
@@ -284,7 +284,7 @@ async function showSwitcher() {
     // The note already on screen is the least useful thing to offer, and it
     // is always the newest entry, so it would otherwise sit at the top.
     recent: recentNotes().filter((note) => note !== currentNote),
-    onPick: (path) => openNote(path),
+    onPick: (path, newTab) => openNote(path, newTab),
     onClose: () => view.focus(),
   })
 }
@@ -296,6 +296,14 @@ async function showSwitcher() {
  * whatever it has: the same path if it happens to exist, else its first
  * note, else nothing yet written.
  */
+/** Move `step` tabs along, wrapping. */
+function cycleTab(step: number) {
+  if (tabs.length < 2) return
+  const showing = tabs.indexOf(currentNote)
+  const next = tabs[(showing + step + tabs.length) % tabs.length]
+  if (next) openNote(next)
+}
+
 async function closeTab(path: string) {
   const index = tabs.indexOf(path)
   if (index < 0) return
@@ -353,8 +361,8 @@ function drawSidebar() {
     vault: vaultRoot.split("/").filter(Boolean).pop() ?? vaultRoot,
     onChangeVault: desktop ? () => void switchVault() : undefined,
     backlinks: backlinksFor(knownLinks, knownNotes, currentNote),
-    onOpen: (path) => {
-      openNote(path)
+    onOpen: (path, newTab) => {
+      openNote(path, newTab)
       view.focus()
     },
   })
@@ -418,6 +426,13 @@ async function main() {
   window.addEventListener("keydown", (event) => {
     if (!(event.metaKey || event.ctrlKey) || event.altKey) return
     const key = event.key.toLowerCase()
+    // Ctrl-Tab before anything else looks at Tab: the editor binds it too,
+    // for indenting.
+    if (event.key === "Tab") {
+      event.preventDefault()
+      cycleTab(event.shiftKey ? -1 : 1)
+      return
+    }
     if (key === "b" && !event.shiftKey) {
       event.preventDefault()
       toggleSidebar()

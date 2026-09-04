@@ -124,7 +124,7 @@ interface Options {
   onChangeVault?: () => void
   /** Notes that link to the one open, shown under the tree. */
   backlinks: string[]
-  onOpen: (path: string) => void
+  onOpen: (path: string, newTab: boolean) => void
 }
 
 let latest: Options | null = null
@@ -232,7 +232,7 @@ function item(node: TreeNode, options: Options): HTMLLIElement {
     row.className = "md-tree-file"
     row.textContent = stripExtension(node.name)
     if (node.path === options.current) row.classList.add("is-current")
-    row.addEventListener("click", () => options.onOpen(node.path))
+    openOn(row, node.path, options)
     li.appendChild(row)
     return li
   }
@@ -292,10 +292,31 @@ function backlinkSection(options: Options): HTMLElement {
     row.type = "button"
     row.className = "md-tree-file"
     row.textContent = stripExtension(path)
-    row.addEventListener("click", () => options.onOpen(path))
+    openOn(row, path, options)
     li.appendChild(row)
     list.appendChild(li)
   }
   section.appendChild(list)
   return section
+}
+
+/**
+ * Make a row open its note, in a new tab when asked the usual ways.
+ *
+ * A middle click is an `auxclick`, not a `click`, and the press before it
+ * would otherwise start the pointer's autoscroll.
+ */
+function openOn(row: HTMLElement, path: string, options: Options) {
+  const open = (event: MouseEvent) =>
+    options.onOpen(path, event.metaKey || event.ctrlKey || event.button === 1)
+
+  row.addEventListener("click", open)
+  row.addEventListener("mousedown", (event) => {
+    if (event.button === 1) event.preventDefault()
+  })
+  row.addEventListener("auxclick", (event) => {
+    if (event.button !== 1) return
+    event.preventDefault()
+    open(event)
+  })
 }

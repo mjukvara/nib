@@ -69,7 +69,7 @@ interface Options {
   notes: string[]
   /** Most recently opened first. The open note belongs elsewhere: see main. */
   recent: string[]
-  onPick: (path: string) => void
+  onPick: (path: string, newTab: boolean) => void
   /** Hand focus back. Without it the editor's own bindings stay dead. */
   onClose: () => void
 }
@@ -128,8 +128,9 @@ export function openSwitcher({ notes, recent, onPick, onClose }: Options) {
           item.appendChild(hint)
         }
         item.addEventListener("mousedown", (event) => {
+          if (event.button !== 0 && event.button !== 1) return
           event.preventDefault()
-          pick(index)
+          pick(index, event.button === 1 || event.metaKey || event.ctrlKey)
         })
         return item
       }),
@@ -137,10 +138,10 @@ export function openSwitcher({ notes, recent, onPick, onClose }: Options) {
     list.children[active]?.scrollIntoView({ block: "nearest" })
   }
 
-  function pick(index: number) {
+  function pick(index: number, newTab = false) {
     const note = matches[index]
     dismiss()
-    if (note) onPick(note)
+    if (note) onPick(note, newTab)
   }
 
   function dismiss() {
@@ -164,7 +165,7 @@ export function openSwitcher({ notes, recent, onPick, onClose }: Options) {
       render()
     } else if (event.key === "Enter") {
       event.preventDefault()
-      pick(active)
+      pick(active, event.metaKey || event.ctrlKey)
     }
   }
 

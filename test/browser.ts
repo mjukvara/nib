@@ -829,14 +829,86 @@ check(
   "clicking a tab switches to it",
 )
 
-await page.locator(".md-tab.is-active .md-tab-close").click()
+// The tree opens in a new tab the same ways a link does.
+await page.locator(".md-tree-file", { hasText: TAB_A }).first().click({ modifiers: ["Control"] })
 await page.waitForTimeout(600)
 check(
-  (await page.locator(".md-tab").count()) === 0 &&
-    decodeURIComponent(page.url().split("#")[1] ?? "") === "TODO.md",
-  "closing a tab falls back to its neighbour",
-  decodeURIComponent(page.url().split("#")[1] ?? ""),
+  (await page.locator(".md-tab-label").allTextContents()).length === 2 &&
+    (await page.locator(".md-tab.is-active .md-tab-label").textContent()) === TAB_A,
+  "ctrl-clicking the tree opens a new tab",
+  JSON.stringify(await page.locator(".md-tab-label").allTextContents()),
 )
+
+await page.locator(".md-tree-file", { hasText: "todo2" }).first().click()
+await page.waitForTimeout(600)
+check(
+  (await page.locator(".md-tab-label").allTextContents()).includes("todo2") &&
+    !(await page.locator(".md-tab-label").allTextContents()).includes(TAB_A),
+  "a plain click in the tree replaces the tab showing",
+  JSON.stringify(await page.locator(".md-tab-label").allTextContents()),
+)
+
+const beforeMiddle = (await page.locator(".md-tab-label").allTextContents()).length
+await page.locator(".md-tree-file", { hasText: "test2" }).first().click({ button: "middle" })
+await page.waitForTimeout(600)
+check(
+  (await page.locator(".md-tab-label").allTextContents()).length === beforeMiddle + 1,
+  "middle-clicking the tree opens a new tab",
+  JSON.stringify(await page.locator(".md-tab-label").allTextContents()),
+)
+
+// Ctrl-Tab walks the strip.
+const strip = await page.locator(".md-tab-label").allTextContents()
+const activeLabel = () => page.locator(".md-tab.is-active .md-tab-label").textContent()
+const startedAt = strip.indexOf((await activeLabel()) ?? "")
+
+await page.keyboard.press("Control+Tab")
+await page.waitForTimeout(400)
+check(
+  (await activeLabel()) === strip[(startedAt + 1) % strip.length],
+  "ctrl-tab moves to the next tab",
+  `${JSON.stringify(strip)} from ${strip[startedAt]} -> ${await activeLabel()}`,
+)
+
+await page.keyboard.press("Control+Shift+Tab")
+await page.waitForTimeout(400)
+check(
+  (await activeLabel()) === strip[startedAt],
+  "ctrl-shift-tab moves back",
+  `${await activeLabel()} vs ${strip[startedAt]}`,
+)
+
+// The palette opens in a new tab on ctrl-enter, and replaces on enter.
+const tabsNow = await page.locator(".md-tab-label").allTextContents()
+await page.keyboard.press("Control+o")
+await page.waitForTimeout(250)
+await page.keyboard.type("Other ideas")
+await page.keyboard.press("Control+Enter")
+await page.waitForTimeout(700)
+check(
+  (await page.locator(".md-tab-label").allTextContents()).length === tabsNow.length + 1,
+  "ctrl-enter in the palette opens a new tab",
+  JSON.stringify(await page.locator(".md-tab-label").allTextContents()),
+)
+
+const beforePlain = (await page.locator(".md-tab-label").allTextContents()).length
+await page.keyboard.press("Control+o")
+await page.waitForTimeout(250)
+await page.keyboard.type("todo2")
+await page.keyboard.press("Enter")
+await page.waitForTimeout(700)
+check(
+  (await page.locator(".md-tab-label").allTextContents()).length === beforePlain,
+  "enter in the palette replaces the tab showing",
+  JSON.stringify(await page.locator(".md-tab-label").allTextContents()),
+)
+
+// Close down to one; the strip goes away with the choice.
+while ((await page.locator(".md-tab").count()) > 0) {
+  await page.locator(".md-tab.is-active .md-tab-close").click()
+  await page.waitForTimeout(400)
+}
+check((await page.locator(".md-tab").count()) === 0, "closing tabs ends with the strip hidden")
 if (existsSync(tabFileA)) unlinkSync(tabFileA)
 
 // The backlinks section is there even with nothing in it, or nobody finds it.
