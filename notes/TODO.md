@@ -46,6 +46,9 @@ block layout and it needs them before it measures.
 - [x] Audit what `markdownKeymap` already covers. Enter continues a list
       and `pasteURLAsLink` is on by default, both from `markdown()` rather
       than from here, so both are pinned by a browser check
+- [x] Tab indents, and on a list item it nests the item under the one
+      above by aligning to that item's content column, so `1.` and `-`
+      nest correctly. Shift-Tab outdents to the level above
 - [ ] IME / composition testing -- widgets are the usual thing that breaks it
 - [x] Smart paste: already provided by `pasteURLAsLink`
 

@@ -1,5 +1,5 @@
 import { autocompletion } from "@codemirror/autocomplete"
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands"
+import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands"
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown"
 import { syntaxHighlighting } from "@codemirror/language"
 import { languages } from "@codemirror/language-data"
@@ -7,6 +7,7 @@ import { EditorState } from "@codemirror/state"
 import { EditorView, drawSelection, highlightActiveLine, keymap } from "@codemirror/view"
 import { followLink, openNoteHandler, openUrlHandler } from "./follow"
 import { codeHighlighting } from "./highlight"
+import { indentListItem } from "./indent"
 import { livePreview } from "./livePreview"
 import { completeWikiLink, loadNoteIndex, noteIndex, noteIndexField, setNoteIndex } from "./notes"
 import { restorePosition, savePosition } from "./position"
@@ -163,6 +164,9 @@ function buildState(doc: string) {
         if (update.selectionSet && loadedNote !== null) savePosition(loadedNote, update.view)
       }),
       keymap.of([
+        // List-aware first; anywhere else Tab is ordinary indentation.
+        indentListItem,
+        indentWithTab,
         {
           key: "Mod-o",
           run: () => {
