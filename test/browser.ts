@@ -17,7 +17,7 @@ const CHROME =
 
 /** A note this check creates. Named so it cannot collide with a real one. */
 const PROBE = "browser-check-probe"
-const probeFile = `${process.env.HOME}/md/${PROBE}.md`
+const probeFile = `${process.env.HOME}/md/notes/${PROBE}.md`
 if (existsSync(probeFile)) unlinkSync(probeFile)
 
 const failures: string[] = []

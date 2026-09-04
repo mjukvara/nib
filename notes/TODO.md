@@ -5,6 +5,9 @@ else is support.
 
 Editing this file in the editor itself is the smoke test.
 
+The vault is `notes/`. It is ignored by git apart from this file, so notes
+written in the app do not become part of the project.
+
 ## Block elements
 
 Block decorations live in a StateField, not the view plugin. CodeMirror
