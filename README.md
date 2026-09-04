@@ -35,6 +35,8 @@ Debian and Ubuntu want `libwebkit2gtk-4.1-dev`, `libsoup-3.0-dev`,
 at `pkg-config`, before compiling anything.
 
 The desktop build reads `MD_VAULT` if it is set, and `~/md/notes` otherwise.
+External links open in the system browser; the window is only ever the
+editor.
 
 ## Layout
 

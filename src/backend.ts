@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core"
+import { openUrl } from "@tauri-apps/plugin-opener"
 
 /**
  * The five things the app asks of a vault, over whichever transport is
@@ -18,7 +19,7 @@ export interface Match {
 export type LinkMap = Record<string, string[]>
 
 /** Tauri v2 puts this on the window before any of our code runs. */
-const desktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window
+export const desktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window
 
 async function http<T>(path: string, init?: RequestInit): Promise<T> {
   const res = await fetch(path, init)
@@ -58,4 +59,18 @@ export function searchVault(query: string): Promise<Match[]> {
 
 export function loadLinks(): Promise<LinkMap> {
   return desktop ? invoke("note_links") : http("/api/links")
+}
+
+/**
+ * Hand a URL to the system browser.
+ *
+ * In the app there is nowhere else for it to go: navigating would replace
+ * the editor with the website, and a new window would be another webview
+ * rather than a browser. In a browser `newTab` decides, as it does for any
+ * other link.
+ */
+export async function openExternal(url: string, newTab: boolean): Promise<void> {
+  if (desktop) return openUrl(url)
+  if (newTab) window.open(url, "_blank", "noopener,noreferrer")
+  else location.href = url
 }

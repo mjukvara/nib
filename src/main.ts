@@ -24,7 +24,7 @@ import { openSearch } from "./search"
 import { applySidebarLayout, renderSidebar, toggleSidebar } from "./sidebar"
 import { noteOpened, recentNotes } from "./recent"
 import { openSwitcher } from "./switcher"
-import { loadNote, saveNote } from "./backend"
+import { desktop, loadNote, openExternal, saveNote } from "./backend"
 import { wikiLink } from "./wikilink"
 
 const SAVE_DEBOUNCE_MS = 500
@@ -98,14 +98,11 @@ function openNote(path: string, newTab = false) {
 }
 
 async function openUrl(url: string, newTab: boolean) {
-  if (newTab) {
-    window.open(url, "_blank", "noopener,noreferrer")
-    return
-  }
-  // Following in this tab leaves the app, so a debounced save has to land
-  // first or the last half second of typing goes with it.
-  await flushSave()
-  location.href = url
+  // In a browser, following in this tab leaves the page, so a debounced save
+  // has to land first or the last half second of typing goes with it. The
+  // desktop app never leaves, so there is nothing to race.
+  if (!desktop && !newTab) await flushSave()
+  await openExternal(url, newTab)
 }
 
 async function showNote(path: string) {

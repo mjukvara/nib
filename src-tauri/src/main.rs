@@ -79,6 +79,9 @@ fn vault_root(app: &tauri::App) -> PathBuf {
 
 fn main() {
     tauri::Builder::default()
+        // Opens a URL in the system browser. Without it an external link
+        // would navigate the webview, replacing the app with the website.
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let root = vault_root(app);
             // A vault that does not exist yet is an empty one, not an error.
