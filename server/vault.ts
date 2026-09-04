@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, rename, stat, writeFile } from "node:fs/promises"
 import { dirname, relative, resolve, sep } from "node:path"
 import { promisify } from "node:util"
 import type { Plugin } from "vite"
@@ -118,6 +118,49 @@ export function vault(root: string): Plugin {
   return {
     name: "vault",
     configureServer(server) {
+      server.middlewares.use("/api/rename", async (req, res) => {
+        const chunks: Buffer[] = []
+        for await (const chunk of req) chunks.push(chunk as Buffer)
+        let body: { from?: string; to?: string }
+        try {
+          body = JSON.parse(Buffer.concat(chunks).toString("utf8"))
+        } catch {
+          res.statusCode = 400
+          res.end("bad body")
+          return
+        }
+
+        const from = resolveNote(body.from ?? null)
+        const to = resolveNote(body.to ?? null)
+        if (!from || !to) {
+          res.statusCode = 400
+          res.end("bad path")
+          return
+        }
+        if (from === to) {
+          res.statusCode = 204
+          res.end()
+          return
+        }
+
+        try {
+          // Refuse to write over an existing note: a rename that replaced
+          // one would lose it with no way back.
+          if (await stat(to).then(() => true, () => false)) {
+            res.statusCode = 409
+            res.end("a note is already called that")
+            return
+          }
+          await mkdir(dirname(to), { recursive: true })
+          await rename(from, to)
+          res.statusCode = 204
+          res.end()
+        } catch (err) {
+          res.statusCode = (err as NodeJS.ErrnoException).code === "ENOENT" ? 404 : 500
+          res.end(String(err))
+        }
+      })
+
       server.middlewares.use("/api/search", async (req, res) => {
         const url = new URL(req.url ?? "/", "http://localhost")
         res.setHeader("Content-Type", "application/json")

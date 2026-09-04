@@ -19,11 +19,12 @@ import {
   setNoteIndex,
   type LinkMap,
 } from "./notes"
-import { restorePosition, savePosition } from "./position"
+import { positionRenamed, restorePosition, savePosition } from "./position"
 import { openSearch } from "./search"
 import { applySidebarLayout, reloadSidebarState, renderSidebar, toggleSidebar } from "./sidebar"
-import { noteOpened, recentNotes } from "./recent"
+import { noteOpened, noteRenamed, recentNotes } from "./recent"
 import { setStorageNamespace } from "./storage"
+import { mountTitle, showTitle } from "./title"
 import { openSwitcher } from "./switcher"
 import {
   chooseVault,
@@ -31,6 +32,7 @@ import {
   desktop,
   loadNote,
   openExternal,
+  renameNote,
   saveNote,
 } from "./backend"
 import { wikiLink } from "./wikilink"
@@ -79,6 +81,46 @@ function scheduleSave(note: string, text: string) {
 // --- navigation -----------------------------------------------------------
 
 const noteFromHash = () => decodeURIComponent(location.hash.slice(1)) || DEFAULT_NOTE
+
+/** A note's title is its file name without the folder or the extension. */
+const titleOf = (path: string) => (path.split("/").pop() ?? path).replace(/\.md$/, "")
+
+/**
+ * Rename the open note to `title`.
+ *
+ * A bare title stays in the folder the note is already in; one containing a
+ * slash is taken as a path, which is how a note is moved.
+ */
+async function renameCurrent(title: string) {
+  const folder = currentNote.includes("/")
+    ? currentNote.slice(0, currentNote.lastIndexOf("/") + 1)
+    : ""
+  const target = title.includes("/") ? `${title}.md` : `${folder}${title}.md`
+  if (target === currentNote) return
+
+  try {
+    // The pending save belongs to the old name, and would recreate it.
+    await flushSave()
+    await renameNote(currentNote, target)
+  } catch (err) {
+    status(String(err), "error")
+    showTitle(titleOf(currentNote))
+    return
+  }
+
+  positionRenamed(currentNote, target)
+  noteRenamed(currentNote, target)
+  currentNote = target
+  loadedNote = target
+  // `replaceState` rather than assigning the hash: assigning it would fire
+  // hashchange and reload a note that is already open.
+  window.history.replaceState(null, "", `#${encodeURIComponent(target)}`)
+
+  showTitle(titleOf(target))
+  status(target)
+  await refreshIndex()
+  view.focus()
+}
 
 let currentNote = noteFromHash()
 // Distinct from `currentNote`: nothing is worth remembering about a note
@@ -133,6 +175,7 @@ async function showNote(path: string) {
   loadedNote = path
   noteOpened(path)
   drawSidebar()
+  showTitle(titleOf(path))
   // Focus first: focusing scrolls the caret into view, which would undo a
   // scroll position restored before it.
   view.focus()
@@ -284,6 +327,7 @@ async function main() {
     }
   })
 
+  mountTitle({ onRename: (title) => void renameCurrent(title) })
   window.addEventListener("hashchange", () => void showNote(noteFromHash()))
   // Leaving the page is the case this exists for, and it is the one moment
   // there is no chance to save asynchronously.

@@ -8,6 +8,11 @@ export function recentNotes(): string[] {
   return Array.isArray(list) ? list.filter((n): n is string => typeof n === "string") : []
 }
 
+/** Keep a renamed note where it was in the history, under its new name. */
+export function noteRenamed(from: string, to: string) {
+  writeStored(vaultKey("recent"), recentNotes().map((note) => (note === from ? to : note)))
+}
+
 export function noteOpened(path: string) {
   const list = [path, ...recentNotes().filter((note) => note !== path)].slice(0, LIMIT)
   writeStored(vaultKey("recent"), list)

@@ -62,6 +62,11 @@ fn write_note(path: String, text: String, notes: State<'_, Notes>) -> Result<(),
 }
 
 #[tauri::command]
+fn rename_note(from: String, to: String, notes: State<'_, Notes>) -> Result<(), String> {
+    vault(&notes).rename(&from, &to).map_err(fail)
+}
+
+#[tauri::command]
 fn search_notes(query: String, notes: State<'_, Notes>) -> Result<Vec<Hit>, String> {
     let found = vault(&notes).search(&query, SEARCH_LIMIT).map_err(fail)?;
     Ok(found
@@ -149,6 +154,7 @@ fn main() {
             list_notes,
             read_note,
             write_note,
+            rename_note,
             search_notes,
             note_links,
             current_vault,

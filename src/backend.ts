@@ -52,6 +52,17 @@ export async function saveNote(path: string, text: string): Promise<void> {
   if (!res.ok) throw new Error(`save ${path}: ${res.status} ${await res.text()}`)
 }
 
+/** Move a note. Rejects if `to` is taken, rather than replacing it. */
+export async function renameNote(from: string, to: string): Promise<void> {
+  if (desktop) return invoke("rename_note", { from, to })
+
+  const res = await fetch("/api/rename", {
+    method: "POST",
+    body: JSON.stringify({ from, to }),
+  })
+  if (!res.ok) throw new Error(await res.text())
+}
+
 export function searchVault(query: string): Promise<Match[]> {
   return desktop
     ? invoke("search_notes", { query })

@@ -59,6 +59,18 @@ function read(note: string): Position | null {
   return readStored<Position | null>(key(note), null)
 }
 
+/** Carry a note's remembered position to its new name. */
+export function positionRenamed(from: string, to: string) {
+  const saved = read(from)
+  if (!saved) return
+  writeStored(key(to), saved)
+  try {
+    localStorage.removeItem(key(from))
+  } catch {
+    // Leaving the old key behind is harmless.
+  }
+}
+
 export function restorePosition(note: string, view: EditorView) {
   const saved = read(note)
   if (!saved) return

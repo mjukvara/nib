@@ -597,6 +597,67 @@ try {
   if (existsSync(folderDir)) rmSync(folderDir, { recursive: true })
 }
 
+// The title is the file name, and editing it renames the file.
+check(
+  (await page.inputValue("#note-title")) === "TODO",
+  "the title shows the note's name",
+  await page.inputValue("#note-title"),
+)
+
+const RENAMED = "browser-check-renamed"
+const renamedFile = `${process.env.HOME}/md/notes/${RENAMED}.md`
+const sourceFile = `${process.env.HOME}/md/notes/browser-check-title.md`
+for (const f of [renamedFile, sourceFile]) if (existsSync(f)) unlinkSync(f)
+try {
+  await page.keyboard.press("Control+o")
+  await page.waitForTimeout(250)
+  await page.keyboard.type("browser-check-title")
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(400)
+  await page.keyboard.type("body")
+  await page.waitForTimeout(1200)
+  check(existsSync(sourceFile), "the note to rename was written")
+
+  await page.fill("#note-title", RENAMED)
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(900)
+  check(existsSync(renamedFile) && !existsSync(sourceFile), "editing the title renames the file")
+  check(
+    decodeURIComponent(page.url().split("#")[1] ?? "") === `${RENAMED}.md`,
+    "the address follows the rename",
+  )
+  check(
+    (await page.locator(".md-tree-file").allTextContents()).includes(RENAMED),
+    "the tree follows the rename",
+  )
+  check(
+    (await page.evaluate(() => (window as any).__view.state.doc.toString())) === "body",
+    "the note keeps its contents",
+  )
+
+  // A name already taken is refused, and the field goes back.
+  await page.fill("#note-title", "TODO")
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(700)
+  check(existsSync(renamedFile), "a clashing rename leaves the note alone")
+  check(
+    (await page.inputValue("#note-title")) === RENAMED,
+    "a refused rename puts the title back",
+    await page.inputValue("#note-title"),
+  )
+
+  // Escape abandons an edit.
+  await page.fill("#note-title", "not this")
+  await page.keyboard.press("Escape")
+  await page.waitForTimeout(300)
+  check(
+    (await page.inputValue("#note-title")) === RENAMED && existsSync(renamedFile),
+    "escape abandons a title edit",
+  )
+} finally {
+  for (const f of [renamedFile, sourceFile]) if (existsSync(f)) unlinkSync(f)
+}
+
 // The backlinks section is there even with nothing in it, or nobody finds it.
 check(
   (await page.locator(".md-backlinks").isVisible()) &&

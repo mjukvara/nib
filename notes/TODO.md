@@ -39,6 +39,10 @@ block layout and it needs them before it measures.
       tab, a relative `.md` target opens as a note
 - [x] `[[Note|alias]]` renders the alias and resolves the target
 
+- [x] The note's name shown above it and editable, which renames the file.
+      A name with a slash in it moves the note
+- [ ] Renaming does not update the links that point at the note
+
 ## Editor core
 
 - [x] Task checkboxes: hide `[ ]`, draw a real checkbox, toggle on click
