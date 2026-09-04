@@ -564,10 +564,22 @@ try {
     JSON.stringify(dirs),
   )
 
+  // The note was just opened, so its folder is already open around it.
+  check(
+    (await page.locator(".md-tree-file").allTextContents()).includes("nested note"),
+    "the folder is open around the note that was just created",
+  )
+
+  await page.locator(".md-tree-dir", { hasText: FOLDER }).click()
+  await page.waitForTimeout(250)
+  check(
+    !(await page.locator(".md-tree-file").allTextContents()).includes("nested note"),
+    "clicking the folder collapses it",
+  )
   await page.locator(".md-tree-dir", { hasText: FOLDER }).click()
   await page.waitForTimeout(250)
   const expandedFiles = await page.locator(".md-tree-file").allTextContents()
-  check(expandedFiles.includes("nested note"), "expanding it reveals the note", JSON.stringify(expandedFiles))
+  check(expandedFiles.includes("nested note"), "and clicking again expands it", JSON.stringify(expandedFiles))
 
   // Opening a note rebuilds the tree, which must not throw away how far it
   // was scrolled.
@@ -588,6 +600,44 @@ try {
     "the tree keeps its scroll position when a note is opened",
     `${afterClick} vs ${scrolledTree}`,
   )
+  await page.addStyleTag({ content: ".md-tree-pane { max-height: none !important }" })
+
+  // Opening a note has to bring it into view: expand the folders it is in,
+  // and scroll the tree to it.
+  await page.locator(".md-tree-dir", { hasText: FOLDER }).click() // collapse it
+  await page.waitForTimeout(250)
+  check(
+    !(await page.locator(".md-tree-file").allTextContents()).includes("nested note"),
+    "the folder is collapsed again",
+  )
+
+  await page.keyboard.press("Control+o")
+  await page.waitForTimeout(250)
+  await page.keyboard.type("nested note")
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(700)
+  check(
+    (await page.locator(".md-tree-file.is-current").textContent()) === "nested note",
+    "opening a note expands the folders it is in",
+    (await page.locator(".md-tree-file").allTextContents()).join(", "),
+  )
+
+  // And it has to be on screen, not merely present.
+  await page.addStyleTag({ content: ".md-tree-pane { max-height: 60px !important }" })
+  await page.evaluate(() => {
+    ;(document.querySelector(".md-tree-pane") as HTMLElement).scrollTop = 0
+  })
+  await page.keyboard.press("Control+o")
+  await page.waitForTimeout(250)
+  await page.keyboard.type("TODO")
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(700)
+  const visible = await page.evaluate(() => {
+    const pane = document.querySelector(".md-tree-pane")!.getBoundingClientRect()
+    const row = document.querySelector(".md-tree-file.is-current")?.getBoundingClientRect()
+    return row ? row.top >= pane.top - 1 && row.bottom <= pane.bottom + 1 : false
+  })
+  check(visible, "the open note is scrolled into view")
   await page.addStyleTag({ content: ".md-tree-pane { max-height: none !important }" })
   check(
     decodeURIComponent(page.url().split("#")[1] ?? "") === "TODO.md",

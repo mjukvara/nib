@@ -100,6 +100,7 @@ feels right.
 - [ ] Tabs. But do not reopen multiple tabs if one already exists for a given document. Maybe web version should just use browser tabs.
 - [ ] Tags
 - [ ] Nicer font
+- [ ] Ctrl-O palette: make directories clickable. when clicking a dir, jump to it in the sidebar (and uncollapse), but search remains open.
 
 ## Known issues
 

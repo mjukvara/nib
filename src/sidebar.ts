@@ -60,6 +60,7 @@ let visible = readStored<boolean>(VISIBLE_KEY, true)
 /** Reload the per-vault state after the vault has changed. */
 export function reloadSidebarState() {
   expanded = new Set(readStored<string[]>(expandedKey(), []))
+  shown = null
 }
 
 export function sidebarVisible(): boolean {
@@ -127,6 +128,24 @@ interface Options {
 }
 
 let latest: Options | null = null
+/** The note last rendered as current, to notice when it changes. */
+let shown: string | null = null
+/**
+ * A note to bring into view, held until it can be.
+ *
+ * A note that has just been created is not in the tree yet -- the index is a
+ * fetch behind -- so the reveal has to survive the renders that happen
+ * before it appears.
+ */
+let pendingReveal: string | null = null
+
+/** Scroll `element` into the pane, and nothing else. */
+function revealInPane(pane: HTMLElement, element: HTMLElement) {
+  const paneBox = pane.getBoundingClientRect()
+  const box = element.getBoundingClientRect()
+  if (box.top < paneBox.top) pane.scrollTop -= paneBox.top - box.top
+  else if (box.bottom > paneBox.bottom) pane.scrollTop += box.bottom - paneBox.bottom
+}
 
 export function toggleSidebar(): boolean {
   visible = !visible
@@ -149,6 +168,17 @@ export function renderSidebar(options: Options) {
   // scrolled. Carry it across, or clicking a note near the bottom throws
   // the tree back to the top.
   const scrolled = host.querySelector<HTMLElement>(".md-tree-pane")?.scrollTop ?? 0
+
+  if (options.current !== shown) {
+    shown = options.current
+    pendingReveal = options.current
+    // Open the folders it is in, or there is nothing to scroll to.
+    const parts = options.current.split("/")
+    for (let depth = 1; depth < parts.length; depth++) {
+      expanded.add(parts.slice(0, depth).join("/"))
+    }
+    writeStored(expandedKey(), [...expanded])
+  }
 
   const list = document.createElement("ul")
   list.className = "md-tree"
@@ -180,7 +210,17 @@ export function renderSidebar(options: Options) {
   tree.append(heading, list)
 
   host.replaceChildren(tree, backlinkSection(options))
-  tree.scrollTop = scrolled
+
+  const current = pendingReveal
+    ? tree.querySelector<HTMLElement>(".md-tree-file.is-current")
+    : null
+  if (current) {
+    pendingReveal = null
+    tree.scrollTop = scrolled
+    revealInPane(tree, current)
+  } else {
+    tree.scrollTop = scrolled
+  }
 }
 
 function item(node: TreeNode, options: Options): HTMLLIElement {
