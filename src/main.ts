@@ -11,6 +11,7 @@ import { emptyItemOutdent, indentListItem } from "./indent"
 import { livePreview } from "./livePreview"
 import { completeWikiLink, loadNoteIndex, noteIndex, noteIndexField, setNoteIndex } from "./notes"
 import { restorePosition, savePosition } from "./position"
+import { openSearch } from "./search"
 import { applySidebarLayout, renderSidebar, toggleSidebar } from "./sidebar"
 import { noteOpened, recentNotes } from "./recent"
 import { openSwitcher } from "./switcher"
@@ -67,7 +68,14 @@ let currentNote = noteFromHash()
 // whose content has not been put in the editor yet.
 let loadedNote: string | null = null
 let knownNotes: string[] = []
+// Consumed by the next note that opens, so a search hit lands on its line.
+let pendingLine: number | null = null
 let view: EditorView
+
+function openAt(path: string, line: number) {
+  pendingLine = line
+  openNote(path)
+}
 
 function openNote(path: string, newTab = false) {
   const encoded = encodeURIComponent(path)
@@ -112,7 +120,15 @@ async function showNote(path: string) {
   // Focus first: focusing scrolls the caret into view, which would undo a
   // scroll position restored before it.
   view.focus()
-  restorePosition(path, view)
+
+  if (pendingLine !== null) {
+    // Arriving from a search hit: that line wins over where the note was left.
+    const line = view.state.doc.line(Math.min(pendingLine, view.state.doc.lines))
+    pendingLine = null
+    view.dispatch({ selection: { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: "center" }) })
+  } else {
+    restorePosition(path, view)
+  }
   status(doc === null ? `${path} (new)` : path)
   void refreshIndex()
 }
@@ -201,14 +217,17 @@ async function main() {
   // while the editor has focus, so clicking the tree and pressing Mod-B gave
   // you the browser's bookmark bar instead.
   window.addEventListener("keydown", (event) => {
-    if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return
+    if (!(event.metaKey || event.ctrlKey) || event.altKey) return
     const key = event.key.toLowerCase()
-    if (key === "b") {
+    if (key === "b" && !event.shiftKey) {
       event.preventDefault()
       toggleSidebar()
-    } else if (key === "o") {
+    } else if (key === "o" && !event.shiftKey) {
       event.preventDefault()
       void showSwitcher()
+    } else if (key === "f" && event.shiftKey) {
+      event.preventDefault()
+      openSearch({ onOpen: openAt, onClose: () => view.focus() })
     }
   })
 

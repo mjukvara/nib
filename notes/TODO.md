@@ -69,7 +69,8 @@ feels right.
       from the note index, so it never disagrees with the palette -- which
       does mean a directory holding no notes does not appear
 - [ ] Backlinks, computed at index time
-- [ ] Search, shelling out to ripgrep
+- [x] Search on `Mod-Shift-F`, shelling out to ripgrep. A hit opens its
+      note at its line
 - [ ] Replace the dev-server middleware in `server/vault.ts` with a Tauri
       backend
 
@@ -81,6 +82,8 @@ feels right.
 - [ ] Remove highlight on selected line
 - [ ] If possible, force save before refresh (ctrl-r)
 - [ ] The app should include a demo markdown page when first launched (perhaps not saved in vault). Demos ctrl-o, etc. Essentially shows off features and acts as docs.
+- [ ] Animate collapsing file tree.
+- [ ] Tabs. But do not reopen multiple tabs if one already exists for a given document. Maybe web version should just use browser tabs.
 
 ## Known issues
 

@@ -81,3 +81,4 @@ export function completeWikiLink(context: CompletionContext): CompletionResult |
     validFor: /^[^\]\n]*$/,
   }
 }
+

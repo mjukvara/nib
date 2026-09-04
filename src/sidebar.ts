@@ -195,3 +195,4 @@ function item(node: TreeNode, options: Options): HTMLLIElement {
   }
   return li
 }
+

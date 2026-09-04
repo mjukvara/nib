@@ -1,5 +1,7 @@
+import { execFile } from "node:child_process"
 import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
 import { dirname, relative, resolve, sep } from "node:path"
+import { promisify } from "node:util"
 import type { Plugin } from "vite"
 
 /**
@@ -33,9 +35,64 @@ export function vault(root: string): Plugin {
     return notes
   }
 
+  const run = promisify(execFile)
+
+  /**
+   * Search the vault with ripgrep.
+   *
+   * The query is passed as an argument rather than through a shell, and
+   * after `--`, so a note can be searched for text that looks like a flag.
+   */
+  async function search(query: string, limit: number) {
+    if (!query.trim()) return []
+    try {
+      const { stdout } = await run(
+        "rg",
+        [
+          "--line-number",
+          "--no-heading",
+          "--color=never",
+          "--fixed-strings",
+          "--smart-case",
+          "--max-columns=400",
+          "--glob=*.md",
+          "--",
+          query,
+          rootDir,
+        ],
+        { maxBuffer: 8 << 20 },
+      )
+      return stdout
+        .split("\n")
+        .filter(Boolean)
+        .slice(0, limit)
+        .flatMap((row) => {
+          // path:line:text, and a path can contain a colon.
+          const match = /^(.*?):(\d+):(.*)$/.exec(row)
+          if (!match) return []
+          return [{ path: relative(rootDir, match[1]!), line: Number(match[2]), text: match[3]! }]
+        })
+    } catch (err) {
+      // ripgrep exits 1 when nothing matched, which is not an error here.
+      if ((err as { code?: number }).code === 1) return []
+      throw err
+    }
+  }
+
   return {
     name: "vault",
     configureServer(server) {
+      server.middlewares.use("/api/search", async (req, res) => {
+        const url = new URL(req.url ?? "/", "http://localhost")
+        res.setHeader("Content-Type", "application/json")
+        try {
+          res.end(JSON.stringify(await search(url.searchParams.get("q") ?? "", 200)))
+        } catch (err) {
+          res.statusCode = 500
+          res.end(JSON.stringify({ error: String(err) }))
+        }
+      })
+
       server.middlewares.use("/api/notes", async (_req, res) => {
         res.setHeader("Content-Type", "application/json")
         res.end(JSON.stringify(await listNotes(rootDir)))

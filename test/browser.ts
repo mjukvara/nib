@@ -561,6 +561,33 @@ try {
   if (existsSync(folderDir)) rmSync(folderDir, { recursive: true })
 }
 
+// Search across the vault, and a hit that opens the note at its line.
+await page.locator(".cm-content").click()
+await page.keyboard.press("Control+Shift+f")
+await page.waitForTimeout(300)
+check(await page.locator(".md-search").isVisible(), "mod-shift-f opens search")
+await page.keyboard.type("ripgrep")
+await page.waitForTimeout(600)
+const hits = await page.locator(".md-search-hit").count()
+check(hits > 0, "search finds matches", `${hits} hits`)
+check(
+  (await page.locator(".md-search-line mark").first().textContent())?.toLowerCase() === "ripgrep",
+  "the match is highlighted in the line",
+)
+const where = await page.locator(".md-search-where").first().textContent()
+await page.keyboard.press("Enter")
+await page.waitForTimeout(600)
+const landed = await page.evaluate(() => {
+  const view = (window as any).__view
+  const line = view.state.doc.lineAt(view.state.selection.main.head)
+  return { number: line.number, text: line.text }
+})
+check(
+  where?.endsWith(`:${landed.number}`) && landed.text.toLowerCase().includes("ripgrep"),
+  "opening a hit lands on its line",
+  `${where} -> line ${landed.number} ${JSON.stringify(landed.text)}`,
+)
+
 // Position survives a reload, which is what coming back from a followed
 // link actually is.
 await page.goto(APP_URL, { waitUntil: "networkidle" })

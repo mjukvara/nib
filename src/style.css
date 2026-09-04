@@ -392,3 +392,39 @@ body.md-with-sidebar { padding-left: 15rem; }
 
 body.md-with-sidebar #sidebar-toggle { left: calc(15rem - 2.45rem); }
 body.md-with-sidebar #sidebar { padding-top: 2.6rem; }
+
+/* --- search -------------------------------------------------------------- */
+
+.md-search { width: min(42rem, 94vw); }
+
+.md-search-hit {
+  display: block;
+  padding: 0.4rem 0.7rem;
+}
+
+.md-search-line {
+  display: block;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  color: var(--fg);
+}
+.md-search-line mark {
+  background: var(--selection);
+  color: inherit;
+  border-radius: 2px;
+}
+
+.md-search-where {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.md-search-empty {
+  padding: 0.6rem 0.7rem;
+  font-size: 13px;
+  color: var(--muted);
+}
