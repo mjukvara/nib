@@ -1,6 +1,6 @@
 import { forceParsing } from "@codemirror/language"
 import { EditorSelection } from "@codemirror/state"
-import { EditorView } from "@codemirror/view"
+import type { EditorView } from "@codemirror/view"
 
 /**
  * Where you were in a note, remembered across reloads.
@@ -23,6 +23,21 @@ const key = (note: string) => `md:position:${note}`
 
 /** Long enough for a note, short enough not to stall opening a huge one. */
 const PARSE_BUDGET_MS = 150
+
+/**
+ * Move whichever of the editor and the page actually scrolls.
+ *
+ * Asking which one overflows is not reliable -- the editor's scroller
+ * reports itself as scrollable while the page is what moves -- so try it and
+ * see whether anything happened.
+ */
+function scrollViewportBy(view: EditorView, delta: number) {
+  if (Math.abs(delta) < 1) return
+  const scroller = view.scrollDOM
+  const before = scroller.scrollTop
+  scroller.scrollTop = before + delta
+  if (scroller.scrollTop === before) window.scrollBy(0, delta)
+}
 
 export function savePosition(note: string, view: EditorView) {
   const { anchor, head } = view.state.selection.main
@@ -71,8 +86,25 @@ export function restorePosition(note: string, view: EditorView) {
     // Put the caret back where it was on screen. Anchoring to the caret
     // rather than to a scroll offset means anything above it changing
     // height -- an image loading, a widget drawing -- does not shift it.
-    const margin = Math.max(0, Math.min(saved.caretTop, window.innerHeight))
-    view.dispatch({ effects: EditorView.scrollIntoView(head, { y: "start", yMargin: margin }) })
+    // Measure where the caret is and move by the difference, repeatedly.
+    // The first measurement is against estimated heights for lines that have
+    // never been rendered, so it lands close rather than right; once it is
+    // close the lines are real and the next pass is exact. Two or three
+    // rounds is enough, and each is one measure cycle.
+    //
+    // Deliberately not `scrollIntoView`: its effect is applied in the next
+    // measure cycle, after this one, and would overwrite the correction.
+    const settle = (rounds: number) => {
+      view.requestMeasure({
+        read: () => view.coordsAtPos(head)?.top ?? null,
+        write: (top) => {
+          if (top === null) return
+          scrollViewportBy(view, top - saved.caretTop!)
+          if (rounds > 1) settle(rounds - 1)
+        },
+      })
+    }
+    settle(3)
     return
   }
 
