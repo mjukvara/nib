@@ -72,8 +72,12 @@ feels right.
       resolves, so `[[todo]]` counts as a mention of `TODO.md`
 - [x] Search on `Mod-Shift-F`, shelling out to ripgrep. A hit opens its
       note at its line
-- [ ] Replace the dev-server middleware in `server/vault.ts` with a Tauri
-      backend
+- [x] A Tauri desktop app, with the vault in Rust. The dev-server
+      middleware stays for the browser, which means two implementations of
+      the same five operations that can drift apart
+- [x] Open a vault anywhere on the filesystem, and reopen the last one
+- [ ] One conformance check run against both vault implementations, or
+      drop the TypeScript one
 
 # Misc
 - [ ] Keep the web GUI as an option.

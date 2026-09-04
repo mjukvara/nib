@@ -34,9 +34,12 @@ Debian and Ubuntu want `libwebkit2gtk-4.1-dev`, `libsoup-3.0-dev`,
 `libgtk-3-dev`, `librsvg2-dev` and `libssl-dev`. Without them `cargo` fails
 at `pkg-config`, before compiling anything.
 
-The desktop build reads `MD_VAULT` if it is set, and `~/md/notes` otherwise.
-External links open in the system browser; the window is only ever the
-editor.
+The desktop app opens the last vault it was pointed at; "change" beside the
+vault's name in the sidebar picks another directory. Failing that it reads
+`MD_VAULT`, and failing that `~/md/notes`. External links open in the system
+browser; the window is only ever the editor.
+
+In a browser the vault is fixed at `notes/`, so there is no picker.
 
 ## Layout
 

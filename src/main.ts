@@ -21,10 +21,18 @@ import {
 } from "./notes"
 import { restorePosition, savePosition } from "./position"
 import { openSearch } from "./search"
-import { applySidebarLayout, renderSidebar, toggleSidebar } from "./sidebar"
+import { applySidebarLayout, reloadSidebarState, renderSidebar, toggleSidebar } from "./sidebar"
 import { noteOpened, recentNotes } from "./recent"
+import { setStorageNamespace } from "./storage"
 import { openSwitcher } from "./switcher"
-import { desktop, loadNote, openExternal, saveNote } from "./backend"
+import {
+  chooseVault,
+  currentVault,
+  desktop,
+  loadNote,
+  openExternal,
+  saveNote,
+} from "./backend"
 import { wikiLink } from "./wikilink"
 
 const SAVE_DEBOUNCE_MS = 500
@@ -78,6 +86,7 @@ let currentNote = noteFromHash()
 let loadedNote: string | null = null
 let knownNotes: string[] = []
 let knownLinks: LinkMap = {}
+let vaultRoot = "notes"
 // Consumed by the next note that opens, so a search hit lands on its line.
 let pendingLine: number | null = null
 let view: EditorView
@@ -155,6 +164,29 @@ async function showSwitcher() {
   })
 }
 
+/**
+ * Point the app at another vault and start again in it.
+ *
+ * The note that was open belongs to the old vault, so the new one opens at
+ * whatever it has: the same path if it happens to exist, else its first
+ * note, else nothing yet written.
+ */
+async function switchVault() {
+  const chosen = await chooseVault()
+  if (!chosen) return
+
+  await flushSave()
+  vaultRoot = chosen
+  setStorageNamespace(chosen)
+  reloadSidebarState()
+  knownLinks = {}
+  loadedNote = null
+
+  await refreshIndex()
+  const next = knownNotes.includes(currentNote) ? currentNote : (knownNotes[0] ?? DEFAULT_NOTE)
+  openNote(next)
+}
+
 async function refreshIndex() {
   await loadNoteIndex(view)
   knownNotes = view.state.field(noteIndexField)
@@ -171,6 +203,8 @@ function drawSidebar() {
   renderSidebar({
     notes: knownNotes,
     current: currentNote,
+    vault: vaultRoot.split("/").filter(Boolean).pop() ?? vaultRoot,
+    onChangeVault: desktop ? () => void switchVault() : undefined,
     backlinks: backlinksFor(knownLinks, knownNotes, currentNote),
     onOpen: (path) => {
       openNote(path)
@@ -222,6 +256,11 @@ function buildState(doc: string) {
 }
 
 async function main() {
+  // Before anything reads stored state: it is keyed by which vault is open.
+  vaultRoot = await currentVault()
+  setStorageNamespace(vaultRoot)
+  reloadSidebarState()
+
   // Before the view exists: the editor's width depends on it.
   applySidebarLayout()
   view = new EditorView({ state: buildState(""), parent: document.querySelector("#app")! })

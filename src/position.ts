@@ -1,5 +1,6 @@
 import { forceParsing } from "@codemirror/language"
 import { EditorSelection } from "@codemirror/state"
+import { readStored, vaultKey, writeStored } from "./storage"
 import type { EditorView } from "@codemirror/view"
 
 /**
@@ -19,7 +20,7 @@ interface Position {
   pageTop: number
 }
 
-const key = (note: string) => `md:position:${note}`
+const key = (note: string) => vaultKey("position", note)
 
 /** Long enough for a note, short enough not to stall opening a huge one. */
 const PARSE_BUDGET_MS = 150
@@ -51,21 +52,11 @@ export function savePosition(note: string, view: EditorView) {
     top: view.scrollDOM.scrollTop,
     pageTop: window.scrollY,
   }
-  try {
-    localStorage.setItem(key(note), JSON.stringify(position))
-  } catch {
-    // Private mode, or the quota is full. Losing the position is not worth
-    // failing the navigation over.
-  }
+  writeStored(key(note), position)
 }
 
 function read(note: string): Position | null {
-  try {
-    const raw = localStorage.getItem(key(note))
-    return raw ? (JSON.parse(raw) as Position) : null
-  } catch {
-    return null
-  }
+  return readStored<Position | null>(key(note), null)
 }
 
 export function restorePosition(note: string, view: EditorView) {

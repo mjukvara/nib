@@ -7,6 +7,8 @@
  * as not existing.
  */
 
+import { readStored, vaultKey, writeStored } from "./storage"
+
 export interface TreeNode {
   name: string
   path: string
@@ -48,28 +50,17 @@ export function buildTree(paths: string[]): TreeNode[] {
 
 // --- persisted view state -------------------------------------------------
 
-const EXPANDED_KEY = "md:sidebar:expanded"
+/** Folders belong to a vault; whether the panel is showing does not. */
 const VISIBLE_KEY = "md:sidebar:visible"
+const expandedKey = () => vaultKey("sidebar:expanded")
 
-function read<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key)
-    return raw === null ? fallback : (JSON.parse(raw) as T)
-  } catch {
-    return fallback
-  }
+let expanded = new Set<string>(readStored<string[]>(expandedKey(), []))
+let visible = readStored<boolean>(VISIBLE_KEY, true)
+
+/** Reload the per-vault state after the vault has changed. */
+export function reloadSidebarState() {
+  expanded = new Set(readStored<string[]>(expandedKey(), []))
 }
-
-function write(key: string, value: unknown) {
-  try {
-    localStorage.setItem(key, JSON.stringify(value))
-  } catch {
-    // Not worth failing over.
-  }
-}
-
-const expanded = new Set<string>(read<string[]>(EXPANDED_KEY, []))
-let visible = read<boolean>(VISIBLE_KEY, true)
 
 export function sidebarVisible(): boolean {
   return visible
@@ -126,6 +117,10 @@ export function applySidebarLayout() {
 interface Options {
   notes: string[]
   current: string
+  /** The vault's own name, shown above the tree. */
+  vault: string
+  /** Absent in a browser, where the vault cannot be changed. */
+  onChangeVault?: () => void
   /** Notes that link to the one open, shown under the tree. */
   backlinks: string[]
   onOpen: (path: string) => void
@@ -135,7 +130,7 @@ let latest: Options | null = null
 
 export function toggleSidebar(): boolean {
   visible = !visible
-  write(VISIBLE_KEY, visible)
+  writeStored(VISIBLE_KEY, visible)
   if (latest) renderSidebar(latest)
   else applySidebarLayout()
   return visible
@@ -154,8 +149,23 @@ export function renderSidebar(options: Options) {
   for (const node of buildTree(options.notes)) list.appendChild(item(node, options))
 
   const heading = document.createElement("div")
-  heading.className = "md-tree-heading"
-  heading.textContent = "notes"
+  heading.className = "md-tree-heading md-vault-heading"
+
+  const name = document.createElement("span")
+  name.className = "md-vault-name"
+  name.textContent = options.vault
+  name.title = options.vault
+  heading.appendChild(name)
+
+  if (options.onChangeVault) {
+    const change = document.createElement("button")
+    change.type = "button"
+    change.className = "md-vault-change"
+    change.textContent = "change"
+    change.title = "Open another vault"
+    change.addEventListener("click", options.onChangeVault)
+    heading.appendChild(change)
+  }
 
   // The tree scrolls; the backlinks stay put at the bottom. Below a long
   // tree they would be off screen, which is the same as not being there.
@@ -190,7 +200,7 @@ function item(node: TreeNode, options: Options): HTMLLIElement {
   row.addEventListener("click", () => {
     if (isOpen) expanded.delete(node.path)
     else expanded.add(node.path)
-    write(EXPANDED_KEY, [...expanded])
+    writeStored(expandedKey(), [...expanded])
     if (latest) renderSidebar(latest)
   })
   li.appendChild(row)

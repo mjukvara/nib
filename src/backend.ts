@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core"
+import { open as openDialog } from "@tauri-apps/plugin-dialog"
 import { openUrl } from "@tauri-apps/plugin-opener"
 
 /**
@@ -73,4 +74,23 @@ export async function openExternal(url: string, newTab: boolean): Promise<void> 
   if (desktop) return openUrl(url)
   if (newTab) window.open(url, "_blank", "noopener,noreferrer")
   else location.href = url
+}
+
+/** Where the open vault is. In a browser it is fixed, and named for it. */
+export function currentVault(): Promise<string> {
+  return desktop ? invoke<string>("current_vault") : Promise.resolve("notes")
+}
+
+/**
+ * Ask for a directory and open it as the vault.
+ *
+ * Returns the new root, or null if the picker was dismissed. The choice is
+ * remembered by the app, not here: it has to survive being asked for before
+ * the front end exists.
+ */
+export async function chooseVault(): Promise<string | null> {
+  if (!desktop) return null
+  const picked = await openDialog({ directory: true, multiple: false, title: "Open vault" })
+  if (typeof picked !== "string") return null
+  return invoke<string>("set_vault", { path: picked })
 }

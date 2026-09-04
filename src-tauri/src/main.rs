@@ -2,18 +2,22 @@
 
 //! The desktop shell.
 //!
-//! Every operation is `md_vault`'s; this file only decides where the vault
-//! is and hands the results to the front end. The dev server's middleware
-//! answers the same five questions over HTTP.
+//! Every operation is `md_vault`'s; this file decides which vault they run
+//! against, remembers that choice, and hands the results to the front end.
 
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 
 use md_vault::{Error as VaultError, Vault};
 use serde::Serialize;
 use tauri::{Manager, State};
 
-struct Notes(Vault);
+/// The open vault, and where to remember it.
+struct Notes {
+    vault: Mutex<Vault>,
+    settings: PathBuf,
+}
 
 #[derive(Serialize)]
 struct Hit {
@@ -30,16 +34,22 @@ fn fail(err: VaultError) -> String {
     err.to_string()
 }
 
+/// A poisoned lock means a command panicked while holding it. Nothing here
+/// leaves the vault half-written, so recovering the value is safe.
+fn vault(notes: &Notes) -> std::sync::MutexGuard<'_, Vault> {
+    notes.vault.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 #[tauri::command]
 fn list_notes(notes: State<'_, Notes>) -> Result<Vec<String>, String> {
-    notes.0.list().map_err(fail)
+    vault(&notes).list().map_err(fail)
 }
 
 /// `None` rather than an error for a note that does not exist yet: opening
 /// one is how it gets created.
 #[tauri::command]
 fn read_note(path: String, notes: State<'_, Notes>) -> Result<Option<String>, String> {
-    match notes.0.read(&path) {
+    match vault(&notes).read(&path) {
         Ok(text) => Ok(Some(text)),
         Err(VaultError::NotFound(_)) => Ok(None),
         Err(err) => Err(fail(err)),
@@ -48,12 +58,12 @@ fn read_note(path: String, notes: State<'_, Notes>) -> Result<Option<String>, St
 
 #[tauri::command]
 fn write_note(path: String, text: String, notes: State<'_, Notes>) -> Result<(), String> {
-    notes.0.write(&path, &text).map_err(fail)
+    vault(&notes).write(&path, &text).map_err(fail)
 }
 
 #[tauri::command]
 fn search_notes(query: String, notes: State<'_, Notes>) -> Result<Vec<Hit>, String> {
-    let found = notes.0.search(&query, SEARCH_LIMIT).map_err(fail)?;
+    let found = vault(&notes).search(&query, SEARCH_LIMIT).map_err(fail)?;
     Ok(found
         .into_iter()
         .map(|hit| Hit { path: hit.path, line: hit.line, text: hit.text })
@@ -62,12 +72,50 @@ fn search_notes(query: String, notes: State<'_, Notes>) -> Result<Vec<Hit>, Stri
 
 #[tauri::command]
 fn note_links(notes: State<'_, Notes>) -> Result<BTreeMap<String, Vec<String>>, String> {
-    notes.0.links().map_err(fail)
+    vault(&notes).links().map_err(fail)
 }
 
-/// `MD_VAULT` if it is set, otherwise `~/md/notes`, which is where the dev
-/// server looks too.
-fn vault_root(app: &tauri::App) -> PathBuf {
+#[tauri::command]
+fn current_vault(notes: State<'_, Notes>) -> String {
+    vault(&notes).root().display().to_string()
+}
+
+/// Point the app at another directory, and remember it for next time.
+#[tauri::command]
+fn set_vault(path: String, notes: State<'_, Notes>) -> Result<String, String> {
+    let root = PathBuf::from(&path);
+    if !root.is_dir() {
+        return Err(format!("not a directory: {path}"));
+    }
+    *vault(&notes) = Vault::new(&root);
+    remember(&notes.settings, &root);
+    Ok(root.display().to_string())
+}
+
+// --- where the vault is ---------------------------------------------------
+
+fn remember(settings: &Path, root: &Path) {
+    if let Some(parent) = settings.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let body = serde_json::json!({ "vault": root.display().to_string() });
+    // Losing the preference is not worth failing the switch over.
+    let _ = std::fs::write(settings, body.to_string());
+}
+
+fn remembered(settings: &Path) -> Option<PathBuf> {
+    let text = std::fs::read_to_string(settings).ok()?;
+    let value: serde_json::Value = serde_json::from_str(&text).ok()?;
+    let path = PathBuf::from(value.get("vault")?.as_str()?);
+    // A vault that has since been moved or deleted is not a vault.
+    path.is_dir().then_some(path)
+}
+
+/// The last vault opened, else `MD_VAULT`, else `~/md/notes`.
+fn startup_root(app: &tauri::App, settings: &Path) -> PathBuf {
+    if let Some(path) = remembered(settings) {
+        return path;
+    }
     if let Ok(dir) = std::env::var("MD_VAULT") {
         return PathBuf::from(dir);
     }
@@ -82,11 +130,19 @@ fn main() {
         // Opens a URL in the system browser. Without it an external link
         // would navigate the webview, replacing the app with the website.
         .plugin(tauri_plugin_opener::init())
+        // The directory picker for choosing a vault.
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
-            let root = vault_root(app);
+            let settings = app
+                .path()
+                .app_config_dir()
+                .map(|dir| dir.join("settings.json"))
+                .unwrap_or_else(|_| PathBuf::from("md-settings.json"));
+
+            let root = startup_root(app, &settings);
             // A vault that does not exist yet is an empty one, not an error.
             std::fs::create_dir_all(&root)?;
-            app.manage(Notes(Vault::new(root)));
+            app.manage(Notes { vault: Mutex::new(Vault::new(root)), settings });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -94,7 +150,9 @@ fn main() {
             read_note,
             write_note,
             search_notes,
-            note_links
+            note_links,
+            current_vault,
+            set_vault
         ])
         .run(tauri::generate_context!())
         .expect("md failed to start");

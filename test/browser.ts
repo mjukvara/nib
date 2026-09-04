@@ -453,6 +453,15 @@ const folderDir = `${process.env.HOME}/md/notes/${FOLDER}`
 if (existsSync(folderDir)) rmSync(folderDir, { recursive: true })
 try {
   check(await page.locator("#sidebar").isVisible(), "the sidebar is shown by default")
+  check(
+    (await page.locator(".md-vault-name").textContent()) === "notes",
+    "the sidebar names the open vault",
+    (await page.locator(".md-vault-name").textContent()) ?? "",
+  )
+  check(
+    (await page.locator(".md-vault-change").count()) === 0,
+    "no vault picker in a browser, where the vault is fixed",
+  )
   const files = await page.locator(".md-tree-file").allTextContents()
   check(files.includes("TODO"), "the sidebar lists the vault", JSON.stringify(files))
   check(
