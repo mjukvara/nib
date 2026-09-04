@@ -322,6 +322,31 @@ function tableClickPosition(
   return cell ? cell.from : base
 }
 
+/** The end of the range a widget stands in for. */
+function replacedEnd(state: EditorState, from: number): number {
+  let node: SyntaxNode | null = syntaxTree(state).resolveInner(from, 1)
+  while (node) {
+    if (node.from === from && (node.name === "HorizontalRule" || node.name === "Image")) {
+      return node.to
+    }
+    node = node.parent
+  }
+  return state.doc.lineAt(from).to
+}
+
+/**
+ * Which end of a widget the click was nearer.
+ *
+ * A widget draws no text, so there is no character under the pointer to land
+ * on, and always taking its start puts the cursor to the left of a rule that
+ * was clicked on the right.
+ */
+function clickSide(state: EditorState, widget: Element, base: number, event: MouseEvent): number {
+  const box = widget.getBoundingClientRect()
+  if (event.clientX <= box.left + box.width / 2) return base
+  return replacedEnd(state, base)
+}
+
 export const revealWidgetOnClick = EditorView.domEventHandlers({
   mousedown(event, view) {
     const target = event.target as HTMLElement | null
@@ -330,7 +355,7 @@ export const revealWidgetOnClick = EditorView.domEventHandlers({
     const base = view.posAtDOM(widget)
     const pos = widget.querySelector(".cm-md-table")
       ? tableClickPosition(view, base, target as Element, event)
-      : base
+      : clickSide(view.state, widget, base, event)
     view.dispatch({ selection: { anchor: pos } })
     return true
   },

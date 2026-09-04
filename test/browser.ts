@@ -125,6 +125,24 @@ check(
   JSON.stringify(cellMarkup),
 )
 
+// Clicking the right half of a rule puts the cursor at the right end of it.
+const rule = page.locator("hr.cm-md-hr").first()
+await rule.scrollIntoViewIfNeeded()
+const ruleBox = (await rule.boundingBox())!
+await page.mouse.click(ruleBox.x + ruleBox.width - 6, ruleBox.y + ruleBox.height / 2)
+await page.waitForTimeout(250)
+const rightEnd = await page.evaluate(() => {
+  const view = (window as any).__view
+  const head = view.state.selection.main.head
+  const line = view.state.doc.lineAt(head)
+  return { head, from: line.from, to: line.to, text: line.text }
+})
+check(
+  rightEnd.head === rightEnd.to && rightEnd.text === "---",
+  "clicking the right of a rule lands at its end",
+  `head ${rightEnd.head} in [${rightEnd.from},${rightEnd.to}] ${JSON.stringify(rightEnd.text)}`,
+)
+
 // Position survives a reload, which is what coming back from a followed
 // link actually is.
 await page.goto(APP_URL, { waitUntil: "networkidle" })
