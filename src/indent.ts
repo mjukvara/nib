@@ -76,16 +76,34 @@ function reindent(view: EditorView, forward: boolean): boolean {
   let handled = false
 
   for (const range of state.selection.ranges) {
+    // An explicit selection is a block to indent, plain lines included.
+    // Without one, only a list item is: indenting a lone paragraph changes
+    // what the markdown means, and nobody presses Tab to make a code block.
+    const selecting = !range.empty
+
     const first = state.doc.lineAt(range.from).number
-    const last = state.doc.lineAt(range.to).number
+    let last = state.doc.lineAt(range.to).number
+    // A selection ending at a line start does not include that line.
+    if (selecting && last > first && state.doc.line(last).from === range.to) last--
+
     for (let number = first; number <= last; number++) {
       const line = state.doc.line(number)
-      const target = forward ? indentTarget(state, line) : outdentTarget(state, line)
-      if (target === null) continue
-      // A list line is ours even when it is already where it should be, or
-      // Tab would fall through and insert whitespace on top of it.
-      handled = true
+      const isItem = LIST_ITEM.test(line.text)
+      if (!isItem && !selecting) continue
+      if (!isItem && !line.text.trim()) continue // nothing to indent on a blank line
+
       const current = leadingSpace(line.text)
+      const target = isItem
+        ? forward
+          ? indentTarget(state, line)!
+          : outdentTarget(state, line)!
+        : forward
+          ? current + LIST_INDENT
+          : Math.max(0, current - LIST_INDENT)
+
+      // A list line is ours even when it is already where it should be, or
+      // Tab would fall through and move focus out of the editor.
+      handled = true
       if (target === current) continue
       changes.push({ from: line.from, to: line.from + current, insert: " ".repeat(target) })
     }

@@ -1,5 +1,5 @@
 import { autocompletion } from "@codemirror/autocomplete"
-import { defaultKeymap, history, historyKeymap, indentWithTab } from "@codemirror/commands"
+import { defaultKeymap, history, historyKeymap } from "@codemirror/commands"
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown"
 import { syntaxHighlighting } from "@codemirror/language"
 import { languages } from "@codemirror/language-data"
@@ -163,9 +163,9 @@ function buildState(doc: string) {
         if (update.selectionSet && loadedNote !== null) savePosition(loadedNote, update.view)
       }),
       keymap.of([
-        // List-aware first; anywhere else Tab is ordinary indentation.
+        // Tab nests list items. It deliberately does nothing to a plain
+        // line: indenting one changes what the markdown means.
         indentListItem,
-        indentWithTab,
         {
           key: "Mod-o",
           run: () => {

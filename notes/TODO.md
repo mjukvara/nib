@@ -46,10 +46,10 @@ block layout and it needs them before it measures.
 - [x] Audit what `markdownKeymap` already covers. Enter continues a list
       and `pasteURLAsLink` is on by default, both from `markdown()` rather
       than from here, so both are pinned by a browser check
-- [x] Tab indents. On a list item it nests by four, floored at the
-      parent's content column so a wide marker like `100.` still contains
-      its child. Plain lines use the editor's indent unit instead, since
-      four spaces on a paragraph is a code block. Shift-Tab outdents
+- [x] Tab nests a list item by four, floored at the parent's content
+      column so a wide marker like `100.` still contains its child. A plain
+      line is only indented when it is part of a selection, since indenting
+      one on its own turns it into a code block. Shift-Tab outdents
 - [ ] IME / composition testing -- widgets are the usual thing that breaks it
 - [x] Smart paste: already provided by `pasteURLAsLink`
 
