@@ -1,5 +1,5 @@
-import { readdir, readFile, writeFile } from "node:fs/promises"
-import { relative, resolve, sep } from "node:path"
+import { mkdir, readdir, readFile, writeFile } from "node:fs/promises"
+import { dirname, relative, resolve, sep } from "node:path"
 import type { Plugin } from "vite"
 
 /**
@@ -61,6 +61,9 @@ export function vault(root: string): Plugin {
           if (req.method === "PUT") {
             const chunks: Buffer[] = []
             for await (const chunk of req) chunks.push(chunk as Buffer)
+            // A note in a folder that does not exist yet is how a folder gets
+            // made; there is nowhere else in the app to create one.
+            await mkdir(dirname(abs), { recursive: true })
             await writeFile(abs, Buffer.concat(chunks).toString("utf8"), "utf8")
             res.statusCode = 204
             res.end()
