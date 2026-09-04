@@ -10,6 +10,7 @@ import { codeHighlighting } from "./highlight"
 import { livePreview } from "./livePreview"
 import { completeWikiLink, loadNoteIndex, noteIndex, noteIndexField, setNoteIndex } from "./notes"
 import { restorePosition, savePosition } from "./position"
+import { openSwitcher } from "./switcher"
 import { loadNote, saveNote } from "./vault"
 import { wikiLink } from "./wikilink"
 
@@ -106,6 +107,14 @@ async function showNote(path: string) {
   void refreshIndex()
 }
 
+function showSwitcher() {
+  openSwitcher({
+    notes: knownNotes,
+    onPick: (path) => openNote(path),
+    onClose: () => view.focus(),
+  })
+}
+
 async function refreshIndex() {
   await loadNoteIndex(view)
   knownNotes = view.state.field(noteIndexField)
@@ -141,6 +150,15 @@ function buildState(doc: string) {
         if (update.docChanged) scheduleSave(currentNote, update.state.doc.toString())
         if (update.selectionSet && loadedNote !== null) savePosition(loadedNote, update.view)
       }),
+      keymap.of([
+        {
+          key: "Mod-o",
+          run: () => {
+            showSwitcher()
+            return true
+          },
+        },
+      ]),
       keymap.of([...defaultKeymap, ...historyKeymap]),
     ],
   })

@@ -1,0 +1,164 @@
+/**
+ * Open-note palette.
+ *
+ * Plain DOM rather than an editor widget: it is chrome around the document,
+ * not part of it, and it has to keep working when no note is open.
+ */
+
+const stripExtension = (path: string) => path.replace(/\.md$/, "")
+
+/**
+ * Subsequence match, scored so that tighter and better-anchored matches win.
+ *
+ * Returns null when the query does not appear in order at all.
+ */
+export function fuzzyScore(query: string, text: string): number | null {
+  if (!query) return 0
+  const needle = query.toLowerCase()
+  const hay = text.toLowerCase()
+
+  let score = 0
+  let from = 0
+  let run = 0
+  for (const char of needle) {
+    const at = hay.indexOf(char, from)
+    if (at < 0) return null
+    run = at === from ? run + 1 : 0
+    const afterBoundary = at === 0 || /[\s/_.-]/.test(hay[at - 1] ?? "")
+    score += 1 + run * 2 + (afterBoundary ? 4 : 0) - Math.min(at - from, 8) * 0.25
+    from = at + 1
+  }
+  return score
+}
+
+export function rank(query: string, notes: string[]): string[] {
+  return notes
+    .map((note) => ({ note, score: fuzzyScore(query, stripExtension(note)) }))
+    .filter((entry): entry is { note: string; score: number } => entry.score !== null)
+    // Shorter wins a tie: "todo" matches "TODO" and "todos-archive" equally
+    // well by position, but the exact one is what was meant.
+    .sort(
+      (a, b) =>
+        b.score - a.score ||
+        stripExtension(a.note).length - stripExtension(b.note).length ||
+        a.note.localeCompare(b.note),
+    )
+    .map((entry) => entry.note)
+}
+
+interface Options {
+  notes: string[]
+  onPick: (path: string) => void
+  /** Hand focus back. Without it the editor's own bindings stay dead. */
+  onClose: () => void
+}
+
+let close: (() => void) | null = null
+
+export function switcherIsOpen(): boolean {
+  return close !== null
+}
+
+export function openSwitcher({ notes, onPick, onClose }: Options) {
+  close?.()
+
+  const backdrop = document.createElement("div")
+  backdrop.className = "md-switcher-backdrop"
+
+  const panel = document.createElement("div")
+  panel.className = "md-switcher"
+  backdrop.appendChild(panel)
+
+  const input = document.createElement("input")
+  input.className = "md-switcher-input"
+  input.placeholder = "Open note…"
+  input.spellcheck = false
+  panel.appendChild(input)
+
+  const list = document.createElement("ul")
+  list.className = "md-switcher-list"
+  panel.appendChild(list)
+
+  let matches: string[] = []
+  let active = 0
+
+  /** The path a bare query would create, when nothing matches it exactly. */
+  const newNote = (query: string) =>
+    query.trim() && !notes.some((n) => stripExtension(n).toLowerCase() === query.trim().toLowerCase())
+      ? `${query.trim()}.md`
+      : null
+
+  function render() {
+    const query = input.value
+    matches = rank(query, notes)
+    const creating = newNote(query)
+    if (creating) matches = [...matches, creating]
+    active = Math.min(active, Math.max(matches.length - 1, 0))
+
+    list.replaceChildren(
+      ...matches.map((note, index) => {
+        const item = document.createElement("li")
+        item.className = `md-switcher-item${index === active ? " is-active" : ""}`
+        item.textContent = stripExtension(note)
+        if (creating && note === creating) {
+          const hint = document.createElement("span")
+          hint.className = "md-switcher-hint"
+          hint.textContent = "new"
+          item.appendChild(hint)
+        }
+        item.addEventListener("mousedown", (event) => {
+          event.preventDefault()
+          pick(index)
+        })
+        return item
+      }),
+    )
+    list.children[active]?.scrollIntoView({ block: "nearest" })
+  }
+
+  function pick(index: number) {
+    const note = matches[index]
+    dismiss()
+    if (note) onPick(note)
+  }
+
+  function dismiss() {
+    close = null
+    backdrop.remove()
+    document.removeEventListener("keydown", onKey, true)
+    onClose()
+  }
+
+  function onKey(event: KeyboardEvent) {
+    if (event.key === "Escape") {
+      event.preventDefault()
+      dismiss()
+    } else if (event.key === "ArrowDown" || (event.key === "n" && event.ctrlKey)) {
+      event.preventDefault()
+      active = matches.length ? (active + 1) % matches.length : 0
+      render()
+    } else if (event.key === "ArrowUp" || (event.key === "p" && event.ctrlKey)) {
+      event.preventDefault()
+      active = matches.length ? (active - 1 + matches.length) % matches.length : 0
+      render()
+    } else if (event.key === "Enter") {
+      event.preventDefault()
+      pick(active)
+    }
+  }
+
+  backdrop.addEventListener("mousedown", (event) => {
+    if (event.target === backdrop) dismiss()
+  })
+  input.addEventListener("input", () => {
+    active = 0
+    render()
+  })
+  // Capture, so the editor's own bindings do not see these first.
+  document.addEventListener("keydown", onKey, true)
+
+  document.body.appendChild(backdrop)
+  render()
+  input.focus()
+  close = dismiss
+}

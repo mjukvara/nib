@@ -156,6 +156,41 @@ check(
   `offset ${atStart.offset}`,
 )
 
+// The switcher opens, filters and navigates.
+await page.locator(".cm-content").click()
+await page.keyboard.press("Control+o")
+await page.waitForTimeout(300)
+check(await page.locator(".md-switcher").isVisible(), "mod-o opens the switcher")
+
+await page.keyboard.type("tod")
+await page.waitForTimeout(200)
+const items = await page.locator(".md-switcher-item").allTextContents()
+check(items[0]?.startsWith("TODO"), "the switcher filters and ranks", JSON.stringify(items))
+
+await page.keyboard.press("Escape")
+await page.waitForTimeout(200)
+check((await page.locator(".md-switcher").count()) === 0, "escape closes the switcher")
+
+// A name that matches nothing offers to create it, and opening it does not
+// write a file until the note is edited.
+await page.keyboard.press("Control+o")
+await page.waitForTimeout(200)
+await page.keyboard.type("Scratch note")
+await page.waitForTimeout(200)
+const last = await page.locator(".md-switcher-item").last().textContent()
+check(last?.includes("new") === true, "an unmatched name offers to create it", JSON.stringify(last))
+await page.keyboard.press("Enter")
+await page.waitForTimeout(500)
+const opened = decodeURIComponent(page.url().split("#")[1] ?? "")
+check(opened === "Scratch note.md", "creating opens the new note", opened)
+check(
+  (await page.textContent("#status"))?.includes("(new)") === true,
+  "a note that does not exist yet is marked new",
+  (await page.textContent("#status")) ?? "",
+)
+const listed = await (await page.request.get(`${APP_URL}api/notes`)).json()
+check(!listed.includes("Scratch note.md"), "opening it did not write a file", JSON.stringify(listed))
+
 // Position survives a reload, which is what coming back from a followed
 // link actually is.
 await page.goto(APP_URL, { waitUntil: "networkidle" })

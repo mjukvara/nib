@@ -209,3 +209,65 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 }
 .cm-md-table del { color: var(--muted); }
 .cm-md-cell-link { color: var(--accent); }
+
+/* --- open-note palette --------------------------------------------------- */
+
+.md-switcher-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.22);
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  padding-top: 12vh;
+  z-index: 10;
+}
+
+.md-switcher {
+  width: min(30rem, 92vw);
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
+  overflow: hidden;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
+
+.md-switcher-input {
+  width: 100%;
+  box-sizing: border-box;
+  border: 0;
+  border-bottom: 1px solid var(--rule);
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 15px;
+  padding: 0.85rem 1rem;
+  outline: none;
+}
+
+.md-switcher-list {
+  list-style: none;
+  margin: 0;
+  padding: 0.3rem;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+
+.md-switcher-item {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.45rem 0.7rem;
+  border-radius: 5px;
+  font-size: 14px;
+  color: var(--fg);
+  cursor: pointer;
+}
+.md-switcher-item.is-active { background: var(--code-bg); }
+
+.md-switcher-hint {
+  color: var(--muted);
+  font-size: 12px;
+  align-self: center;
+}
