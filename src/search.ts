@@ -5,19 +5,9 @@
  * directory quickly and how to not read what it should not.
  */
 
-export interface Match {
-  path: string
-  line: number
-  text: string
-}
+import { searchVault, type Match } from "./backend"
 
 const stripExtension = (path: string) => path.replace(/\.md$/, "")
-
-export async function searchVault(query: string): Promise<Match[]> {
-  const res = await fetch(`/api/search?q=${encodeURIComponent(query)}`)
-  if (!res.ok) throw new Error(`search: ${res.status}`)
-  return (await res.json()) as Match[]
-}
 
 /** Split `text` around every case-insensitive occurrence of `query`. */
 export function highlight(text: string, query: string): { text: string; hit: boolean }[] {

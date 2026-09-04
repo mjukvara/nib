@@ -2,6 +2,7 @@ import type { CompletionContext, CompletionResult } from "@codemirror/autocomple
 import { StateEffect, StateField, type EditorState, type Extension } from "@codemirror/state"
 import type { EditorView } from "@codemirror/view"
 import type { SyntaxNode } from "@lezer/common"
+import { listNotes, type LinkMap } from "./backend"
 
 /**
  * The list of notes in the vault, as editor state.
@@ -27,9 +28,7 @@ export function notesOf(state: EditorState): string[] {
 }
 
 export async function loadNoteIndex(view: EditorView): Promise<void> {
-  const res = await fetch("/api/notes")
-  if (!res.ok) return
-  view.dispatch({ effects: setNoteIndex.of(await res.json()) })
+  view.dispatch({ effects: setNoteIndex.of(await listNotes()) })
 }
 
 /**
@@ -82,14 +81,8 @@ export function completeWikiLink(context: CompletionContext): CompletionResult |
   }
 }
 
-/** Wiki-link targets found in each note, as note -> targets. */
-export type LinkMap = Record<string, string[]>
-
-export async function loadLinks(): Promise<LinkMap> {
-  const res = await fetch("/api/links")
-  if (!res.ok) return {}
-  return (await res.json()) as LinkMap
-}
+export type { LinkMap } from "./backend"
+export { loadLinks } from "./backend"
 
 /**
  * The notes that link to `target`.

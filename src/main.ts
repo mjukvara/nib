@@ -24,7 +24,7 @@ import { openSearch } from "./search"
 import { applySidebarLayout, renderSidebar, toggleSidebar } from "./sidebar"
 import { noteOpened, recentNotes } from "./recent"
 import { openSwitcher } from "./switcher"
-import { loadNote, saveNote } from "./vault"
+import { loadNote, saveNote } from "./backend"
 import { wikiLink } from "./wikilink"
 
 const SAVE_DEBOUNCE_MS = 500
