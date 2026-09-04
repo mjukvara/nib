@@ -26,6 +26,7 @@ import { applySidebarLayout, reloadSidebarState, renderSidebar, toggleSidebar } 
 import { noteOpened, noteRenamed, recentNotes } from "./recent"
 import { setStorageNamespace } from "./storage"
 import { rewriteWikiLinks } from "./rewrite"
+import { mountTabs, openTabs, showTabs } from "./tabs"
 import { mountTitle, showTitle } from "./title"
 import { openSwitcher } from "./switcher"
 import {
@@ -114,7 +115,12 @@ async function renameCurrent(title: string) {
 
   positionRenamed(currentNote, target)
   noteRenamed(currentNote, target)
+  const held = states.get(currentNote)
+  states.delete(currentNote)
+  if (held) states.set(target, held)
+  tabs = tabs.map((tab) => (tab === currentNote ? target : tab))
   currentNote = target
+  showTabs(tabs, target)
   loadedNote = target
   // `replaceState` rather than assigning the hash: assigning it would fire
   // hashchange and reload a note that is already open.
@@ -158,6 +164,16 @@ let currentNote = noteFromHash()
 // Distinct from `currentNote`: nothing is worth remembering about a note
 // whose content has not been put in the editor yet.
 let loadedNote: string | null = null
+/** The notes that are open, in the order their tabs appear. */
+let tabs: string[] = []
+/**
+ * The editor state of every open note.
+ *
+ * Reloading a note from disk on every tab switch would work, but it would
+ * throw away the undo history each time, and switching tabs is exactly what
+ * one does constantly.
+ */
+const states = new Map<string, EditorState>()
 let knownNotes: string[] = []
 let knownLinks: LinkMap = {}
 let vaultRoot = "notes"
@@ -170,12 +186,28 @@ function openAt(path: string, line: number) {
   openNote(path)
 }
 
+/**
+ * Open a note, in the tab that is showing or in a new one.
+ *
+ * Plain opening replaces what is showing, the way following a link does
+ * anywhere; asking for a new tab keeps it. A note that is already open is
+ * brought forward rather than opened twice.
+ */
 function openNote(path: string, newTab = false) {
-  const encoded = encodeURIComponent(path)
-  if (newTab) {
-    window.open(`#${encoded}`, "_blank", "noopener")
-    return
+  if (!tabs.includes(path)) {
+    const showing = tabs.indexOf(currentNote)
+    if (newTab || showing < 0) {
+      // Next to the one it was opened from, not at the far end.
+      tabs =
+        showing < 0
+          ? [...tabs, path]
+          : [...tabs.slice(0, showing + 1), path, ...tabs.slice(showing + 1)]
+    } else {
+      tabs = tabs.map((tab, index) => (index === showing ? path : tab))
+    }
   }
+
+  const encoded = encodeURIComponent(path)
   if (location.hash.slice(1) === encoded) void showNote(path)
   else location.hash = encoded // the hashchange listener does the rest
 }
@@ -190,21 +222,33 @@ async function openUrl(url: string, newTab: boolean) {
 
 async function showNote(path: string) {
   await flushSave()
-  if (loadedNote !== null) savePosition(loadedNote, view)
+  if (loadedNote !== null) {
+    savePosition(loadedNote, view)
+    // Hold on to the state so going back to this tab is where it was left,
+    // unless the tab it belonged to has just been replaced.
+    if (tabs.includes(loadedNote)) states.set(loadedNote, view.state)
+    else states.delete(loadedNote)
+  }
   currentNote = path
 
-  let doc: string | null
-  try {
-    doc = await loadNote(path)
-  } catch (err) {
-    status(String(err), "error")
-    return
+  const held = states.get(path)
+  let doc: string | null = null
+  if (!held) {
+    try {
+      doc = await loadNote(path)
+    } catch (err) {
+      status(String(err), "error")
+      return
+    }
   }
 
-  view.setState(buildState(doc ?? ""))
+  view.setState(held ?? buildState(doc ?? ""))
   // setState discards the old field values, so the index has to be put back.
   view.dispatch({ effects: setNoteIndex.of(knownNotes) })
   loadedNote = path
+  // A hash typed by hand can name a note no tab is holding.
+  if (!tabs.includes(path)) tabs = [...tabs, path]
+  showTabs(tabs, path)
   noteOpened(path)
   drawSidebar()
   showTitle(titleOf(path))
@@ -212,15 +256,21 @@ async function showNote(path: string) {
   // scroll position restored before it.
   view.focus()
 
+  if (held) {
+    // A held state already has its selection; only the scroll needs putting
+    // back, and only when nothing more specific is asked for.
+    if (pendingLine === null) restorePosition(path, view)
+  }
+
   if (pendingLine !== null) {
     // Arriving from a search hit: that line wins over where the note was left.
     const line = view.state.doc.line(Math.min(pendingLine, view.state.doc.lines))
     pendingLine = null
     view.dispatch({ selection: { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: "center" }) })
-  } else {
+  } else if (!held) {
     restorePosition(path, view)
   }
-  status(doc === null ? `${path} (new)` : path)
+  status(doc === null && !held ? `${path} (new)` : path)
   void refreshIndex()
 }
 
@@ -246,6 +296,25 @@ async function showSwitcher() {
  * whatever it has: the same path if it happens to exist, else its first
  * note, else nothing yet written.
  */
+async function closeTab(path: string) {
+  const index = tabs.indexOf(path)
+  if (index < 0) return
+
+  if (path === currentNote) await flushSave()
+  states.delete(path)
+  tabs = tabs.filter((tab) => tab !== path)
+
+  if (path !== currentNote) {
+    showTabs(tabs, currentNote)
+    return
+  }
+
+  loadedNote = null // its state is gone, so nothing to save from it
+  // Land on the neighbour to the left, the way closing a tab usually does.
+  const next = tabs[Math.max(0, index - 1)] ?? DEFAULT_NOTE
+  openNote(next)
+}
+
 async function switchVault() {
   const chosen = await chooseVault()
   if (!chosen) return
@@ -256,6 +325,9 @@ async function switchVault() {
   reloadSidebarState()
   knownLinks = {}
   loadedNote = null
+  // Tabs belong to the vault they were opened in.
+  states.clear()
+  tabs = []
 
   await refreshIndex()
   const next = knownNotes.includes(currentNote) ? currentNote : (knownNotes[0] ?? DEFAULT_NOTE)
@@ -359,6 +431,11 @@ async function main() {
   })
 
   mountTitle({ onRename: (title) => void renameCurrent(title) })
+  mountTabs({ onSelect: (path) => openNote(path), onClose: (path) => void closeTab(path) })
+  // Reopen what was open, with the address deciding which is showing. The
+  // stored order is kept: tabs do not rearrange themselves on a restart.
+  const stored = openTabs()
+  tabs = stored.includes(currentNote) ? stored : [...stored, currentNote]
   window.addEventListener("hashchange", () => void showNote(noteFromHash()))
   // Leaving the page is the case this exists for, and it is the one moment
   // there is no chance to save asynchronously.

@@ -783,6 +783,62 @@ try {
   for (const f of [renamedFile, sourceFile]) if (existsSync(f)) unlinkSync(f)
 }
 
+// Tabs. Every note these checks type into is one they created: typing into
+// a note that was already there would overwrite it, autosave being autosave.
+const TAB_A = "browser-check-tab-a"
+const tabFileA = `${process.env.HOME}/md/notes/${TAB_A}.md`
+if (existsSync(tabFileA)) unlinkSync(tabFileA)
+
+await page.evaluate(() => localStorage.removeItem("md:notes:tabs"))
+await page.goto(APP_URL, { waitUntil: "networkidle" })
+await page.waitForSelector(".cm-content")
+await page.waitForTimeout(700)
+check((await page.locator(".md-tab").count()) === 0, "one note open shows no tab strip")
+
+await page.keyboard.press("Control+o")
+await page.waitForTimeout(250)
+await page.keyboard.type(TAB_A)
+await page.keyboard.press("Enter")
+await page.waitForTimeout(700)
+check(
+  (await page.locator(".md-tab").count()) === 0,
+  "opening a note replaces the one showing",
+  `${await page.locator(".md-tab").count()} tabs`,
+)
+
+// Ctrl-click an internal link instead. Set programmatically: typing `[[`
+// opens the completion popup, which then eats the keystrokes after it.
+await page.evaluate(() => {
+  const view = (window as any).__view
+  view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "see [[TODO]]" } })
+})
+await page.waitForTimeout(1200)
+await page.locator(".cm-md-wikilink").first().click({ modifiers: ["Control"] })
+await page.waitForTimeout(800)
+const labels = await page.locator(".md-tab-label").allTextContents()
+check(labels.length === 2 && labels[1] === "TODO", "ctrl-click opens a link in a new tab", JSON.stringify(labels))
+check(
+  (await page.locator(".md-tab.is-active .md-tab-label").textContent()) === "TODO",
+  "the new tab is the one showing",
+)
+
+await page.locator(".md-tab-label", { hasText: TAB_A }).click()
+await page.waitForTimeout(600)
+check(
+  decodeURIComponent(page.url().split("#")[1] ?? "") === `${TAB_A}.md`,
+  "clicking a tab switches to it",
+)
+
+await page.locator(".md-tab.is-active .md-tab-close").click()
+await page.waitForTimeout(600)
+check(
+  (await page.locator(".md-tab").count()) === 0 &&
+    decodeURIComponent(page.url().split("#")[1] ?? "") === "TODO.md",
+  "closing a tab falls back to its neighbour",
+  decodeURIComponent(page.url().split("#")[1] ?? ""),
+)
+if (existsSync(tabFileA)) unlinkSync(tabFileA)
+
 // The backlinks section is there even with nothing in it, or nobody finds it.
 check(
   (await page.locator(".md-backlinks").isVisible()) &&

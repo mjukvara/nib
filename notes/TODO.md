@@ -60,6 +60,12 @@ block layout and it needs them before it measures.
 - [ ] IME / composition testing -- widgets are the usual thing that breaks it
 - [x] Smart paste: already provided by `pasteURLAsLink`
 
+- [x] Tabs. Opening replaces the one showing; `Mod-click` or middle click
+      on a link opens a new one. The tab strip is hidden when only one note
+      is open
+- [ ] Back and forward. Replacing the open tab is only reasonable if there
+      is a way back to what it held
+
 ## Vault
 
 Cheap compared to the editor. None of it is interesting until the editing
