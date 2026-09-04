@@ -870,6 +870,18 @@ check(
   JSON.stringify(await page.locator(".md-tab-label").allTextContents()),
 )
 
+// Going back reuses the tab showing, or the one already holding the note.
+const beforeBack = await page.locator(".md-tab-label").allTextContents()
+await page.goBack()
+await page.waitForTimeout(700)
+check(
+  (await page.locator(".md-tab-label").allTextContents()).length === beforeBack.length,
+  "going back does not open another tab",
+  `${JSON.stringify(beforeBack)} -> ${JSON.stringify(await page.locator(".md-tab-label").allTextContents())}`,
+)
+await page.goForward()
+await page.waitForTimeout(700)
+
 // Ctrl-Tab walks the strip.
 const strip = await page.locator(".md-tab-label").allTextContents()
 const activeLabel = () => page.locator(".md-tab.is-active .md-tab-label").textContent()

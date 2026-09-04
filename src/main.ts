@@ -194,18 +194,7 @@ function openAt(path: string, line: number, newTab = false) {
  * brought forward rather than opened twice.
  */
 function openNote(path: string, newTab = false) {
-  if (!tabs.includes(path)) {
-    const showing = tabs.indexOf(currentNote)
-    if (newTab || showing < 0) {
-      // Next to the one it was opened from, not at the far end.
-      tabs =
-        showing < 0
-          ? [...tabs, path]
-          : [...tabs.slice(0, showing + 1), path, ...tabs.slice(showing + 1)]
-    } else {
-      tabs = tabs.map((tab, index) => (index === showing ? path : tab))
-    }
-  }
+  placeTab(path, newTab)
 
   const encoded = encodeURIComponent(path)
   if (location.hash.slice(1) === encoded) void showNote(path)
@@ -218,6 +207,27 @@ async function openUrl(url: string, newTab: boolean) {
   // desktop app never leaves, so there is nothing to race.
   if (!desktop && !newTab) await flushSave()
   await openExternal(url, newTab)
+}
+
+/**
+ * Decide which tab a note is about to be shown in.
+ *
+ * A note that is already open is shown in the tab holding it. Otherwise it
+ * takes over the tab that is showing, unless a new one was asked for.
+ */
+function placeTab(path: string, newTab: boolean) {
+  if (tabs.includes(path)) return
+
+  const showing = tabs.indexOf(currentNote)
+  if (newTab || showing < 0) {
+    // Next to the one it was opened from, not at the far end.
+    tabs =
+      showing < 0
+        ? [...tabs, path]
+        : [...tabs.slice(0, showing + 1), path, ...tabs.slice(showing + 1)]
+  } else {
+    tabs = tabs.map((tab, index) => (index === showing ? path : tab))
+  }
 }
 
 async function showNote(path: string) {
@@ -451,7 +461,14 @@ async function main() {
   // stored order is kept: tabs do not rearrange themselves on a restart.
   const stored = openTabs()
   tabs = stored.includes(currentNote) ? stored : [...stored, currentNote]
-  window.addEventListener("hashchange", () => void showNote(noteFromHash()))
+  // Going back is navigation like any other: it belongs in the tab that is
+  // showing, or in the one already holding that note. Without this it
+  // arrived at `showNote` with no tab decided and opened a new one.
+  window.addEventListener("hashchange", () => {
+    const path = noteFromHash()
+    placeTab(path, false)
+    void showNote(path)
+  })
   // Leaving the page is the case this exists for, and it is the one moment
   // there is no chance to save asynchronously.
   window.addEventListener("beforeunload", () => {
