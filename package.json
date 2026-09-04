@@ -6,7 +6,11 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "check": "tsc --noEmit",
-    "check:browser": "bun run test/browser.ts"
+    "check:browser": "bun run test/browser.ts",
+    "tauri": "tauri",
+    "desktop": "tauri dev",
+    "desktop:build": "tauri build",
+    "check:vault": "cargo test --manifest-path src-tauri/vault/Cargo.toml"
   },
   "dependencies": {
     "@codemirror/autocomplete": "^6.20.3",
@@ -19,9 +23,11 @@
     "@lezer/common": "^1.5.2",
     "@lezer/highlight": "^1.2.3",
     "@lezer/markdown": "^1.7.2",
+    "@tauri-apps/api": "^2.11.1",
     "codemirror": "^6.0.2"
   },
   "devDependencies": {
+    "@tauri-apps/cli": "^2.11.4",
     "@types/node": "^26.4.1",
     "playwright": "^1.62.1",
     "typescript": "^7.0.2",

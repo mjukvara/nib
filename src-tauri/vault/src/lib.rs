@@ -1,0 +1,323 @@
+//! Reading, writing and searching a directory of markdown notes.
+//!
+//! Knows nothing about Tauri or about HTTP: the same operations sit behind
+//! the dev server and behind the desktop app, and this is where they live.
+
+use std::collections::BTreeMap;
+use std::fs;
+use std::io;
+use std::path::{Component, Path, PathBuf};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Match {
+    pub path: String,
+    pub line: usize,
+    pub text: String,
+}
+
+#[derive(Debug)]
+pub enum Error {
+    /// The path escaped the vault, or is not a note.
+    Rejected(String),
+    NotFound(String),
+    Io(io::Error),
+}
+
+impl std::fmt::Display for Error {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Error::Rejected(path) => write!(f, "not a note in this vault: {path}"),
+            Error::NotFound(path) => write!(f, "no such note: {path}"),
+            Error::Io(err) => write!(f, "{err}"),
+        }
+    }
+}
+
+impl From<io::Error> for Error {
+    fn from(err: io::Error) -> Self {
+        Error::Io(err)
+    }
+}
+
+pub type Result<T> = std::result::Result<T, Error>;
+
+/// A vault: a directory, and the notes under it.
+pub struct Vault {
+    root: PathBuf,
+}
+
+impl Vault {
+    pub fn new(root: impl Into<PathBuf>) -> Self {
+        Self { root: root.into() }
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Resolve a vault-relative path, refusing anything that leaves the vault.
+    ///
+    /// The check is on the components rather than on the resolved path, so it
+    /// does not depend on the file existing yet -- notes are created by being
+    /// written, and a note being created is exactly when this matters.
+    pub fn resolve(&self, relative: &str) -> Result<PathBuf> {
+        let candidate = Path::new(relative);
+        if candidate.is_absolute() {
+            return Err(Error::Rejected(relative.to_string()));
+        }
+        for part in candidate.components() {
+            match part {
+                Component::Normal(_) => {}
+                _ => return Err(Error::Rejected(relative.to_string())),
+            }
+        }
+        if candidate.extension().and_then(|e| e.to_str()) != Some("md") {
+            return Err(Error::Rejected(relative.to_string()));
+        }
+        Ok(self.root.join(candidate))
+    }
+
+    pub fn read(&self, relative: &str) -> Result<String> {
+        let path = self.resolve(relative)?;
+        match fs::read_to_string(&path) {
+            Ok(text) => Ok(text),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                Err(Error::NotFound(relative.to_string()))
+            }
+            Err(err) => Err(Error::Io(err)),
+        }
+    }
+
+    pub fn write(&self, relative: &str, text: &str) -> Result<()> {
+        let path = self.resolve(relative)?;
+        // A note in a folder that does not exist yet is how a folder gets made.
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::write(path, text)?;
+        Ok(())
+    }
+
+    /// Every note in the vault, as vault-relative paths with `/` separators.
+    pub fn list(&self) -> Result<Vec<String>> {
+        let mut found = Vec::new();
+        walk(&self.root, &self.root, &mut found)?;
+        found.sort();
+        Ok(found)
+    }
+
+    /// Notes containing `query`, with the line each match is on.
+    ///
+    /// Smart case, the way ripgrep means it: a query in all lower case
+    /// ignores case, and one with a capital in it does not.
+    pub fn search(&self, query: &str, limit: usize) -> Result<Vec<Match>> {
+        let query = query.trim();
+        if query.is_empty() {
+            return Ok(Vec::new());
+        }
+        let fold = !query.chars().any(char::is_uppercase);
+        let needle = if fold { query.to_lowercase() } else { query.to_string() };
+
+        let mut matches = Vec::new();
+        for path in self.list()? {
+            let Ok(text) = fs::read_to_string(self.root.join(&path)) else {
+                continue;
+            };
+            for (index, line) in text.lines().enumerate() {
+                let hay = if fold { line.to_lowercase() } else { line.to_string() };
+                if hay.contains(&needle) {
+                    matches.push(Match {
+                        path: path.clone(),
+                        line: index + 1,
+                        text: line.chars().take(400).collect(),
+                    });
+                    if matches.len() >= limit {
+                        return Ok(matches);
+                    }
+                }
+            }
+        }
+        Ok(matches)
+    }
+
+    /// Every `[[wiki link]]` target in the vault, as note -> targets.
+    pub fn links(&self) -> Result<BTreeMap<String, Vec<String>>> {
+        let mut out = BTreeMap::new();
+        for path in self.list()? {
+            let Ok(text) = fs::read_to_string(self.root.join(&path)) else {
+                continue;
+            };
+            let targets = wiki_targets(&text);
+            if !targets.is_empty() {
+                out.insert(path, targets);
+            }
+        }
+        Ok(out)
+    }
+}
+
+/// The targets of every `[[…]]` in `text`, taking the part before any `|`.
+fn wiki_targets(text: &str) -> Vec<String> {
+    let bytes: Vec<char> = text.chars().collect();
+    let mut targets = Vec::new();
+    let mut index = 0;
+    while index + 1 < bytes.len() {
+        if bytes[index] != '[' || bytes[index + 1] != '[' {
+            index += 1;
+            continue;
+        }
+        let start = index + 2;
+        let mut end = start;
+        while end + 1 < bytes.len() && !(bytes[end] == ']' && bytes[end + 1] == ']') {
+            if bytes[end] == '\n' {
+                break;
+            }
+            end += 1;
+        }
+        if end + 1 < bytes.len() && bytes[end] == ']' && bytes[end + 1] == ']' && end > start {
+            let inner: String = bytes[start..end].iter().collect();
+            let target = inner.split('|').next().unwrap_or("").trim().to_string();
+            if !target.is_empty() {
+                targets.push(target);
+            }
+            index = end + 2;
+        } else {
+            index = start;
+        }
+    }
+    targets
+}
+
+fn walk(root: &Path, dir: &Path, found: &mut Vec<String>) -> Result<()> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(err) => return Err(Error::Io(err)),
+    };
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        if path.is_dir() {
+            walk(root, &path, found)?;
+        } else if name.ends_with(".md") {
+            if let Ok(relative) = path.strip_prefix(root) {
+                found.push(relative.to_string_lossy().replace('\\', "/"));
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A vault in a fresh temporary directory, removed when the test ends.
+    struct Fixture {
+        vault: Vault,
+    }
+
+    impl Fixture {
+        fn new(name: &str) -> Self {
+            let root = std::env::temp_dir().join(format!("md-vault-test-{name}"));
+            let _ = fs::remove_dir_all(&root);
+            fs::create_dir_all(&root).unwrap();
+            Self { vault: Vault::new(root) }
+        }
+
+        fn put(&self, relative: &str, text: &str) {
+            self.vault.write(relative, text).unwrap();
+        }
+    }
+
+    impl Drop for Fixture {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(self.vault.root());
+        }
+    }
+
+    #[test]
+    fn resolve_keeps_paths_inside_the_vault() {
+        let f = Fixture::new("resolve");
+        assert!(f.vault.resolve("note.md").is_ok());
+        assert!(f.vault.resolve("folder/note.md").is_ok());
+
+        for bad in ["../escape.md", "folder/../../escape.md", "/etc/passwd.md", "note.txt", ""] {
+            assert!(f.vault.resolve(bad).is_err(), "should have refused {bad:?}");
+        }
+    }
+
+    #[test]
+    fn writing_a_note_creates_its_folder() {
+        let f = Fixture::new("write");
+        f.put("deep/inside/note.md", "hello");
+        assert_eq!(f.vault.read("deep/inside/note.md").unwrap(), "hello");
+    }
+
+    #[test]
+    fn reading_a_missing_note_is_not_found() {
+        let f = Fixture::new("missing");
+        assert!(matches!(f.vault.read("nope.md"), Err(Error::NotFound(_))));
+    }
+
+    #[test]
+    fn list_walks_subdirectories_and_skips_dotfiles() {
+        let f = Fixture::new("list");
+        f.put("b.md", "");
+        f.put("a.md", "");
+        f.put("sub/c.md", "");
+        fs::create_dir_all(f.vault.root().join(".hidden")).unwrap();
+        fs::write(f.vault.root().join(".hidden/x.md"), "").unwrap();
+        fs::write(f.vault.root().join("not-a-note.txt"), "").unwrap();
+
+        assert_eq!(f.vault.list().unwrap(), vec!["a.md", "b.md", "sub/c.md"]);
+    }
+
+    #[test]
+    fn search_finds_lines_in_subdirectories() {
+        let f = Fixture::new("search");
+        f.put("a.md", "nothing here\nthe needle is here\n");
+        f.put("sub/b.md", "also a needle\n");
+
+        let hits = f.vault.search("needle", 10).unwrap();
+        assert_eq!(hits.len(), 2);
+        assert_eq!(hits[0], Match { path: "a.md".into(), line: 2, text: "the needle is here".into() });
+        assert_eq!(hits[1].path, "sub/b.md");
+    }
+
+    #[test]
+    fn search_is_smart_about_case() {
+        let f = Fixture::new("case");
+        f.put("a.md", "Needle\nneedle\n");
+
+        // All lower case: case is ignored.
+        assert_eq!(f.vault.search("needle", 10).unwrap().len(), 2);
+        // A capital in the query means it is meant.
+        let exact = f.vault.search("Needle", 10).unwrap();
+        assert_eq!(exact.len(), 1);
+        assert_eq!(exact[0].line, 1);
+    }
+
+    #[test]
+    fn search_respects_its_limit_and_ignores_an_empty_query() {
+        let f = Fixture::new("limit");
+        f.put("a.md", "x\nx\nx\nx\n");
+        assert_eq!(f.vault.search("x", 2).unwrap().len(), 2);
+        assert!(f.vault.search("   ", 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn links_takes_the_target_before_the_pipe() {
+        let f = Fixture::new("links");
+        f.put("a.md", "see [[Other]] and [[Note|some alias]] and [[]] and [[unclosed\n");
+        f.put("b.md", "no links here\n");
+
+        let links = f.vault.links().unwrap();
+        assert_eq!(links.get("a.md").unwrap(), &vec!["Other".to_string(), "Note".to_string()]);
+        assert!(!links.contains_key("b.md"), "a note with no links should not appear");
+    }
+}

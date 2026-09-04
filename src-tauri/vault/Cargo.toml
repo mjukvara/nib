@@ -1,0 +1,14 @@
+[package]
+name = "md-vault"
+version = "0.1.0"
+edition = "2021"
+
+# Deliberately no dependencies. The vault is the part worth testing, and
+# keeping it free of Tauri means it can be tested without the system
+# libraries Tauri links against.
+[dependencies]
+
+# Its own workspace on purpose. Inside the Tauri crate's workspace, testing
+# it would resolve Tauri's dependency graph too, and the point of this crate
+# is that it can be tested without any of that.
+[workspace]
