@@ -539,6 +539,15 @@ try {
   await page.waitForTimeout(1200)
   check(existsSync(`${folderDir}/nested note.md`), "a note can be written into a new folder")
 
+  // The vault is gitignored, and ripgrep honours that unless told not to,
+  // which used to leave every subdirectory unsearchable.
+  const inFolder = await (await page.request.get(`${APP_URL}api/search?q=${encodeURIComponent("in a folder")}`)).json()
+  check(
+    inFolder.some((hit: { path: string }) => hit.path.startsWith(`${FOLDER}/`)),
+    "search reaches into subdirectories",
+    JSON.stringify(inFolder),
+  )
+
   const dirs = await page.locator(".md-tree-dir").allTextContents()
   check(
     dirs.some((d) => d.includes(FOLDER)),

@@ -85,6 +85,7 @@ feels right.
 - [ ] The app should include a demo markdown page when first launched (perhaps not saved in vault). Demos ctrl-o, etc. Essentially shows off features and acts as docs.
 - [ ] Animate collapsing file tree.
 - [ ] Tabs. But do not reopen multiple tabs if one already exists for a given document. Maybe web version should just use browser tabs.
+- [ ] Tags
 
 ## Known issues
 

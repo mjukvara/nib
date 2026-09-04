@@ -54,6 +54,10 @@ export function vault(root: string): Plugin {
           "--color=never",
           "--fixed-strings",
           "--smart-case",
+          // The vault is gitignored, and ripgrep honours that: without this
+          // it walks the directory it was handed but refuses to descend into
+          // any subdirectory of it.
+          "--no-ignore",
           "--max-columns=400",
           "--glob=*.md",
           "--",
@@ -84,7 +88,16 @@ export function vault(root: string): Plugin {
     try {
       const { stdout } = await run(
         "rg",
-        ["--no-heading", "--color=never", "--only-matching", "--glob=*.md", "--", "\\[\\[[^\\]\\n|]+", rootDir],
+        [
+          "--no-heading",
+          "--color=never",
+          "--only-matching",
+          "--no-ignore",
+          "--glob=*.md",
+          "--",
+          "\\[\\[[^\\]\\n|]+",
+          rootDir,
+        ],
         { maxBuffer: 8 << 20 },
       )
       const out: Record<string, string[]> = {}
