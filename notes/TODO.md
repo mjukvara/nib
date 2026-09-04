@@ -46,9 +46,10 @@ block layout and it needs them before it measures.
 - [x] Audit what `markdownKeymap` already covers. Enter continues a list
       and `pasteURLAsLink` is on by default, both from `markdown()` rather
       than from here, so both are pinned by a browser check
-- [x] Tab indents, and on a list item it nests the item under the one
-      above by aligning to that item's content column, so `1.` and `-`
-      nest correctly. Shift-Tab outdents to the level above
+- [x] Tab indents. On a list item it nests by four, floored at the
+      parent's content column so a wide marker like `100.` still contains
+      its child. Plain lines use the editor's indent unit instead, since
+      four spaces on a paragraph is a code block. Shift-Tab outdents
 - [ ] IME / composition testing -- widgets are the usual thing that breaks it
 - [x] Smart paste: already provided by `pasteURLAsLink`
 
@@ -70,6 +71,14 @@ feels right.
 - [ ] Search, shelling out to ripgrep
 - [ ] Replace the dev-server middleware in `server/vault.ts` with a Tauri
       backend
+
+# Misc
+- [ ] Keep the web GUI as an option.
+- [ ] Is it realistic to create a terminal interface that works similarly?
+- [ ] Thin client or SSH client. E.g. talk to API/vault hosted remotely (such as on VPN).
+- [ ] Android client
+- [ ] Remove highlight on selected line
+- [ ] If possible, force save before refresh (ctrl-r)
 
 ## Known issues
 

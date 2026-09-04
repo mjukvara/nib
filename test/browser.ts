@@ -272,14 +272,14 @@ try {
   await page.keyboard.press("Tab")
   await page.waitForTimeout(150)
   const nested = await page.evaluate(() => (window as any).__view.state.doc.toString())
-  check(nested === "- first item\n  - second", "Tab nests a list item", JSON.stringify(nested))
+  check(nested === "- first item\n    - second", "Tab nests a list item", JSON.stringify(nested))
 
   await page.keyboard.press("Enter")
   await page.keyboard.type("third")
   await page.waitForTimeout(150)
   const kept = await page.evaluate(() => (window as any).__view.state.doc.toString())
   check(
-    kept === "- first item\n  - second\n  - third",
+    kept === "- first item\n    - second\n    - third",
     "Enter keeps the indentation of the line above",
     JSON.stringify(kept),
   )
@@ -288,7 +288,7 @@ try {
   await page.waitForTimeout(150)
   const flattened = await page.evaluate(() => (window as any).__view.state.doc.toString())
   check(
-    flattened === "- first item\n  - second\n- third",
+    flattened === "- first item\n    - second\n- third",
     "Shift-Tab outdents to the level above",
     JSON.stringify(flattened),
   )

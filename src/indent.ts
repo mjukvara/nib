@@ -1,4 +1,3 @@
-import { indentUnit } from "@codemirror/language"
 import type { EditorState, Line } from "@codemirror/state"
 import { EditorView } from "@codemirror/view"
 
@@ -13,12 +12,22 @@ import { EditorView } from "@codemirror/view"
 
 const LIST_ITEM = /^(\s*)(?:[-*+]|\d+[.)])(\s+)/
 
-const leadingSpace = (text: string) => /^[ \t]*/.exec(text)![0].length
+/**
+ * How far one level of list nesting moves.
+ *
+ * Four, which is the usual convention and what Obsidian writes. It is never
+ * allowed to fall short of where the parent's content starts, or a wide
+ * marker like `100.` would leave the child outside its parent. It cannot
+ * overshoot into a code block either: that needs the parent's content column
+ * plus four, and a marker is at least one character wide.
+ *
+ * Plain lines are left on the editor's indent unit instead. Four spaces on a
+ * paragraph is an indented code block, which is not what pressing Tab looks
+ * like it should do.
+ */
+const LIST_INDENT = 4
 
-function unitWidth(state: EditorState): number {
-  const unit = state.facet(indentUnit)
-  return unit === "\t" ? 4 : unit.length
-}
+const leadingSpace = (text: string) => /^[ \t]*/.exec(text)![0].length
 
 /** The column this list item should start at once indented, or null if it is not one. */
 function indentTarget(state: EditorState, line: Line): number | null {
@@ -35,12 +44,12 @@ function indentTarget(state: EditorState, line: Line): number | null {
     if (!item) break
     const aboveIndent = item[1].length
     if (aboveIndent < indent) break
-    if (aboveIndent === indent) return item[0].length
+    if (aboveIndent === indent) return Math.max(aboveIndent + LIST_INDENT, item[0].length)
   }
 
   // Nothing to nest under -- the first item of its list. Indent anyway
   // rather than swallowing the keypress, which just reads as broken.
-  return indent + unitWidth(state)
+  return indent + LIST_INDENT
 }
 
 /** The column this list item should fall back to, or null if it is not one. */
@@ -58,7 +67,7 @@ function outdentTarget(state: EditorState, line: Line): number | null {
     const aboveIndent = item[1].length
     if (aboveIndent < indent) return aboveIndent
   }
-  return Math.max(0, indent - unitWidth(state))
+  return Math.max(0, indent - LIST_INDENT)
 }
 
 function reindent(view: EditorView, forward: boolean): boolean {
