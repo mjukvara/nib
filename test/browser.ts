@@ -242,6 +242,10 @@ check(painting.caret === painting.accent, "the caret takes the accent colour", `
 check(painting.selectionPaint === painting.selection, "the selection is painted", `${painting.selectionPaint} vs ${painting.selection}`)
 check(painting.selectedText > 0, "dragging across inline code selects it", `${painting.selectedText} chars`)
 check(painting.drawn === 0, "no drawn cursor or selection layer is in use")
+check(
+  (await page.locator(".cm-activeLine").count()) === 0,
+  "the line the cursor is on is not painted",
+)
 
 // The switcher opens, filters and navigates.
 await page.locator(".cm-content").click()

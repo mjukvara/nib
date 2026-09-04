@@ -58,7 +58,6 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 }
 
 .cm-line { padding: 0; }
-.cm-activeLine { background: transparent; }
 
 /* Native caret and native selection. CodeMirror's drawn ones sit behind the
    content, so an inline background -- `code`, a table -- hides the

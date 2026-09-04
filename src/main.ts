@@ -4,7 +4,7 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown"
 import { syntaxHighlighting } from "@codemirror/language"
 import { languages } from "@codemirror/language-data"
 import { EditorState, Prec } from "@codemirror/state"
-import { EditorView, highlightActiveLine, keymap } from "@codemirror/view"
+import { EditorView, keymap } from "@codemirror/view"
 import { followLink, openNoteHandler, openUrlHandler } from "./follow"
 import { codeHighlighting } from "./highlight"
 import { emptyItemOutdent, indentListItem } from "./indent"
@@ -263,7 +263,6 @@ function buildState(doc: string) {
     doc,
     extensions: [
       history(),
-      highlightActiveLine(),
       autocompletion(),
       EditorView.lineWrapping,
       // `base` matters: the default is plain CommonMark, without GFM
