@@ -436,11 +436,21 @@ async function main() {
   window.addEventListener("keydown", (event) => {
     if (!(event.metaKey || event.ctrlKey) || event.altKey) return
     const key = event.key.toLowerCase()
-    // Ctrl-Tab before anything else looks at Tab: the editor binds it too,
-    // for indenting.
-    if (event.key === "Tab") {
+    // Before anything else looks at Tab: the editor binds it too, for
+    // indenting.
+    //
+    // PageUp and PageDown do the same thing, because Ctrl-Shift-Tab is not
+    // reliably ours -- a browser keeps it for its own tabs, and a webview
+    // may take it before the page sees it. `code` as well as `key`, since
+    // the two disagree on some layouts.
+    if (event.key === "Tab" || event.code === "Tab") {
       event.preventDefault()
       cycleTab(event.shiftKey ? -1 : 1)
+      return
+    }
+    if (event.key === "PageDown" || event.key === "PageUp") {
+      event.preventDefault()
+      cycleTab(event.key === "PageDown" ? 1 : -1)
       return
     }
     if (key === "b" && !event.shiftKey) {

@@ -903,6 +903,24 @@ check(
   `${await activeLabel()} vs ${strip[startedAt]}`,
 )
 
+// The same, for anywhere Ctrl-Shift-Tab is taken before the page sees it.
+// Note these arrive through CDP, so they say the wiring is right, not that
+// the keystroke survives the browser or the webview.
+await page.keyboard.press("Control+PageDown")
+await page.waitForTimeout(400)
+check(
+  (await activeLabel()) === strip[(startedAt + 1) % strip.length],
+  "ctrl-pagedown moves to the next tab",
+  `${await activeLabel()}`,
+)
+await page.keyboard.press("Control+PageUp")
+await page.waitForTimeout(400)
+check(
+  (await activeLabel()) === strip[startedAt],
+  "ctrl-pageup moves back",
+  `${await activeLabel()}`,
+)
+
 // The palette opens in a new tab on ctrl-enter, and replaces on enter.
 const tabsNow = await page.locator(".md-tab-label").allTextContents()
 await page.keyboard.press("Control+o")
