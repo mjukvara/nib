@@ -157,7 +157,13 @@ export function renderSidebar(options: Options) {
   heading.className = "md-tree-heading"
   heading.textContent = "notes"
 
-  host.replaceChildren(heading, list, ...backlinkSection(options))
+  // The tree scrolls; the backlinks stay put at the bottom. Below a long
+  // tree they would be off screen, which is the same as not being there.
+  const tree = document.createElement("div")
+  tree.className = "md-tree-pane"
+  tree.append(heading, list)
+
+  host.replaceChildren(tree, backlinkSection(options))
 }
 
 function item(node: TreeNode, options: Options): HTMLLIElement {
@@ -198,13 +204,28 @@ function item(node: TreeNode, options: Options): HTMLLIElement {
   return li
 }
 
-/** The notes pointing at this one. Absent rather than empty when there are none. */
-function backlinkSection(options: Options): HTMLElement[] {
-  if (!options.backlinks.length) return []
+/**
+ * The notes pointing at this one.
+ *
+ * Shown even when there are none: a section that only exists when it has
+ * something in it is a section nobody knows about.
+ */
+function backlinkSection(options: Options): HTMLElement {
+  const section = document.createElement("div")
+  section.className = "md-backlinks"
 
   const heading = document.createElement("div")
-  heading.className = "md-tree-heading md-backlinks-heading"
+  heading.className = "md-tree-heading"
   heading.textContent = `linked from ${options.backlinks.length}`
+  section.appendChild(heading)
+
+  if (!options.backlinks.length) {
+    const empty = document.createElement("div")
+    empty.className = "md-backlinks-empty"
+    empty.textContent = "No note links here yet"
+    section.appendChild(empty)
+    return section
+  }
 
   const list = document.createElement("ul")
   list.className = "md-tree"
@@ -218,5 +239,6 @@ function backlinkSection(options: Options): HTMLElement[] {
     li.appendChild(row)
     list.appendChild(li)
   }
-  return [heading, list]
+  section.appendChild(list)
+  return section
 }

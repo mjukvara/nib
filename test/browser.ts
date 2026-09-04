@@ -462,7 +462,7 @@ try {
 
   // The shortcut has to work with the focus anywhere, not only in the text:
   // clicking the tree and pressing it gave the browser's bookmark bar.
-  await page.locator(".md-tree-heading").click()
+  await page.locator(".md-tree-pane .md-tree-heading").click()
   await page.waitForTimeout(150)
   const focusedOutside = await page.evaluate(
     () => !document.querySelector(".cm-content")?.contains(document.activeElement),
@@ -479,7 +479,7 @@ try {
   check(await page.locator("#sidebar").isVisible(), "and toggles back")
 
   // Same for the palette, which would otherwise be the browser's file dialog.
-  await page.locator(".md-tree-heading").click()
+  await page.locator(".md-tree-pane .md-tree-heading").click()
   await page.keyboard.press("Control+o")
   await page.waitForTimeout(250)
   check(
@@ -570,6 +570,14 @@ try {
   if (existsSync(folderDir)) rmSync(folderDir, { recursive: true })
 }
 
+// The backlinks section is there even with nothing in it, or nobody finds it.
+check(
+  (await page.locator(".md-backlinks").isVisible()) &&
+    ((await page.locator(".md-backlinks .md-tree-heading").textContent()) ?? "").startsWith("linked from"),
+  "the backlinks section is always present",
+  (await page.locator(".md-backlinks .md-tree-heading").textContent()) ?? "",
+)
+
 // Search across the vault, and a hit that opens the note at its line.
 await page.locator(".cm-content").click()
 await page.keyboard.press("Control+Shift+f")
@@ -617,11 +625,11 @@ try {
   await page.keyboard.press("Enter")
   await page.waitForTimeout(1200)
 
-  const heading = await page.locator(".md-backlinks-heading").textContent()
-  const listed = await page.locator(".md-backlinks-heading + .md-tree .md-tree-file").allTextContents()
+  const heading = await page.locator(".md-backlinks .md-tree-heading").textContent()
+  const listed = await page.locator(".md-backlinks .md-tree-file").allTextContents()
   check(listed.includes(LINKER), "a note linking here is listed as a backlink", `${heading}: ${JSON.stringify(listed)}`)
 
-  await page.locator(".md-backlinks-heading + .md-tree .md-tree-file", { hasText: LINKER }).click()
+  await page.locator(".md-backlinks .md-tree-file", { hasText: LINKER }).click()
   await page.waitForTimeout(500)
   check(
     decodeURIComponent(page.url().split("#")[1] ?? "") === `${LINKER}.md`,

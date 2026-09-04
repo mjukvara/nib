@@ -311,14 +311,20 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   bottom: 0;
   width: 15rem;
   box-sizing: border-box;
-  overflow: auto;
-  padding: 1.4rem 0.6rem 2rem;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 1.4rem 0.6rem 1rem;
   border-right: 1px solid var(--rule);
   background: var(--bg);
   font-family: ui-sans-serif, system-ui, sans-serif;
   font-size: 13px;
   z-index: 5;
 }
+
+/* An id rule setting `display` outranks the browser's `[hidden]`, so the
+   attribute stops hiding anything. */
+#sidebar[hidden] { display: none; }
 
 body.md-with-sidebar { padding-left: 15rem; }
 
@@ -429,8 +435,23 @@ body.md-with-sidebar #sidebar { padding-top: 2.6rem; }
   color: var(--muted);
 }
 
-.md-backlinks-heading {
-  margin-top: 1.2rem;
+.md-tree-pane {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.md-backlinks {
+  flex: none;
+  margin-top: 0.8rem;
   border-top: 1px solid var(--rule);
-  padding-top: 0.9rem;
+  padding-top: 0.8rem;
+  max-height: 40%;
+  overflow-y: auto;
+}
+
+.md-backlinks-empty {
+  padding: 0 0.5rem;
+  font-size: 12px;
+  color: var(--muted);
 }
