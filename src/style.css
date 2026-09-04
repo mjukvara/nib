@@ -1,4 +1,13 @@
 :root {
+  /* Named once, so the whole app can be re-faced from here.
+     Adwaita Sans is Inter with GNOME's adjustments and Adwaita Mono is
+     Iosevka's; both ship with the desktop. The fallbacks are what to reach
+     for elsewhere -- never a bare `serif`, which lands on Liberation Serif,
+     a Times clone that is miserable on a screen. */
+  --font-body: "Adwaita Sans", Inter, Cantarell, "Noto Sans", system-ui, sans-serif;
+  --font-ui: var(--font-body);
+  --font-mono: "Adwaita Mono", "Source Code Pro", "JetBrains Mono", "Noto Sans Mono", monospace;
+
   --bg: #fbfaf8;
   --fg: #1f1e1c;
   --muted: #9a958c;
@@ -49,7 +58,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 /* Scoped through .cm-editor to match the specificity of CodeMirror's own
    generated rules, which are class-prefixed and would otherwise win. */
 .cm-editor .cm-content {
-  font-family: ui-serif, Charter, Georgia, serif;
+  font-family: var(--font-body);
   font-size: 17px;
   line-height: 1.7;
   color: var(--fg);
@@ -74,7 +83,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 .cm-md-strike { text-decoration: line-through; color: var(--muted); }
 
 .cm-md-code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 0.88em;
   background: var(--code-bg);
   border-radius: 3px;
@@ -105,7 +114,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 }
 
 .cm-md-codeblock {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 0.85em;
   background: var(--code-bg);
 }
@@ -116,7 +125,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   position: fixed;
   right: 1rem;
   bottom: 0.9rem;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   color: var(--muted);
   pointer-events: none;
@@ -183,7 +192,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 .cm-md-table {
   border-collapse: collapse;
   margin: 0;
-  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-ui);
   font-size: 0.92em;
 }
 .cm-md-table th,
@@ -212,7 +221,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 
 /* Inline markup inside a rendered table cell. */
 .cm-md-table code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 0.9em;
   background: var(--bg);
   border-radius: 3px;
@@ -241,7 +250,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   border-radius: 8px;
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.25);
   overflow: hidden;
-  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-ui);
 }
 
 .md-switcher-input {
@@ -290,7 +299,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   position: absolute;
   top: 0.15em;
   right: 0.6em;
-  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-ui);
   font-size: 10px;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -316,7 +325,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   padding: 1.4rem 0.6rem 1rem;
   border-right: 1px solid var(--rule);
   background: var(--bg);
-  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-ui);
   font-size: 13px;
   z-index: 5;
 }
@@ -409,7 +418,7 @@ body.md-with-sidebar #sidebar { padding-top: 2.6rem; }
 
 .md-search-line {
   display: block;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -491,7 +500,7 @@ body.md-with-sidebar #sidebar { padding-top: 2.6rem; }
   border: 0;
   border-bottom: 1px solid transparent;
   background: transparent;
-  font-family: ui-serif, Charter, Georgia, serif;
+  font-family: var(--font-body);
   font-size: 2.1em;
   font-weight: 650;
   line-height: 1.2;
@@ -520,7 +529,7 @@ body.md-with-sidebar #sidebar { padding-top: 2.6rem; }
   scrollbar-width: thin;
   background: var(--bg);
   border-bottom: 1px solid var(--rule);
-  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-ui);
 }
 #tabs[hidden] { display: none; }
 
@@ -583,7 +592,7 @@ body.md-with-sidebar #tabs { left: 15rem; padding-left: 0.35rem; }
   border: 1px solid var(--rule);
   border-radius: 6px;
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.25);
-  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-ui);
 }
 
 .md-menu-item {
@@ -612,7 +621,7 @@ body.md-with-sidebar #tabs { left: 15rem; padding-left: 0.35rem; }
 .md-confirm { width: min(24rem, 92vw); padding: 1.1rem; }
 .md-confirm-text {
   margin: 0 0 1rem;
-  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-ui);
   font-size: 14px;
   color: var(--fg);
 }
@@ -620,7 +629,7 @@ body.md-with-sidebar #tabs { left: 15rem; padding-left: 0.35rem; }
 .md-confirm-cancel,
 .md-confirm-go {
   font: inherit;
-  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-family: var(--font-ui);
   font-size: 13px;
   padding: 0.4rem 0.9rem;
   border-radius: 5px;
