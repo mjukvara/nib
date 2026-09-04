@@ -569,8 +569,26 @@ try {
   const expandedFiles = await page.locator(".md-tree-file").allTextContents()
   check(expandedFiles.includes("nested note"), "expanding it reveals the note", JSON.stringify(expandedFiles))
 
-  await page.locator(".md-tree-file", { hasText: "TODO" }).first().click()
+  // Opening a note rebuilds the tree, which must not throw away how far it
+  // was scrolled.
+  // A rule rather than an inline style: the pane is replaced on re-render,
+  // and an inline style would go with it.
+  await page.addStyleTag({ content: ".md-tree-pane { max-height: 80px !important }" })
+  const target = page.locator(".md-tree-file", { hasText: "TODO" }).first()
+  // Clicking scrolls the target into view first, so settle that before
+  // reading the position the click has to preserve.
+  await target.scrollIntoViewIfNeeded()
+  await page.waitForTimeout(150)
+  const scrolledTree = await page.evaluate(() => document.querySelector(".md-tree-pane")!.scrollTop)
+  await target.click()
   await page.waitForTimeout(500)
+  const afterClick = await page.evaluate(() => document.querySelector(".md-tree-pane")!.scrollTop)
+  check(
+    scrolledTree > 0 && afterClick === scrolledTree,
+    "the tree keeps its scroll position when a note is opened",
+    `${afterClick} vs ${scrolledTree}`,
+  )
+  await page.addStyleTag({ content: ".md-tree-pane { max-height: none !important }" })
   check(
     decodeURIComponent(page.url().split("#")[1] ?? "") === "TODO.md",
     "clicking a note in the sidebar opens it",

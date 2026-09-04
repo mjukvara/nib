@@ -144,6 +144,12 @@ export function renderSidebar(options: Options) {
   applySidebarLayout()
   if (!visible) return
 
+  // The tree is rebuilt whenever anything about it changes -- opening a
+  // note, expanding a folder -- and rebuilding drops how far it was
+  // scrolled. Carry it across, or clicking a note near the bottom throws
+  // the tree back to the top.
+  const scrolled = host.querySelector<HTMLElement>(".md-tree-pane")?.scrollTop ?? 0
+
   const list = document.createElement("ul")
   list.className = "md-tree"
   for (const node of buildTree(options.notes)) list.appendChild(item(node, options))
@@ -174,6 +180,7 @@ export function renderSidebar(options: Options) {
   tree.append(heading, list)
 
   host.replaceChildren(tree, backlinkSection(options))
+  tree.scrollTop = scrolled
 }
 
 function item(node: TreeNode, options: Options): HTMLLIElement {
