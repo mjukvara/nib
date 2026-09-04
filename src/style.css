@@ -301,3 +301,66 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 
 /* Bullets stay as text, the way Obsidian keeps them, but recede. */
 .cm-md-listmark { color: var(--muted); }
+
+/* --- the vault, down the side -------------------------------------------- */
+
+#sidebar {
+  position: fixed;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 15rem;
+  box-sizing: border-box;
+  overflow: auto;
+  padding: 1.4rem 0.6rem 2rem;
+  border-right: 1px solid var(--rule);
+  background: var(--bg);
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 13px;
+  z-index: 5;
+}
+
+body.md-with-sidebar { padding-left: 15rem; }
+
+.md-tree-heading {
+  padding: 0 0.5rem 0.6rem;
+  font-size: 11px;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
+
+.md-tree {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.md-tree .md-tree { padding-left: 0.75rem; }
+
+.md-tree-file,
+.md-tree-dir {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  text-align: left;
+  border: 0;
+  background: none;
+  font: inherit;
+  color: var(--fg);
+  padding: 0.22rem 0.5rem;
+  border-radius: 4px;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.md-tree-file:hover,
+.md-tree-dir:hover { background: var(--code-bg); }
+
+.md-tree-dir { color: var(--muted); }
+
+.md-tree-file.is-current {
+  background: var(--code-bg);
+  color: var(--accent);
+  font-weight: 600;
+}

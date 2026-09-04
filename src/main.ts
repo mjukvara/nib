@@ -11,6 +11,7 @@ import { emptyItemOutdent, indentListItem } from "./indent"
 import { livePreview } from "./livePreview"
 import { completeWikiLink, loadNoteIndex, noteIndex, noteIndexField, setNoteIndex } from "./notes"
 import { restorePosition, savePosition } from "./position"
+import { applySidebarLayout, renderSidebar, toggleSidebar } from "./sidebar"
 import { noteOpened, recentNotes } from "./recent"
 import { openSwitcher } from "./switcher"
 import { loadNote, saveNote } from "./vault"
@@ -107,6 +108,7 @@ async function showNote(path: string) {
   view.dispatch({ effects: setNoteIndex.of(knownNotes) })
   loadedNote = path
   noteOpened(path)
+  drawSidebar()
   // Focus first: focusing scrolls the caret into view, which would undo a
   // scroll position restored before it.
   view.focus()
@@ -133,6 +135,18 @@ async function showSwitcher() {
 async function refreshIndex() {
   await loadNoteIndex(view)
   knownNotes = view.state.field(noteIndexField)
+  drawSidebar()
+}
+
+function drawSidebar() {
+  renderSidebar({
+    notes: knownNotes,
+    current: currentNote,
+    onOpen: (path) => {
+      openNote(path)
+      view.focus()
+    },
+  })
 }
 
 // --- editor ---------------------------------------------------------------
@@ -172,6 +186,13 @@ function buildState(doc: string) {
         // line: indenting one changes what the markdown means.
         indentListItem,
         {
+          key: "Mod-b",
+          run: () => {
+            toggleSidebar()
+            return true
+          },
+        },
+        {
           key: "Mod-o",
           run: () => {
             void showSwitcher()
@@ -185,6 +206,8 @@ function buildState(doc: string) {
 }
 
 async function main() {
+  // Before the view exists: the editor's width depends on it.
+  applySidebarLayout()
   view = new EditorView({ state: buildState(""), parent: document.querySelector("#app")! })
   // Handle for driving the editor from a browser test. Dev builds only.
   if (import.meta.env.DEV) Object.assign(window, { __view: view })

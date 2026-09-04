@@ -446,6 +446,59 @@ try {
   if (existsSync(probeFile)) unlinkSync(probeFile)
 }
 
+// The sidebar lists the vault, marks the open note, opens one on click, and
+// grows a directory when a note is written into one.
+const FOLDER = "browser-check-folder"
+const folderDir = `${process.env.HOME}/md/notes/${FOLDER}`
+if (existsSync(folderDir)) rmSync(folderDir, { recursive: true })
+try {
+  check(await page.locator("#sidebar").isVisible(), "the sidebar is shown by default")
+  const files = await page.locator(".md-tree-file").allTextContents()
+  check(files.includes("TODO"), "the sidebar lists the vault", JSON.stringify(files))
+  check(
+    (await page.locator(".md-tree-file.is-current").textContent()) === "TODO",
+    "the open note is marked",
+  )
+
+  await page.keyboard.press("Control+b")
+  await page.waitForTimeout(200)
+  check(!(await page.locator("#sidebar").isVisible()), "mod-b hides the sidebar")
+  await page.keyboard.press("Control+b")
+  await page.waitForTimeout(200)
+  check(await page.locator("#sidebar").isVisible(), "mod-b shows it again")
+
+  // A note written into a folder that does not exist yet creates the folder.
+  await page.keyboard.press("Control+o")
+  await page.waitForTimeout(250)
+  await page.keyboard.type(`${FOLDER}/nested note`)
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(400)
+  await page.keyboard.type("in a folder")
+  await page.waitForTimeout(1200)
+  check(existsSync(`${folderDir}/nested note.md`), "a note can be written into a new folder")
+
+  const dirs = await page.locator(".md-tree-dir").allTextContents()
+  check(
+    dirs.some((d) => d.includes(FOLDER)),
+    "the folder appears in the sidebar",
+    JSON.stringify(dirs),
+  )
+
+  await page.locator(".md-tree-dir", { hasText: FOLDER }).click()
+  await page.waitForTimeout(250)
+  const expandedFiles = await page.locator(".md-tree-file").allTextContents()
+  check(expandedFiles.includes("nested note"), "expanding it reveals the note", JSON.stringify(expandedFiles))
+
+  await page.locator(".md-tree-file", { hasText: "TODO" }).first().click()
+  await page.waitForTimeout(500)
+  check(
+    decodeURIComponent(page.url().split("#")[1] ?? "") === "TODO.md",
+    "clicking a note in the sidebar opens it",
+  )
+} finally {
+  if (existsSync(folderDir)) rmSync(folderDir, { recursive: true })
+}
+
 // Position survives a reload, which is what coming back from a followed
 // link actually is.
 await page.goto(APP_URL, { waitUntil: "networkidle" })

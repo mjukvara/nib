@@ -65,8 +65,9 @@ feels right.
 - [x] Quick switcher on `Mod-o`: fuzzy match over the index, weighted by
       how recently a note was opened. `Enter` opens, and a name that
       matches nothing offers to create it
-- [ ] A file tree in a sidebar: the vault's directories, expandable, as a
-      way of getting around that does not need a name typed first
+- [x] A file tree in a sidebar, on `Mod-b`. Built from the note index, so
+      it never disagrees with the palette -- which does mean a directory
+      holding no notes does not appear
 - [ ] Backlinks, computed at index time
 - [ ] Search, shelling out to ripgrep
 - [ ] Replace the dev-server middleware in `server/vault.ts` with a Tauri
@@ -79,6 +80,7 @@ feels right.
 - [ ] Android client
 - [ ] Remove highlight on selected line
 - [ ] If possible, force save before refresh (ctrl-r)
+- [ ] The app should include a demo markdown page when first launched (perhaps not saved in vault). Demos ctrl-o, etc. Essentially shows off features and acts as docs.
 
 ## Known issues
 
