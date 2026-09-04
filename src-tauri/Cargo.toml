@@ -12,4 +12,8 @@ tauri = { version = "2", features = [] }
 serde = { version = "1", features = ["derive"] }
 md-vault = { path = "vault" }
 
+# `vault` is a workspace of its own, so that it can be tested without
+# resolving Tauri's dependency graph. Nested inside this one it has to be
+# excluded by name, or cargo sees two roots in one workspace and refuses.
 [workspace]
+exclude = ["vault"]
