@@ -46,6 +46,12 @@ export function showTitle(name: string) {
   if (field && document.activeElement !== field) field.value = name
 }
 
+/** Put the cursor in the title, ready to be replaced. */
+export function focusTitle() {
+  field?.focus()
+  field?.select()
+}
+
 export function titleIsFocused(): boolean {
   return !!field && document.activeElement === field
 }

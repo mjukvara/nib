@@ -125,6 +125,8 @@ interface Options {
   /** Notes that link to the one open, shown under the tree. */
   backlinks: string[]
   onOpen: (path: string, newTab: boolean) => void
+  /** Right click on a note. */
+  onMenu: (path: string, x: number, y: number) => void
 }
 
 let latest: Options | null = null
@@ -318,5 +320,9 @@ function openOn(row: HTMLElement, path: string, options: Options) {
     if (event.button !== 1) return
     event.preventDefault()
     open(event)
+  })
+  row.addEventListener("contextmenu", (event) => {
+    event.preventDefault()
+    options.onMenu(path, event.clientX, event.clientY)
   })
 }

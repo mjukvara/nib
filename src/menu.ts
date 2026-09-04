@@ -1,0 +1,124 @@
+/**
+ * A small menu at the pointer, and a confirmation for what cannot be undone.
+ *
+ * Its own elements rather than the webview's `confirm`: a native dialog
+ * looks like the system's rather than the app's, and what a webview does
+ * with one is not the same everywhere.
+ */
+
+export interface MenuItem {
+  label: string
+  run: () => void
+  /** Drawn as a warning, and separated from the rest. */
+  destructive?: boolean
+}
+
+let dismissMenu: (() => void) | null = null
+
+export function openMenu(x: number, y: number, items: MenuItem[]) {
+  dismissMenu?.()
+
+  const menu = document.createElement("div")
+  menu.className = "md-menu"
+  menu.style.left = `${x}px`
+  menu.style.top = `${y}px`
+
+  for (const item of items) {
+    const button = document.createElement("button")
+    button.type = "button"
+    button.className = `md-menu-item${item.destructive ? " is-destructive" : ""}`
+    button.textContent = item.label
+    button.addEventListener("click", () => {
+      close()
+      item.run()
+    })
+    menu.appendChild(button)
+  }
+
+  function close() {
+    dismissMenu = null
+    menu.remove()
+    document.removeEventListener("mousedown", onOutside, true)
+    document.removeEventListener("keydown", onKey, true)
+    window.removeEventListener("blur", close)
+  }
+
+  function onOutside(event: MouseEvent) {
+    if (!menu.contains(event.target as Node)) close()
+  }
+  function onKey(event: KeyboardEvent) {
+    if (event.key === "Escape") {
+      event.preventDefault()
+      close()
+    }
+  }
+
+  document.addEventListener("mousedown", onOutside, true)
+  document.addEventListener("keydown", onKey, true)
+  window.addEventListener("blur", close)
+  document.body.appendChild(menu)
+
+  // Keep it on screen when opened near an edge.
+  const box = menu.getBoundingClientRect()
+  if (box.right > window.innerWidth) menu.style.left = `${window.innerWidth - box.width - 6}px`
+  if (box.bottom > window.innerHeight) menu.style.top = `${window.innerHeight - box.height - 6}px`
+
+  dismissMenu = close
+}
+
+/** Ask before doing something that cannot be taken back. Resolves to the answer. */
+export function confirmAction(message: string, confirmLabel: string): Promise<boolean> {
+  return new Promise((resolve) => {
+    const backdrop = document.createElement("div")
+    backdrop.className = "md-switcher-backdrop"
+
+    const panel = document.createElement("div")
+    panel.className = "md-switcher md-confirm"
+
+    const text = document.createElement("p")
+    text.className = "md-confirm-text"
+    text.textContent = message
+
+    const buttons = document.createElement("div")
+    buttons.className = "md-confirm-buttons"
+
+    const cancel = document.createElement("button")
+    cancel.type = "button"
+    cancel.className = "md-confirm-cancel"
+    cancel.textContent = "Cancel"
+
+    const confirm = document.createElement("button")
+    confirm.type = "button"
+    confirm.className = "md-confirm-go"
+    confirm.textContent = confirmLabel
+
+    const finish = (answer: boolean) => {
+      backdrop.remove()
+      document.removeEventListener("keydown", onKey, true)
+      resolve(answer)
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault()
+        finish(false)
+      } else if (event.key === "Enter") {
+        event.preventDefault()
+        finish(true)
+      }
+    }
+
+    cancel.addEventListener("click", () => finish(false))
+    confirm.addEventListener("click", () => finish(true))
+    backdrop.addEventListener("mousedown", (event) => {
+      if (event.target === backdrop) finish(false)
+    })
+    document.addEventListener("keydown", onKey, true)
+
+    buttons.append(cancel, confirm)
+    panel.append(text, buttons)
+    backdrop.appendChild(panel)
+    document.body.appendChild(backdrop)
+    // Cancel is focused, not the destructive one.
+    cancel.focus()
+  })
+}

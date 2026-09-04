@@ -571,3 +571,66 @@ body.md-with-sidebar #tabs { left: 15rem; padding-left: 0.35rem; }
 .md-tab:hover .md-tab-close,
 .md-tab.is-active .md-tab-close { opacity: 1; }
 .md-tab-close:hover { color: var(--fg); }
+
+/* --- context menu and confirmation --------------------------------------- */
+
+.md-menu {
+  position: fixed;
+  z-index: 20;
+  min-width: 9rem;
+  padding: 0.25rem;
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  border-radius: 6px;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.25);
+  font-family: ui-sans-serif, system-ui, sans-serif;
+}
+
+.md-menu-item {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  text-align: left;
+  border: 0;
+  background: none;
+  font: inherit;
+  font-size: 13px;
+  color: var(--fg);
+  padding: 0.35rem 0.6rem;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.md-menu-item:hover { background: var(--code-bg); }
+.md-menu-item.is-destructive {
+  color: #c0392b;
+  margin-top: 0.25rem;
+  border-top: 1px solid var(--rule);
+  padding-top: 0.45rem;
+  border-radius: 0 0 4px 4px;
+}
+
+.md-confirm { width: min(24rem, 92vw); padding: 1.1rem; }
+.md-confirm-text {
+  margin: 0 0 1rem;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 14px;
+  color: var(--fg);
+}
+.md-confirm-buttons { display: flex; justify-content: flex-end; gap: 0.5rem; }
+.md-confirm-cancel,
+.md-confirm-go {
+  font: inherit;
+  font-family: ui-sans-serif, system-ui, sans-serif;
+  font-size: 13px;
+  padding: 0.4rem 0.9rem;
+  border-radius: 5px;
+  cursor: pointer;
+  border: 1px solid var(--rule);
+  background: transparent;
+  color: var(--fg);
+}
+.md-confirm-go {
+  border-color: #c0392b;
+  background: #c0392b;
+  color: #fff;
+}

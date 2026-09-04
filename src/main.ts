@@ -25,9 +25,10 @@ import { openSearch } from "./search"
 import { applySidebarLayout, reloadSidebarState, renderSidebar, toggleSidebar } from "./sidebar"
 import { noteOpened, noteRenamed, recentNotes } from "./recent"
 import { setStorageNamespace } from "./storage"
+import { confirmAction, openMenu } from "./menu"
 import { rewriteWikiLinks } from "./rewrite"
 import { mountTabs, openTabs, showTabs } from "./tabs"
-import { mountTitle, showTitle } from "./title"
+import { focusTitle, mountTitle, showTitle } from "./title"
 import { openSwitcher } from "./switcher"
 import {
   chooseVault,
@@ -36,6 +37,7 @@ import {
   loadNote,
   openExternal,
   renameNote,
+  deleteNote,
   saveNote,
 } from "./backend"
 import { wikiLink } from "./wikilink"
@@ -306,6 +308,78 @@ async function showSwitcher() {
  * whatever it has: the same path if it happens to exist, else its first
  * note, else nothing yet written.
  */
+function noteMenu(path: string, x: number, y: number) {
+  openMenu(x, y, [
+    { label: "Duplicate", run: () => void duplicateNote(path) },
+    { label: "Rename", run: () => void renameFromMenu(path) },
+    { label: "Delete", destructive: true, run: () => void removeNote(path) },
+  ])
+}
+
+/** `name`, `name 2`, `name 3` -- the first that is not taken. */
+function freeName(path: string): string {
+  const folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/") + 1) : ""
+  const base = titleOf(path)
+  for (let n = 2; ; n++) {
+    const candidate = `${folder}${base} ${n}.md`
+    if (!knownNotes.includes(candidate)) return candidate
+  }
+}
+
+async function duplicateNote(path: string) {
+  try {
+    if (path === currentNote) await flushSave()
+    const text = await loadNote(path)
+    const copy = freeName(path)
+    await saveNote(copy, text ?? "")
+    await refreshIndex()
+    openNote(copy)
+  } catch (err) {
+    status(String(err), "error")
+  }
+}
+
+/**
+ * Renaming happens in the title field, which is the only place a note's
+ * name is edited. A note that is not open has to be opened to reach it.
+ */
+async function renameFromMenu(path: string) {
+  if (path !== currentNote) {
+    openNote(path)
+    // Let the note arrive before reaching for its title.
+    await new Promise((resolve) => setTimeout(resolve, 150))
+  }
+  focusTitle()
+}
+
+async function removeNote(path: string) {
+  const ok = await confirmAction(`Delete "${titleOf(path)}"? This cannot be undone.`, "Delete")
+  if (!ok) return
+
+  try {
+    if (path === currentNote) await flushSave()
+    await deleteNote(path)
+  } catch (err) {
+    status(String(err), "error")
+    return
+  }
+
+  states.delete(path)
+  const wasShowing = path === currentNote
+  const index = tabs.indexOf(path)
+  tabs = tabs.filter((tab) => tab !== path)
+  if (wasShowing) loadedNote = null
+
+  await refreshIndex()
+  if (wasShowing) {
+    const next = tabs[Math.max(0, index - 1)] ?? knownNotes[0] ?? DEFAULT_NOTE
+    openNote(next)
+  } else {
+    showTabs(tabs, currentNote)
+  }
+  status(`deleted ${path}`)
+}
+
 /** Move `step` tabs along, wrapping. */
 function cycleTab(step: number) {
   if (tabs.length < 2) return
@@ -355,6 +429,7 @@ async function switchVault() {
 async function refreshIndex() {
   await loadNoteIndex(view)
   knownNotes = view.state.field(noteIndexField)
+
   drawSidebar()
   // Links are a second walk of the vault, so they are not waited on: the
   // tree is useful before the backlinks arrive.
@@ -375,6 +450,7 @@ function drawSidebar() {
       openNote(path, newTab)
       view.focus()
     },
+    onMenu: (path, x, y) => noteMenu(path, x, y),
   })
 }
 

@@ -954,6 +954,79 @@ while ((await page.locator(".md-tab").count()) > 0) {
 check((await page.locator(".md-tab").count()) === 0, "closing tabs ends with the strip hidden")
 if (existsSync(tabFileA)) unlinkSync(tabFileA)
 
+// Right click in the tree: duplicate, rename, delete.
+const MENU = "browser-check-menu"
+const menuFile = `${process.env.HOME}/md/notes/${MENU}.md`
+const copyFile = `${process.env.HOME}/md/notes/${MENU} 2.md`
+for (const f of [menuFile, copyFile]) if (existsSync(f)) unlinkSync(f)
+try {
+  await page.keyboard.press("Control+o")
+  await page.waitForTimeout(250)
+  await page.keyboard.type(MENU)
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(400)
+  await page.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "original" } })
+  })
+  await page.waitForTimeout(1200)
+
+  await page.locator(".md-tree-file", { hasText: MENU }).first().click({ button: "right" })
+  await page.waitForTimeout(250)
+  check(
+    (await page.locator(".md-menu-item").allTextContents()).join(",") === "Duplicate,Rename,Delete",
+    "right click offers duplicate, rename and delete",
+    JSON.stringify(await page.locator(".md-menu-item").allTextContents()),
+  )
+
+  await page.locator(".md-menu-item", { hasText: "Duplicate" }).click()
+  await page.waitForTimeout(900)
+  check(
+    existsSync(copyFile) && readFileSync(copyFile, "utf8") === "original",
+    "duplicate copies the note beside it",
+  )
+  check(
+    decodeURIComponent(page.url().split("#")[1] ?? "") === `${MENU} 2.md`,
+    "and opens the copy",
+    decodeURIComponent(page.url().split("#")[1] ?? ""),
+  )
+
+  // Rename puts the cursor in the title, which is where a name is edited.
+  await page.locator(".md-tree-file", { hasText: MENU }).first().click({ button: "right" })
+  await page.waitForTimeout(250)
+  await page.locator(".md-menu-item", { hasText: "Rename" }).click()
+  await page.waitForTimeout(500)
+  check(
+    await page.evaluate(() => document.activeElement?.id === "note-title"),
+    "rename puts the cursor in the title",
+  )
+  await page.keyboard.press("Escape")
+
+  // Delete asks first, and cancelling means cancelled.
+  await page.locator(".md-tree-file", { hasText: `${MENU} 2` }).first().click({ button: "right" })
+  await page.waitForTimeout(250)
+  await page.locator(".md-menu-item", { hasText: "Delete" }).click()
+  await page.waitForTimeout(300)
+  check(await page.locator(".md-confirm").isVisible(), "delete asks before deleting")
+  await page.locator(".md-confirm-cancel").click()
+  await page.waitForTimeout(500)
+  check(existsSync(copyFile), "cancelling leaves the note alone")
+
+  await page.locator(".md-tree-file", { hasText: `${MENU} 2` }).first().click({ button: "right" })
+  await page.waitForTimeout(250)
+  await page.locator(".md-menu-item", { hasText: "Delete" }).click()
+  await page.waitForTimeout(300)
+  await page.locator(".md-confirm-go").click()
+  await page.waitForTimeout(900)
+  check(!existsSync(copyFile), "confirming deletes the note")
+  check(
+    !(await page.locator(".md-tree-file").allTextContents()).includes(`${MENU} 2`),
+    "and takes it out of the tree",
+  )
+} finally {
+  for (const f of [menuFile, copyFile]) if (existsSync(f)) unlinkSync(f)
+}
+
 // The backlinks section is there even with nothing in it, or nobody finds it.
 check(
   (await page.locator(".md-backlinks").isVisible()) &&
