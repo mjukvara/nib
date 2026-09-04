@@ -1,0 +1,15 @@
+[package]
+name = "md"
+version = "0.1.0"
+edition = "2021"
+description = "A slim markdown editor"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+md-vault = { path = "vault" }
+
+[workspace]
