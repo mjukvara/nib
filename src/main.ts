@@ -3,11 +3,11 @@ import { defaultKeymap, history, historyKeymap } from "@codemirror/commands"
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown"
 import { syntaxHighlighting } from "@codemirror/language"
 import { languages } from "@codemirror/language-data"
-import { EditorState } from "@codemirror/state"
+import { EditorState, Prec } from "@codemirror/state"
 import { EditorView, highlightActiveLine, keymap } from "@codemirror/view"
 import { followLink, openNoteHandler, openUrlHandler } from "./follow"
 import { codeHighlighting } from "./highlight"
-import { indentListItem } from "./indent"
+import { emptyItemOutdent, indentListItem } from "./indent"
 import { livePreview } from "./livePreview"
 import { completeWikiLink, loadNoteIndex, noteIndex, noteIndexField, setNoteIndex } from "./notes"
 import { restorePosition, savePosition } from "./position"
@@ -162,6 +162,9 @@ function buildState(doc: string) {
         if (update.docChanged) scheduleSave(currentNote, update.state.doc.toString())
         if (update.selectionSet && loadedNote !== null) savePosition(loadedNote, update.view)
       }),
+      // markdown() installs its Enter binding at high precedence, so leaving
+      // a list has to sit above that.
+      Prec.highest(keymap.of([emptyItemOutdent])),
       keymap.of([
         // Tab nests list items. It deliberately does nothing to a plain
         // line: indenting one changes what the markdown means.

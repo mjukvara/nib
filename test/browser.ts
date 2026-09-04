@@ -335,6 +335,25 @@ try {
     JSON.stringify(renumbered),
   )
 
+  // Enter on an empty nested item steps out a level rather than staying.
+  await page.keyboard.press("End")
+  await page.keyboard.press("Enter")
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(200)
+  const steppedOut = await page.evaluate(() => {
+    const view = (window as any).__view
+    return {
+      doc: view.state.doc.toString(),
+      line: view.state.doc.lineAt(view.state.selection.main.head).text,
+    }
+  })
+  check(
+    // The new item is 3, so "four" becomes 4.
+    steppedOut.line === "3. " && steppedOut.doc.endsWith("    1. three\n3. \n4. four"),
+    "Enter on an empty nested item returns to the level above",
+    JSON.stringify(steppedOut),
+  )
+
   await page.evaluate(() => {
     const view = (window as any).__view
     const text = "- first item\n    - second\n    - third"

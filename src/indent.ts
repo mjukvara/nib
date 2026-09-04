@@ -179,8 +179,48 @@ function reindent(view: EditorView, forward: boolean): boolean {
   return true
 }
 
+/**
+ * Enter on an empty list item leaves that level rather than continuing it.
+ *
+ * Nested, it steps out one level and picks up that list's numbering. At the
+ * top level it drops the marker and leaves an ordinary blank line.
+ */
+function newlineOutdent(view: EditorView): boolean {
+  const { state } = view
+  const range = state.selection.main
+  if (!range.empty) return false
+
+  const line = state.doc.lineAt(range.head)
+  const item = EMPTY_ITEM.exec(line.text)
+  if (!item || range.head !== line.to) return false
+
+  if (item[1].length === 0) {
+    view.dispatch({
+      changes: { from: line.from, to: line.to, insert: "" },
+      selection: { anchor: line.from },
+      userEvent: "delete",
+    })
+    return true
+  }
+
+  const target = outdentTarget(state, line) ?? 0
+  const marker = item[3] !== undefined ? `1${item[4]}` : item[2]!
+  const insert = " ".repeat(target) + marker + " "
+  dispatchWithNumbering(
+    view,
+    [{ from: line.from, to: line.to, insert }],
+    line.number,
+    "delete.dedent",
+  )
+  // Read the line back: renumbering may have changed the marker's width.
+  view.dispatch({ selection: { anchor: view.state.doc.line(line.number).to } })
+  return true
+}
+
 export const indentListItem = {
   key: "Tab",
   run: (view: EditorView) => reindent(view, true),
   shift: (view: EditorView) => reindent(view, false),
 }
+
+export const emptyItemOutdent = { key: "Enter", run: newlineOutdent }
