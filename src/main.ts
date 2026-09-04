@@ -9,6 +9,7 @@ import { followLink, openNoteHandler, openUrlHandler } from "./follow"
 import { codeHighlighting } from "./highlight"
 import { livePreview } from "./livePreview"
 import { completeWikiLink, loadNoteIndex, noteIndex, noteIndexField, setNoteIndex } from "./notes"
+import { restorePosition, savePosition } from "./position"
 import { loadNote, saveNote } from "./vault"
 import { wikiLink } from "./wikilink"
 
@@ -55,6 +56,9 @@ function scheduleSave(note: string, text: string) {
 const noteFromHash = () => decodeURIComponent(location.hash.slice(1)) || DEFAULT_NOTE
 
 let currentNote = noteFromHash()
+// Distinct from `currentNote`: nothing is worth remembering about a note
+// whose content has not been put in the editor yet.
+let loadedNote: string | null = null
 let knownNotes: string[] = []
 let view: EditorView
 
@@ -81,6 +85,7 @@ async function openUrl(url: string, newTab: boolean) {
 
 async function showNote(path: string) {
   await flushSave()
+  if (loadedNote !== null) savePosition(loadedNote, view)
   currentNote = path
 
   let doc: string | null
@@ -94,6 +99,8 @@ async function showNote(path: string) {
   view.setState(buildState(doc ?? ""))
   // setState discards the old field values, so the index has to be put back.
   view.dispatch({ effects: setNoteIndex.of(knownNotes) })
+  loadedNote = path
+  restorePosition(path, view)
   view.focus()
   status(doc === null ? `${path} (new)` : path)
   void refreshIndex()
@@ -132,6 +139,7 @@ function buildState(doc: string) {
       openUrlHandler.of(openUrl),
       EditorView.updateListener.of((update) => {
         if (update.docChanged) scheduleSave(currentNote, update.state.doc.toString())
+        if (update.selectionSet && loadedNote !== null) savePosition(loadedNote, update.view)
       }),
       keymap.of([...defaultKeymap, ...historyKeymap]),
     ],
@@ -143,6 +151,21 @@ async function main() {
   // Handle for driving the editor from a browser test. Dev builds only.
   if (import.meta.env.DEV) Object.assign(window, { __view: view })
   window.addEventListener("hashchange", () => void showNote(noteFromHash()))
+  // Leaving the page is the case this exists for, and it is the one moment
+  // there is no chance to save asynchronously.
+  window.addEventListener("beforeunload", () => {
+    if (loadedNote !== null) savePosition(loadedNote, view)
+  })
+
+  let scrollTimer: ReturnType<typeof setTimeout> | undefined
+  const remember = () => {
+    clearTimeout(scrollTimer)
+    scrollTimer = setTimeout(() => {
+      if (loadedNote !== null) savePosition(loadedNote, view)
+    }, 250)
+  }
+  view.scrollDOM.addEventListener("scroll", remember, { passive: true })
+  window.addEventListener("scroll", remember, { passive: true })
   await showNote(currentNote)
 }
 

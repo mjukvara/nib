@@ -50,6 +50,9 @@ Cheap compared to the editor. None of it is interesting until the editing
 feels right.
 
 - [x] Open arbitrary notes, by hash or by following a link
+- [x] Remember the cursor and scroll position of each note across
+      reloads, so following a link out and coming back returns you to
+      where you were
 - [ ] Quick switcher
 - [ ] Backlinks, computed at index time
 - [ ] Search, shelling out to ripgrep

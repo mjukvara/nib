@@ -107,6 +107,35 @@ await page.locator(".cm-md-wikilink").first().click()
 await page.waitForTimeout(300)
 check(page.url() === before, "click inside the current link does not follow")
 
+// Position survives a reload, which is what coming back from a followed
+// link actually is.
+await page.goto(APP_URL, { waitUntil: "networkidle" })
+await page.waitForSelector(".cm-content")
+await page.waitForTimeout(600)
+const marker = await page.evaluate(() => {
+  const view = (window as any).__view
+  const pos = view.state.doc.toString().indexOf("## Rendering check")
+  view.dispatch({ selection: { anchor: pos }, scrollIntoView: true })
+  return pos
+})
+await page.waitForTimeout(600)
+const scrolledTo = await page.evaluate(() => window.scrollY || (window as any).__view.scrollDOM.scrollTop)
+
+await page.reload({ waitUntil: "networkidle" })
+await page.waitForSelector(".cm-content")
+await page.waitForTimeout(900)
+const after = await page.evaluate(() => {
+  const view = (window as any).__view
+  return { head: view.state.selection.main.head, top: window.scrollY || view.scrollDOM.scrollTop }
+})
+check(after.head === marker, "cursor position survives a reload", `${after.head} vs ${marker}`)
+check(
+  Math.abs(after.top - scrolledTo) <= 40,
+  "scroll position survives a reload",
+  `${Math.round(after.top)} vs ${Math.round(scrolledTo)}`,
+)
+check(scrolledTo > 0, "the probe actually scrolled", `top ${Math.round(scrolledTo)}`)
+
 await browser.close()
 console.log(failures.length ? `\n${failures.length} failing` : "\nall checks passed")
 process.exit(failures.length ? 1 : 0)
