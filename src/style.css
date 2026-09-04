@@ -364,3 +364,31 @@ body.md-with-sidebar { padding-left: 15rem; }
   color: var(--accent);
   font-weight: 600;
 }
+
+#sidebar-toggle {
+  position: fixed;
+  top: 0.55rem;
+  left: 0.55rem;
+  z-index: 6;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+}
+#sidebar-toggle:hover {
+  background: var(--code-bg);
+  color: var(--fg);
+}
+/* The filled panel reads as "the tree is showing". */
+#sidebar-toggle .md-toggle-fill { display: none; }
+#sidebar-toggle.is-open .md-toggle-fill { display: inline; }
+
+body.md-with-sidebar #sidebar-toggle { left: calc(15rem - 2.45rem); }
+body.md-with-sidebar #sidebar { padding-top: 2.6rem; }

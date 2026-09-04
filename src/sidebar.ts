@@ -75,6 +75,33 @@ export function sidebarVisible(): boolean {
   return visible
 }
 
+const TOGGLE_ID = "sidebar-toggle"
+
+/** The button, created once and kept in step with the sidebar's state. */
+function toggleButton(): HTMLButtonElement {
+  const existing = document.querySelector<HTMLButtonElement>(`#${TOGGLE_ID}`)
+  if (existing) return existing
+
+  const button = document.createElement("button")
+  button.id = TOGGLE_ID
+  button.type = "button"
+  // Drawn rather than an icon font or an emoji: it has to look the same
+  // everywhere and take the text colour.
+  button.innerHTML =
+    '<svg viewBox="0 0 16 16" width="15" height="15" aria-hidden="true">' +
+    '<rect x="1.6" y="2.6" width="12.8" height="10.8" rx="2" fill="none"' +
+    ' stroke="currentColor" stroke-width="1.4"/>' +
+    '<path d="M6 2.6 V13.4" stroke="currentColor" stroke-width="1.4"/>' +
+    '<rect class="md-toggle-fill" x="2.3" y="3.3" width="3" height="9.4" rx="1"' +
+    ' fill="currentColor"/></svg>'
+  button.addEventListener("click", () => {
+    toggleSidebar()
+    document.querySelector<HTMLElement>(".cm-content")?.focus()
+  })
+  document.body.appendChild(button)
+  return button
+}
+
 /**
  * Reserve the sidebar's space before anything else is laid out.
  *
@@ -86,6 +113,12 @@ export function applySidebarLayout() {
   document.body.classList.toggle("md-with-sidebar", visible)
   const host = document.querySelector<HTMLElement>("#sidebar")
   if (host) host.hidden = !visible
+
+  const button = toggleButton()
+  button.classList.toggle("is-open", visible)
+  button.setAttribute("aria-expanded", String(visible))
+  button.title = `${visible ? "Hide" : "Show"} the file tree (Mod-B)`
+  button.setAttribute("aria-label", button.title)
 }
 
 // --- rendering ------------------------------------------------------------
@@ -102,6 +135,7 @@ export function toggleSidebar(): boolean {
   visible = !visible
   write(VISIBLE_KEY, visible)
   if (latest) renderSidebar(latest)
+  else applySidebarLayout()
   return visible
 }
 
@@ -110,8 +144,7 @@ export function renderSidebar(options: Options) {
   const host = document.querySelector<HTMLElement>("#sidebar")
   if (!host) return
 
-  document.body.classList.toggle("md-with-sidebar", visible)
-  host.hidden = !visible
+  applySidebarLayout()
   if (!visible) return
 
   const list = document.createElement("ul")

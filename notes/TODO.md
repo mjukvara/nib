@@ -65,9 +65,9 @@ feels right.
 - [x] Quick switcher on `Mod-o`: fuzzy match over the index, weighted by
       how recently a note was opened. `Enter` opens, and a name that
       matches nothing offers to create it
-- [x] A file tree in a sidebar, on `Mod-b`. Built from the note index, so
-      it never disagrees with the palette -- which does mean a directory
-      holding no notes does not appear
+- [x] A file tree in a sidebar, on `Mod-b` or the button beside it. Built
+      from the note index, so it never disagrees with the palette -- which
+      does mean a directory holding no notes does not appear
 - [ ] Backlinks, computed at index time
 - [ ] Search, shelling out to ripgrep
 - [ ] Replace the dev-server middleware in `server/vault.ts` with a Tauri

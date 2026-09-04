@@ -467,6 +467,39 @@ try {
   await page.waitForTimeout(200)
   check(await page.locator("#sidebar").isVisible(), "mod-b shows it again")
 
+  // The button does the same thing, and stays reachable once it has hidden
+  // the thing it lives in.
+  const toggle = page.locator("#sidebar-toggle")
+  check(await toggle.isVisible(), "the toggle button is shown")
+  check(
+    (await toggle.getAttribute("aria-expanded")) === "true",
+    "the button reports the sidebar as open",
+  )
+  await toggle.click()
+  await page.waitForTimeout(250)
+  check(!(await page.locator("#sidebar").isVisible()), "the button hides the sidebar")
+  check(await toggle.isVisible(), "the button is still reachable while hidden")
+  check(
+    (await toggle.getAttribute("aria-expanded")) === "false",
+    "the button reports the sidebar as closed",
+  )
+  await toggle.click()
+  await page.waitForTimeout(250)
+  check(await page.locator("#sidebar").isVisible(), "the button shows it again")
+
+  // Hiding it must survive a reload, or the button is a one-way trip.
+  await toggle.click()
+  await page.waitForTimeout(250)
+  await page.reload({ waitUntil: "networkidle" })
+  await page.waitForSelector(".cm-content")
+  await page.waitForTimeout(600)
+  check(
+    !(await page.locator("#sidebar").isVisible()) && (await page.locator("#sidebar-toggle").isVisible()),
+    "the sidebar stays hidden across a reload",
+  )
+  await page.locator("#sidebar-toggle").click()
+  await page.waitForTimeout(300)
+
   // A note written into a folder that does not exist yet creates the folder.
   await page.keyboard.press("Control+o")
   await page.waitForTimeout(250)
