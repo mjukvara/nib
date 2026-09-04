@@ -101,6 +101,23 @@ const [popup] = await Promise.all([
 check(popup !== null, "ctrl-click opens a link in a new tab", popup ? popup.url() : "(no window opened)")
 await popup?.close()
 
+// Middle click opens in a new tab and must not paste into the note.
+const middleTarget = page.locator(".cm-md-link").first()
+await middleTarget.scrollIntoViewIfNeeded()
+const docBeforeMiddle = await page.evaluate(() => (window as any).__view.state.doc.toString())
+const box = (await middleTarget.boundingBox())!
+const [middlePopup] = await Promise.all([
+  page.waitForEvent("popup", { timeout: 3000 }).catch(() => null),
+  page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: "middle" }),
+])
+await page.waitForTimeout(300)
+check(middlePopup !== null, "middle click opens a link in a new tab", middlePopup ? middlePopup.url() : "(none)")
+await middlePopup?.close()
+check(
+  (await page.evaluate(() => (window as any).__view.state.doc.toString())) === docBeforeMiddle,
+  "middle click does not paste into the note",
+)
+
 // A click inside a link the cursor is already in edits rather than follows.
 await page.evaluate(() => {
   const view = (window as any).__view

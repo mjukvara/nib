@@ -22,6 +22,9 @@ const EXTERNAL = /^(https?:|mailto:)/i
 
 const LINK_SELECTOR = ".cm-md-wikilink, .cm-md-link"
 
+const PRIMARY = 0
+const MIDDLE = 1
+
 /** `URL` on its own is a bare autolink; `Autolink` is the `<…>` form. */
 const LINK_NODES = new Set(["WikiLink", "Link", "Autolink", "URL"])
 
@@ -82,6 +85,17 @@ export const followLink: Extension = [
       const link = linkAt(view.state, pos)
       if (!link) return false
 
+      // Middle click opens in a new tab, as it does on any other link.
+      // Claiming the event is also what stops the editor pasting the primary
+      // selection into the note instead.
+      if (event.button === MIDDLE) {
+        event.preventDefault()
+        return follow(view, link, true)
+      }
+
+      // Right click belongs to the context menu.
+      if (event.button !== PRIMARY) return false
+
       // A click inside a link the cursor is already in is for editing it,
       // not for following it. Otherwise a link could never be repositioned
       // in with the mouse at all.
@@ -90,6 +104,15 @@ export const followLink: Extension = [
       return follow(view, link, event.metaKey || event.ctrlKey)
     },
 
+    // Some browsers paste the primary selection on the click rather than on
+    // the press, so the click has to be claimed as well.
+    auxclick(event) {
+      if (event.button !== MIDDLE) return false
+      const span = (event.target as HTMLElement | null)?.closest(LINK_SELECTOR)
+      if (!span) return false
+      event.preventDefault()
+      return true
+    },
   }),
   keymap.of([
     {
