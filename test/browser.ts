@@ -317,6 +317,32 @@ try {
     JSON.stringify(kept),
   )
 
+  // Ordered lists have to be numbered again when an item changes level.
+  await page.evaluate(() => {
+    const view = (window as any).__view
+    const text = "1. one\n2. two\n3. three\n4. four"
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: text },
+      selection: { anchor: text.indexOf("3. three") + 8 },
+    })
+  })
+  await page.keyboard.press("Tab")
+  await page.waitForTimeout(150)
+  const renumbered = await page.evaluate(() => (window as any).__view.state.doc.toString())
+  check(
+    renumbered === "1. one\n2. two\n    1. three\n3. four",
+    "indenting an ordered item restarts it and renumbers the rest",
+    JSON.stringify(renumbered),
+  )
+
+  await page.evaluate(() => {
+    const view = (window as any).__view
+    const text = "- first item\n    - second\n    - third"
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: text },
+      selection: { anchor: text.length },
+    })
+  })
   await page.keyboard.press("Shift+Tab")
   await page.waitForTimeout(150)
   const flattened = await page.evaluate(() => (window as any).__view.state.doc.toString())

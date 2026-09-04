@@ -1,29 +1,25 @@
-import type { EditorState, Line } from "@codemirror/state"
+import { ChangeSet, type ChangeSpec, type EditorState, type Line } from "@codemirror/state"
 import { EditorView } from "@codemirror/view"
 
 /**
- * Tab indents, and on a list item it indents the item.
+ * Tab indents, and on a list item it nests the item.
  *
- * Nesting a list item is not the same as adding whitespace: to become a
- * child, an item has to line up with the content of the item above it, which
- * is one column further for `1.` than for `-`. Aligning to the item above
- * keeps the nesting valid whatever the markers are.
+ * Nesting a list item is not the same as adding whitespace: a child has to
+ * line up with where the content of the item above starts, and an ordered
+ * list that gains or loses an item has to be numbered again.
  */
 
-const LIST_ITEM = /^(\s*)(?:[-*+]|\d+[.)])(\s+)/
+/** 1 indent, 2 whole marker, 3 number, 4 delimiter, 5 space after. */
+const LIST_ITEM = /^([ \t]*)([-*+]|(\d+)([.)]))([ \t]+)/
+/** The same, with nothing after the marker. */
+const EMPTY_ITEM = /^([ \t]*)([-*+]|(\d+)([.)]))([ \t]*)$/
 
 /**
  * How far one level of list nesting moves.
  *
- * Four, which is the usual convention and what Obsidian writes. It is never
- * allowed to fall short of where the parent's content starts, or a wide
- * marker like `100.` would leave the child outside its parent. It cannot
- * overshoot into a code block either: that needs the parent's content column
- * plus four, and a marker is at least one character wide.
- *
- * Plain lines are left on the editor's indent unit instead. Four spaces on a
- * paragraph is an indented code block, which is not what pressing Tab looks
- * like it should do.
+ * Four, the usual convention. It is never allowed to fall short of where the
+ * parent's content starts, or a wide marker like `100.` would leave the child
+ * outside its parent.
  */
 const LIST_INDENT = 4
 
@@ -35,8 +31,6 @@ function indentTarget(state: EditorState, line: Line): number | null {
   if (!match) return null
   const indent = match[1].length
 
-  // The nearest item above at this same level becomes the parent, and the
-  // child lines up with where that item's content starts.
   for (let number = line.number - 1; number >= 1; number--) {
     const above = state.doc.line(number)
     if (!above.text.trim()) continue
@@ -54,7 +48,7 @@ function indentTarget(state: EditorState, line: Line): number | null {
 
 /** The column this list item should fall back to, or null if it is not one. */
 function outdentTarget(state: EditorState, line: Line): number | null {
-  const match = LIST_ITEM.exec(line.text)
+  const match = LIST_ITEM.exec(line.text) ?? EMPTY_ITEM.exec(line.text)
   if (!match) return null
   const indent = match[1].length
   if (indent === 0) return 0
@@ -64,60 +58,124 @@ function outdentTarget(state: EditorState, line: Line): number | null {
     if (!above.text.trim()) continue
     const item = LIST_ITEM.exec(above.text)
     if (!item) break
-    const aboveIndent = item[1].length
-    if (aboveIndent < indent) return aboveIndent
+    if (item[1].length < indent) return item[1].length
   }
   return Math.max(0, indent - LIST_INDENT)
 }
 
+// --- numbering ------------------------------------------------------------
+
+/** The run of list lines around `at`, which is as far as renumbering reaches. */
+function listBlock(state: EditorState, at: number): { first: number; last: number } {
+  const isPart = (line: Line) => LIST_ITEM.test(line.text) || (!!line.text.trim() && leadingSpace(line.text) > 0)
+  let first = at
+  while (first > 1 && isPart(state.doc.line(first - 1))) first--
+  let last = at
+  while (last < state.doc.lines && isPart(state.doc.line(last + 1))) last++
+  return { first, last }
+}
+
+/**
+ * Renumber the ordered items in a block.
+ *
+ * The first item at each level keeps its number, since a list is allowed to
+ * start at something other than one and that is the number a renderer uses.
+ * Everything after it follows on from there.
+ */
+function renumber(state: EditorState, at: number): ChangeSpec[] {
+  const { first, last } = listBlock(state, at)
+  const changes: ChangeSpec[] = []
+  const levels: { indent: number; last: number }[] = []
+
+  for (let number = first; number <= last; number++) {
+    const line = state.doc.line(number)
+    const item = LIST_ITEM.exec(line.text)
+    if (!item) continue
+
+    const indent = item[1].length
+    while (levels.length && indent < levels[levels.length - 1]!.indent) levels.pop()
+
+    const top = levels[levels.length - 1]
+    const ordered = item[3] !== undefined
+    const value = ordered ? Number(item[3]) : 0
+
+    if (!top || indent > top.indent) {
+      levels.push({ indent, last: value })
+      continue // first at this level: its number is the list's start
+    }
+
+    top.last += 1
+    if (!ordered || value === top.last) continue
+    const from = line.from + item[1].length
+    changes.push({ from, to: from + item[2]!.length, insert: `${top.last}${item[4]}` })
+  }
+
+  return changes
+}
+
+/** Apply `changes`, then fix the numbering they disturbed, as one edit. */
+function dispatchWithNumbering(view: EditorView, changes: ChangeSpec[], at: number, userEvent: string) {
+  const { state } = view
+  const structural = ChangeSet.of(changes, state.doc.length)
+  const after = state.update({ changes: structural }).state
+  const numbering = ChangeSet.of(renumber(after, at), after.doc.length)
+  view.dispatch({ changes: structural.compose(numbering), userEvent })
+}
+
+// --- commands -------------------------------------------------------------
+
 function reindent(view: EditorView, forward: boolean): boolean {
   const { state } = view
-  const changes: { from: number; to: number; insert: string }[] = []
+  const changes: ChangeSpec[] = []
   let handled = false
+  let touched = 1
 
   for (const range of state.selection.ranges) {
     // An explicit selection is a block to indent, plain lines included.
-    // Without one, only a list item is: indenting a lone paragraph changes
-    // what the markdown means, and nobody presses Tab to make a code block.
+    // Without one, only a list item is: indenting a lone paragraph turns it
+    // into a code block, which is not what pressing Tab looks like it does.
     const selecting = !range.empty
 
     const first = state.doc.lineAt(range.from).number
     let last = state.doc.lineAt(range.to).number
-    // A selection ending at a line start does not include that line.
     if (selecting && last > first && state.doc.line(last).from === range.to) last--
 
     for (let number = first; number <= last; number++) {
       const line = state.doc.line(number)
-      const isItem = LIST_ITEM.test(line.text)
-      if (!isItem && !selecting) continue
-      if (!isItem && !line.text.trim()) continue // nothing to indent on a blank line
+      const item = LIST_ITEM.exec(line.text)
+      if (!item && !selecting) continue
+      if (!item && !line.text.trim()) continue
 
-      const current = leadingSpace(line.text)
-      const target = isItem
-        ? forward
-          ? indentTarget(state, line)!
-          : outdentTarget(state, line)!
-        : forward
-          ? current + LIST_INDENT
-          : Math.max(0, current - LIST_INDENT)
-
-      // A list line is ours even when it is already where it should be, or
-      // Tab would fall through and move focus out of the editor.
       handled = true
-      if (target === current) continue
-      changes.push({ from: line.from, to: line.from + current, insert: " ".repeat(target) })
+      touched = number
+      const current = leadingSpace(line.text)
+
+      if (!item) {
+        const target = forward ? current + LIST_INDENT : Math.max(0, current - LIST_INDENT)
+        if (target !== current) {
+          changes.push({ from: line.from, to: line.from + current, insert: " ".repeat(target) })
+        }
+        continue
+      }
+
+      const target = (forward ? indentTarget(state, line) : outdentTarget(state, line))!
+
+      // An ordered item that becomes the first of a new nested list starts
+      // that list, so it starts at one rather than carrying its old number in.
+      const above = number > 1 ? state.doc.line(number - 1) : null
+      const startsNested =
+        forward && item[3] !== undefined && (!above || leadingSpace(above.text) < target)
+      const marker = startsNested ? `1${item[4]}` : item[2]!
+
+      const insert = " ".repeat(target) + marker + item[5]
+      if (insert !== item[0]) {
+        changes.push({ from: line.from, to: line.from + item[0].length, insert })
+      }
     }
   }
 
   if (!handled) return false
-  if (changes.length) {
-    view.dispatch(
-      state.update({
-        changes,
-        userEvent: forward ? "input.indent" : "delete.dedent",
-      }),
-    )
-  }
+  if (changes.length) dispatchWithNumbering(view, changes, touched, forward ? "input.indent" : "delete.dedent")
   return true
 }
 
