@@ -529,6 +529,11 @@ async function main() {
       cycleTab(event.key === "PageDown" ? 1 : -1)
       return
     }
+    if (key === "w" && !event.shiftKey) {
+      event.preventDefault()
+      void closeTab(currentNote)
+      return
+    }
     if (key === "b" && !event.shiftKey) {
       event.preventDefault()
       toggleSidebar()

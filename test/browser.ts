@@ -946,6 +946,18 @@ check(
   JSON.stringify(await page.locator(".md-tab-label").allTextContents()),
 )
 
+// Ctrl-W closes the tab showing.
+const beforeClose = await page.locator(".md-tab-label").allTextContents()
+const closing = await page.locator(".md-tab.is-active .md-tab-label").textContent()
+await page.keyboard.press("Control+w")
+await page.waitForTimeout(600)
+const afterClose = await page.locator(".md-tab-label").allTextContents()
+check(
+  afterClose.length === beforeClose.length - 1 && !afterClose.includes(closing ?? ""),
+  "ctrl-w closes the tab showing",
+  `${JSON.stringify(beforeClose)} -> ${JSON.stringify(afterClose)}`,
+)
+
 // Close down to one; the strip goes away with the choice.
 while ((await page.locator(".md-tab").count()) > 0) {
   await page.locator(".md-tab.is-active .md-tab-close").click()
