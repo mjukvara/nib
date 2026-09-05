@@ -1001,13 +1001,18 @@ try {
   await page.keyboard.type(" and more")
   await page.waitForTimeout(1300)
 
-  check(await page.locator(".nib-confirm").isVisible(), "a clash asks rather than overwriting")
+  check(await page.locator(".nib-choice").isVisible(), "a clash asks rather than overwriting")
+  check(
+    (await page.locator(".nib-choice-button").allTextContents()).join(",") ===
+      "Load theirs,Keep mine",
+    "both answers are offered as buttons",
+  )
   check(
     readFileSync(clashFile, "utf8") === "written on disk, at a different length",
     "and has not written over the other change while asking",
   )
 
-  await page.locator(".nib-confirm-cancel").click() // Load theirs
+  await page.locator(".nib-choice-button", { hasText: "Load theirs" }).click()
   await page.waitForTimeout(700)
   check(
     (await page.evaluate(() => (window as any).__view.state.doc.toString())) ===
@@ -1024,8 +1029,8 @@ try {
   writeFileSync(clashFile, "clobbered again, longer this time")
   await page.keyboard.type("?")
   await page.waitForTimeout(1300)
-  check(await page.locator(".nib-confirm").isVisible(), "asks again on the next clash")
-  await page.locator(".nib-confirm-go").click() // Keep mine
+  check(await page.locator(".nib-choice").isVisible(), "asks again on the next clash")
+  await page.locator(".nib-choice-button", { hasText: "Keep mine" }).click()
   await page.waitForTimeout(900)
   check(
     readFileSync(clashFile, "utf8").endsWith("!?"),

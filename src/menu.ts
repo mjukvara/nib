@@ -84,7 +84,7 @@ export function chooseAction(
     backdrop.className = "nib-switcher-backdrop"
 
     const panel = document.createElement("div")
-    panel.className = "nib-switcher nib-confirm"
+    panel.className = "nib-switcher nib-confirm nib-choice"
 
     const text = document.createElement("p")
     text.className = "nib-confirm-text"
@@ -96,7 +96,9 @@ export function chooseAction(
     const make = (label: string, answer: "first" | "second") => {
       const button = document.createElement("button")
       button.type = "button"
-      button.className = answer === "first" ? "nib-confirm-go" : "nib-confirm-cancel"
+      // Both weighted the same. Colouring one as the dangerous choice would
+      // be a lie: each discards a side, and neither is the safe one.
+      button.className = "nib-choice-button"
       button.textContent = label
       button.addEventListener("click", () => {
         backdrop.remove()
@@ -109,7 +111,7 @@ export function chooseAction(
     panel.append(text, buttons)
     backdrop.appendChild(panel)
     document.body.appendChild(backdrop)
-    panel.querySelector<HTMLButtonElement>(".nib-confirm-cancel")?.focus()
+    panel.querySelector<HTMLButtonElement>(".nib-choice-button")?.focus()
   })
 }
 
