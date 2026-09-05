@@ -118,8 +118,8 @@ feels right.
 
 ## Known issues
 
-- [ ] Autosave has no conflict handling. Editing the same file in another
-      program loses one side.
+- [x] Autosave refuses to write over a note that changed on disk since it
+      was opened, and asks which side to keep
 - [ ] `502 kB` bundle, mostly the markdown grammar's embedded HTML
       sublanguage. Trim once it matters.
 - [x] Browser checks in `test/browser.ts` for the layout-dependent

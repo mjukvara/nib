@@ -23,6 +23,21 @@ export function vault(root: string): Plugin {
     return abs
   }
 
+  /**
+   * What a note looked like when last written, as an opaque token.
+   *
+   * Modification time and length together, matching what the Rust vault
+   * produces: either alone misses a class of change.
+   */
+  async function stampOf(abs: string): Promise<string | null> {
+    try {
+      const info = await stat(abs)
+      return `${Math.floor(info.mtimeMs)}-${info.size}`
+    } catch {
+      return null
+    }
+  }
+
   /** Every note in the vault, as vault-relative paths. */
   async function listNotes(dir: string): Promise<string[]> {
     const notes: string[] = []
@@ -200,17 +215,34 @@ export function vault(root: string): Plugin {
         try {
           if (req.method === "GET") {
             res.setHeader("Content-Type", "text/plain; charset=utf-8")
-            res.end(await readFile(abs, "utf8"))
+            const text = await readFile(abs, "utf8")
+            res.setHeader("X-Stamp", (await stampOf(abs)) ?? "")
+            res.end(text)
             return
           }
 
           if (req.method === "PUT") {
             const chunks: Buffer[] = []
             for await (const chunk of req) chunks.push(chunk as Buffer)
+
+            // `X-Expect-Stamp` is what the writer last saw: a stamp, or
+            // `none` for a note it believed did not exist. Absent means it
+            // is not checking, which copying and link rewriting are not.
+            const expected = req.headers["x-expect-stamp"]
+            if (typeof expected === "string") {
+              const current = (await stampOf(abs)) ?? "none"
+              if (current !== expected) {
+                res.statusCode = 409
+                res.end("changed on disk since it was opened")
+                return
+              }
+            }
+
             // A note in a folder that does not exist yet is how a folder gets
             // made; there is nowhere else in the app to create one.
             await mkdir(dirname(abs), { recursive: true })
             await writeFile(abs, Buffer.concat(chunks).toString("utf8"), "utf8")
+            res.setHeader("X-Stamp", (await stampOf(abs)) ?? "")
             res.statusCode = 204
             res.end()
             return

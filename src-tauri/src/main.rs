@@ -45,20 +45,46 @@ fn list_notes(notes: State<'_, Notes>) -> Result<Vec<String>, String> {
     vault(&notes).list().map_err(fail)
 }
 
-/// `None` rather than an error for a note that does not exist yet: opening
-/// one is how it gets created.
+#[derive(Serialize)]
+struct Note {
+    /// `None` for a note that does not exist yet: opening one is how it is
+    /// created.
+    text: Option<String>,
+    /// What it looked like when read, for the write that follows to check.
+    stamp: Option<String>,
+}
+
 #[tauri::command]
-fn read_note(path: String, notes: State<'_, Notes>) -> Result<Option<String>, String> {
-    match vault(&notes).read(&path) {
-        Ok(text) => Ok(Some(text)),
-        Err(VaultError::NotFound(_)) => Ok(None),
+fn read_note(path: String, notes: State<'_, Notes>) -> Result<Note, String> {
+    let held = vault(&notes);
+    let stamp = held.stamp(&path).map_err(fail)?;
+    match held.read(&path) {
+        Ok(text) => Ok(Note { text: Some(text), stamp }),
+        Err(VaultError::NotFound(_)) => Ok(Note { text: None, stamp: None }),
         Err(err) => Err(fail(err)),
     }
 }
 
+/// Write a note, and say what it looks like afterwards.
+///
+/// With `check`, `expected` is what the writer last saw -- `None` meaning it
+/// believed there was no such note -- and a note that moved on since is
+/// refused rather than written over. Without it the write is unconditional,
+/// which is what copying a note or rewriting its links wants.
 #[tauri::command]
-fn write_note(path: String, text: String, notes: State<'_, Notes>) -> Result<(), String> {
-    vault(&notes).write(&path, &text).map_err(fail)
+fn write_note(
+    path: String,
+    text: String,
+    expected: Option<String>,
+    check: bool,
+    notes: State<'_, Notes>,
+) -> Result<String, String> {
+    let held = vault(&notes);
+    if check {
+        held.write_if_unchanged(&path, &text, expected.as_deref()).map_err(fail)
+    } else {
+        held.write(&path, &text).map_err(fail)
+    }
 }
 
 /// Show the note in the system's file manager, selected.

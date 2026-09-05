@@ -7,7 +7,7 @@
  *
  *   bun run test/browser.ts            # CHROME_PATH overrides the binary
  */
-import { existsSync, readFileSync, rmSync, unlinkSync } from "node:fs"
+import { existsSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
 import { chromium } from "playwright"
 
 const APP_URL = process.env.MD_URL ?? "http://127.0.0.1:5173/"
@@ -982,6 +982,59 @@ while ((await page.locator(".nib-tab").count()) > 0) {
 }
 check((await page.locator(".nib-tab").count()) === 0, "closing tabs ends with the strip hidden")
 if (existsSync(tabFileA)) unlinkSync(tabFileA)
+
+// A note edited here and on disk at once has to ask, not overwrite.
+const CLASH = "browser-check-clash"
+const clashFile = `${VAULT}/${CLASH}.md`
+if (existsSync(clashFile)) unlinkSync(clashFile)
+try {
+  await page.keyboard.press("Control+o")
+  await page.waitForTimeout(250)
+  await page.keyboard.type(CLASH)
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(400)
+  await page.keyboard.type("typed here")
+  await page.waitForTimeout(1300)
+
+  // Something else writes to it, then more typing tries to save over that.
+  writeFileSync(clashFile, "written on disk, at a different length")
+  await page.keyboard.type(" and more")
+  await page.waitForTimeout(1300)
+
+  check(await page.locator(".nib-confirm").isVisible(), "a clash asks rather than overwriting")
+  check(
+    readFileSync(clashFile, "utf8") === "written on disk, at a different length",
+    "and has not written over the other change while asking",
+  )
+
+  await page.locator(".nib-confirm-cancel").click() // Load theirs
+  await page.waitForTimeout(700)
+  check(
+    (await page.evaluate(() => (window as any).__view.state.doc.toString())) ===
+      "written on disk, at a different length",
+    "loading theirs replaces what was typed",
+    await page.evaluate(() => (window as any).__view.state.doc.toString()),
+  )
+
+  // The other way: keep what was typed.
+  await page.locator(".cm-content").click()
+  await page.keyboard.press("End")
+  await page.keyboard.type("!")
+  await page.waitForTimeout(1300)
+  writeFileSync(clashFile, "clobbered again, longer this time")
+  await page.keyboard.type("?")
+  await page.waitForTimeout(1300)
+  check(await page.locator(".nib-confirm").isVisible(), "asks again on the next clash")
+  await page.locator(".nib-confirm-go").click() // Keep mine
+  await page.waitForTimeout(900)
+  check(
+    readFileSync(clashFile, "utf8").endsWith("!?"),
+    "keeping yours writes over the other change",
+    JSON.stringify(readFileSync(clashFile, "utf8")),
+  )
+} finally {
+  if (existsSync(clashFile)) unlinkSync(clashFile)
+}
 
 // Right click in the tree: duplicate, rename, delete.
 const MENU = "browser-check-menu"

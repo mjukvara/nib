@@ -25,13 +25,14 @@ import { openSearch } from "./search"
 import { applySidebarLayout, reloadSidebarState, renderSidebar, toggleSidebar } from "./sidebar"
 import { noteOpened, noteRenamed, recentNotes } from "./recent"
 import { setStorageNamespace } from "./storage"
-import { confirmAction, openMenu } from "./menu"
+import { chooseAction, confirmAction, openMenu } from "./menu"
 import { rewriteWikiLinks } from "./rewrite"
 import { mountTabs, openTabs, showTabs } from "./tabs"
 import { focusTitle, mountTitle, showTitle } from "./title"
 import { openSwitcher } from "./switcher"
 import {
   chooseVault,
+  Conflict,
   currentVault,
   desktop,
   loadNote,
@@ -67,11 +68,56 @@ async function flushSave() {
   if (!job) return
   pending = null
   try {
-    await saveNote(job.note, job.text)
+    const stamp = await saveNote(job.note, job.text, stamps.get(job.note) ?? null)
+    stamps.set(job.note, stamp)
     status(`saved ${new Date().toLocaleTimeString()}`)
     // A save can be the moment a note starts existing, and links to it stay
     // marked unresolved until the index knows about it.
     if (!knownNotes.includes(job.note)) void refreshIndex()
+  } catch (err) {
+    if (err instanceof Conflict) await resolveConflict(job.note, job.text)
+    else status(String(err), "error")
+  }
+}
+
+/**
+ * A note was edited here and somewhere else since it was opened.
+ *
+ * There is no answer that keeps both, so the choice is put to whoever is
+ * typing rather than guessed at. Whichever way it goes, the note stops
+ * being in conflict: one side is written, the other is read back.
+ */
+async function resolveConflict(note: string, text: string) {
+  status(`${note} changed on disk`, "error")
+  const answer = await chooseAction(
+    `"${note}" was changed somewhere else since you opened it. ` +
+      `Keeping yours writes over that change; loading theirs discards what you have typed.`,
+    "Keep mine",
+    "Load theirs",
+  )
+
+  try {
+    if (answer === "first") {
+      stamps.set(note, await saveNote(note, text))
+      status(`kept your ${note}`)
+      // The dialog took the focus; typing should carry on where it left off.
+      view.focus()
+      return
+    }
+
+    const fresh = await loadNote(note)
+    stamps.set(note, fresh.stamp)
+    if (note === currentNote) {
+      states.delete(note)
+      loadedNote = null
+      view.setState(buildState(fresh.text ?? ""))
+      view.dispatch({ effects: setNoteIndex.of(knownNotes) })
+      loadedNote = note
+    } else {
+      states.delete(note)
+    }
+    status(`loaded ${note} from disk`)
+    view.focus()
   } catch (err) {
     status(String(err), "error")
   }
@@ -121,6 +167,8 @@ async function renameCurrent(title: string) {
   const held = states.get(currentNote)
   states.delete(currentNote)
   if (held) states.set(target, held)
+  stamps.set(target, null)
+  stamps.delete(currentNote)
   tabs = tabs.map((tab) => (tab === currentNote ? target : tab))
   currentNote = target
   showTabs(tabs, target)
@@ -148,7 +196,7 @@ async function repointLinks(from: string, to: string): Promise<number> {
   try {
     const links = await loadLinks()
     for (const note of backlinksFor(links, knownNotes, from)) {
-      const text = await loadNote(note)
+      const { text } = await loadNote(note)
       if (text === null) continue
       const rewritten = rewriteWikiLinks(text, (t) => resolveTarget(knownNotes, t) === from, name)
       if (!rewritten.changed) continue
@@ -177,6 +225,13 @@ let tabs: string[] = []
  * one does constantly.
  */
 const states = new Map<string, EditorState>()
+/**
+ * What each open note looked like on disk when it was last read or written.
+ *
+ * Sent with every save so that a note edited elsewhere in between is
+ * refused rather than written over.
+ */
+const stamps = new Map<string, string | null>()
 let knownNotes: string[] = []
 let knownLinks: LinkMap = {}
 let vaultRoot = "notes"
@@ -248,7 +303,9 @@ async function showNote(path: string) {
   let doc: string | null = null
   if (!held) {
     try {
-      doc = await loadNote(path)
+      const note = await loadNote(path)
+      doc = note.text
+      stamps.set(path, note.stamp)
     } catch (err) {
       status(String(err), "error")
       return
@@ -341,7 +398,7 @@ function freeName(path: string): string {
 async function duplicateNote(path: string) {
   try {
     if (path === currentNote) await flushSave()
-    const text = await loadNote(path)
+    const { text } = await loadNote(path)
     const copy = freeName(path)
     await saveNote(copy, text ?? "")
     await refreshIndex()

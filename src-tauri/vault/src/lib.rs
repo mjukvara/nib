@@ -7,6 +7,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Match {
@@ -22,6 +23,8 @@ pub enum Error {
     NotFound(String),
     /// The destination of a rename is already a note.
     Exists(String),
+    /// The note changed underneath the writer since it was read.
+    Conflict(String),
     Io(io::Error),
 }
 
@@ -31,6 +34,7 @@ impl std::fmt::Display for Error {
             Error::Rejected(path) => write!(f, "not a note in this vault: {path}"),
             Error::NotFound(path) => write!(f, "no such note: {path}"),
             Error::Exists(path) => write!(f, "a note is already called that: {path}"),
+            Error::Conflict(path) => write!(f, "changed on disk since it was opened: {path}"),
             Error::Io(err) => write!(f, "{err}"),
         }
     }
@@ -91,14 +95,56 @@ impl Vault {
         }
     }
 
-    pub fn write(&self, relative: &str, text: &str) -> Result<()> {
+    /// What the note looked like when it was last written to, as an opaque
+    /// token. `None` when there is no such note.
+    ///
+    /// Modification time and length together: either alone misses a class of
+    /// change -- a filesystem with second granularity, an edit that keeps the
+    /// length -- and neither is worth being clever about for a note.
+    pub fn stamp(&self, relative: &str) -> Result<Option<String>> {
+        let path = self.resolve(relative)?;
+        let metadata = match fs::metadata(&path) {
+            Ok(metadata) => metadata,
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(err) => return Err(Error::Io(err)),
+        };
+        let modified = metadata
+            .modified()
+            .ok()
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .map(|since| since.as_millis())
+            .unwrap_or(0);
+        Ok(Some(format!("{modified}-{}", metadata.len())))
+    }
+
+    /// Write a note, refusing if it changed since `expected` was taken.
+    ///
+    /// `expected` is what the writer last saw: `None` means it believed the
+    /// note did not exist. Passing what `stamp` returned at the moment of
+    /// reading is what makes an edit made elsewhere in between an error
+    /// rather than something silently written over.
+    pub fn write_if_unchanged(
+        &self,
+        relative: &str,
+        text: &str,
+        expected: Option<&str>,
+    ) -> Result<String> {
+        let current = self.stamp(relative)?;
+        if current.as_deref() != expected {
+            return Err(Error::Conflict(relative.to_string()));
+        }
+        self.write(relative, text)
+    }
+
+    /// Write a note whatever state it is in.
+    pub fn write(&self, relative: &str, text: &str) -> Result<String> {
         let path = self.resolve(relative)?;
         // A note in a folder that does not exist yet is how a folder gets made.
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
         fs::write(path, text)?;
-        Ok(())
+        Ok(self.stamp(relative)?.unwrap_or_default())
     }
 
     /// Remove a note. Missing is not an error: it is already gone.
@@ -381,6 +427,54 @@ mod tests {
         f.put("a.md", "body");
         assert!(f.vault.rename("a.md", "../escaped.md").is_err());
         assert!(f.vault.rename("../escaped.md", "b.md").is_err());
+    }
+
+    #[test]
+    fn a_stamp_changes_when_the_note_does() {
+        let f = Fixture::new("stamp");
+        assert_eq!(f.vault.stamp("absent.md").unwrap(), None);
+
+        f.put("a.md", "one");
+        let first = f.vault.stamp("a.md").unwrap().unwrap();
+        // Same length, different content: the length alone would miss this,
+        // so the modification time has to be in there too.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        f.put("a.md", "two");
+        assert_ne!(f.vault.stamp("a.md").unwrap().unwrap(), first);
+    }
+
+    #[test]
+    fn writing_over_a_note_that_moved_on_is_refused() {
+        let f = Fixture::new("conflict");
+        f.put("a.md", "as it was read");
+        let seen = f.vault.stamp("a.md").unwrap();
+
+        // Unchanged since: the write goes through and returns the new stamp.
+        let after = f.vault.write_if_unchanged("a.md", "mine", seen.as_deref()).unwrap();
+        assert_eq!(f.vault.read("a.md").unwrap(), "mine");
+
+        // Something else writes to it.
+        std::thread::sleep(std::time::Duration::from_millis(1100));
+        f.put("a.md", "theirs");
+
+        // Now the stale stamp is refused, and nothing is lost.
+        let refused = f.vault.write_if_unchanged("a.md", "mine again", Some(&after));
+        assert!(matches!(refused, Err(Error::Conflict(_))));
+        assert_eq!(f.vault.read("a.md").unwrap(), "theirs");
+    }
+
+    #[test]
+    fn creating_a_note_expects_it_to_be_absent() {
+        let f = Fixture::new("create");
+        // Nothing there, and the writer believed so.
+        f.vault.write_if_unchanged("new.md", "body", None).unwrap();
+        assert_eq!(f.vault.read("new.md").unwrap(), "body");
+
+        // Believing it absent when it is not is the same conflict.
+        assert!(matches!(
+            f.vault.write_if_unchanged("new.md", "again", None),
+            Err(Error::Conflict(_))
+        ));
     }
 
     #[test]

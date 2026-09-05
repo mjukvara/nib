@@ -66,6 +66,53 @@ export function openMenu(x: number, y: number, items: MenuItem[]) {
   dismissMenu = close
 }
 
+/**
+ * Ask which of two things to do, with no way out.
+ *
+ * For a question that has to be answered before anything else can happen --
+ * a note edited in two places cannot stay that way. Both answers are given
+ * as buttons rather than one being the escape, because neither is the safe
+ * default: each discards one side.
+ */
+export function chooseAction(
+  message: string,
+  first: string,
+  second: string,
+): Promise<"first" | "second"> {
+  return new Promise((resolve) => {
+    const backdrop = document.createElement("div")
+    backdrop.className = "nib-switcher-backdrop"
+
+    const panel = document.createElement("div")
+    panel.className = "nib-switcher nib-confirm"
+
+    const text = document.createElement("p")
+    text.className = "nib-confirm-text"
+    text.textContent = message
+
+    const buttons = document.createElement("div")
+    buttons.className = "nib-confirm-buttons"
+
+    const make = (label: string, answer: "first" | "second") => {
+      const button = document.createElement("button")
+      button.type = "button"
+      button.className = answer === "first" ? "nib-confirm-go" : "nib-confirm-cancel"
+      button.textContent = label
+      button.addEventListener("click", () => {
+        backdrop.remove()
+        resolve(answer)
+      })
+      return button
+    }
+
+    buttons.append(make(second, "second"), make(first, "first"))
+    panel.append(text, buttons)
+    backdrop.appendChild(panel)
+    document.body.appendChild(backdrop)
+    panel.querySelector<HTMLButtonElement>(".nib-confirm-cancel")?.focus()
+  })
+}
+
 /** Ask before doing something that cannot be taken back. Resolves to the answer. */
 export function confirmAction(message: string, confirmLabel: string): Promise<boolean> {
   return new Promise((resolve) => {

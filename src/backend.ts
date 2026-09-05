@@ -32,24 +32,62 @@ export function listNotes(): Promise<string[]> {
   return desktop ? invoke("list_notes") : http("/api/notes")
 }
 
-/** The note's text, or null if the vault has no such file yet. */
-export async function loadNote(path: string): Promise<string | null> {
-  if (desktop) return invoke("read_note", { path })
-
-  const res = await fetch(`/api/file?path=${encodeURIComponent(path)}`)
-  if (res.status === 404) return null
-  if (!res.ok) throw new Error(`load ${path}: ${res.status} ${await res.text()}`)
-  return res.text()
+export interface Note {
+  /** null for a note that does not exist yet: opening one is how it is made. */
+  text: string | null
+  /** What it looked like when read, for the write that follows to check. */
+  stamp: string | null
 }
 
-export async function saveNote(path: string, text: string): Promise<void> {
-  if (desktop) return invoke("write_note", { path, text })
+/** Raised when a note changed on disk since it was read. */
+export class Conflict extends Error {
+  constructor(readonly path: string) {
+    super(`${path} changed on disk since it was opened`)
+    this.name = "Conflict"
+  }
+}
+
+export async function loadNote(path: string): Promise<Note> {
+  if (desktop) return invoke<Note>("read_note", { path })
+
+  const res = await fetch(`/api/file?path=${encodeURIComponent(path)}`)
+  if (res.status === 404) return { text: null, stamp: null }
+  if (!res.ok) throw new Error(`load ${path}: ${res.status} ${await res.text()}`)
+  return { text: await res.text(), stamp: res.headers.get("X-Stamp") || null }
+}
+
+/**
+ * Write a note, and say what it looks like afterwards.
+ *
+ * `expected` is what the writer last saw -- null meaning it believed there
+ * was no such note -- and a note that moved on since raises `Conflict`
+ * rather than being written over. Omitting it writes unconditionally, which
+ * is what copying a note and rewriting its links want.
+ */
+export async function saveNote(
+  path: string,
+  text: string,
+  expected?: string | null,
+): Promise<string> {
+  const check = expected !== undefined
+
+  if (desktop) {
+    try {
+      return await invoke<string>("write_note", { path, text, expected: expected ?? null, check })
+    } catch (err) {
+      if (String(err).includes("changed on disk")) throw new Conflict(path)
+      throw err
+    }
+  }
 
   const res = await fetch(`/api/file?path=${encodeURIComponent(path)}`, {
     method: "PUT",
     body: text,
+    headers: check ? { "X-Expect-Stamp": expected ?? "none" } : undefined,
   })
+  if (res.status === 409) throw new Conflict(path)
   if (!res.ok) throw new Error(`save ${path}: ${res.status} ${await res.text()}`)
+  return res.headers.get("X-Stamp") || ""
 }
 
 /**
