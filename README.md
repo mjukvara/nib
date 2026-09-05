@@ -64,6 +64,18 @@ tree can show it in the file manager, which a browser has no equivalent of.
 
 In a browser the vault is fixed at `notes/`, so there is no picker.
 
+## Getting around
+
+| | |
+|---|---|
+| `Mod-O` | open a note; `Mod-Enter` opens it in a new tab |
+| `Mod-Shift-F` | search the vault; a hit opens its note at its line |
+| `Mod-B` | show or hide the file tree |
+| `Mod-W` | close the tab showing |
+| `Ctrl-Tab`, `Ctrl-PageDown` | the next tab, and `Shift` or `PageUp` for the previous |
+| `Alt-Left`, `Alt-Right` | back and forward, as do the mouse's side buttons |
+| `Mod-click`, middle click | open a link, a tree row or a result in a new tab |
+
 ## Layout
 
 | | |

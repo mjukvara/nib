@@ -872,6 +872,21 @@ check(
   JSON.stringify(await page.locator(".nib-tab-label").allTextContents()),
 )
 
+// Alt-Left and Alt-Right walk the notes that have been opened, one step at
+// a time -- a browser acts on the side buttons itself, so claiming the event
+// is what keeps a single press from moving two.
+const hashNow = () => decodeURIComponent(page.url().split("#")[1] ?? "")
+const beforeAlt = hashNow()
+await page.locator(".cm-content").click()
+await page.keyboard.press("Alt+ArrowLeft")
+await page.waitForTimeout(600)
+const wentBack = hashNow()
+check(wentBack !== beforeAlt, "alt-left goes back", `${beforeAlt} -> ${wentBack}`)
+
+await page.keyboard.press("Alt+ArrowRight")
+await page.waitForTimeout(600)
+check(hashNow() === beforeAlt, "alt-right comes forward again", `${hashNow()} vs ${beforeAlt}`)
+
 // Going back reuses the tab showing, or the one already holding the note.
 const beforeBack = await page.locator(".nib-tab-label").allTextContents()
 await page.goBack()

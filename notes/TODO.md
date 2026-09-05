@@ -63,8 +63,8 @@ block layout and it needs them before it measures.
 - [x] Tabs. Opening replaces the one showing; `Mod-click` or middle click
       on a link opens a new one. The tab strip is hidden when only one note
       is open
-- [ ] Back and forward. Replacing the open tab is only reasonable if there
-      is a way back to what it held
+- [x] Back and forward on `Alt-Left` / `Alt-Right`, `Mod-[` / `Mod-]`, and
+      the mouse's side buttons
 
 ## Vault
 
@@ -96,7 +96,7 @@ feels right.
 - [ ] Show path to current note. And make each component of path clickable.
 - [ ] Keep the web GUI as an option.
 - [ ] Is it realistic to create a terminal interface that works similarly?
-- [ ] Thin client or SSH client. E.g. talk to API/vault hosted remotely (such as on VPN).
+- [ ] Maybe: Thin client or SSH client. E.g. talk to API/vault hosted remotely (such as on VPN).
 - [ ] Android client
 - [ ] Remove highlight on selected line
 - [ ] If possible, force save before refresh (ctrl-r)
@@ -105,9 +105,16 @@ feels right.
 - [ ] Tabs. But do not reopen multiple tabs if one already exists for a given document. Maybe web version should just use browser tabs.
 - [ ] Tags
 - [ ] Ctrl-O palette: make directories clickable. when clicking a dir, jump to it in the sidebar (and uncollapse), but search remains open.
+- [ ] Ctrl-O: When I press ctrl-o and mouse is hovering it but not moving, don't select anything. Mouse should have to move to affect selection.
 - [ ] Sidebar: Drag and drop notes
 - [ ] Sidebar: Shift + click to select multiple consecutive notes. (Maybe ctrl + click to select multiple non-consecutive notes.)
 - [ ] Make public? Packaging.
+- [ ] Tabs: Reorderable - drag and drop.
+- [ ] Resizeable sidebar.
+- [ ] alt-arrow: back or forward (like mouse buttons)
+- [ ] Show mtime somewhere
+- [ ] Middle click scroll. (like FF autoscroll)
+- [ ] Tabs: Middle click to close.
 
 ## Known issues
 

@@ -532,8 +532,28 @@ async function main() {
   // On the document, not in the editor's keymap. A binding there only fires
   // while the editor has focus, so clicking the tree and pressing Mod-B gave
   // you the browser's bookmark bar instead.
+  // Going back and forward through the notes that have been opened. The
+  // history is the one the address bar already keeps -- every open pushes a
+  // hash -- so this is a way to reach it rather than a record of its own.
   window.addEventListener("keydown", (event) => {
+    if (event.altKey && !event.ctrlKey && !event.metaKey) {
+      if (event.key === "ArrowLeft") {
+        event.preventDefault()
+        window.history.back()
+      } else if (event.key === "ArrowRight") {
+        event.preventDefault()
+        window.history.forward()
+      }
+      return
+    }
+
     if (!(event.metaKey || event.ctrlKey) || event.altKey) return
+    if (event.key === "[" || event.key === "]") {
+      event.preventDefault()
+      if (event.key === "[") window.history.back()
+      else window.history.forward()
+      return
+    }
     const key = event.key.toLowerCase()
     // Before anything else looks at Tab: the editor binds it too, for
     // indenting.
@@ -578,6 +598,20 @@ async function main() {
   // Going back is navigation like any other: it belongs in the tab that is
   // showing, or in the one already holding that note. Without this it
   // arrived at `showNote` with no tab decided and opened a new one.
+  // The mouse's side buttons. A browser acts on these itself, so the event
+  // has to be claimed or the history moves two steps at once; a webview
+  // does not, which is the case this exists for.
+  const SIDE_BACK = 3
+  const SIDE_FORWARD = 4
+  const sideButton = (event: MouseEvent) => {
+    if (event.button !== SIDE_BACK && event.button !== SIDE_FORWARD) return
+    event.preventDefault()
+    if (event.button === SIDE_BACK) window.history.back()
+    else window.history.forward()
+  }
+  window.addEventListener("mousedown", sideButton)
+  window.addEventListener("auxclick", sideButton)
+
   window.addEventListener("hashchange", () => {
     const path = noteFromHash()
     placeTab(path, false)
