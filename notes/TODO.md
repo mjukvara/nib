@@ -93,6 +93,7 @@ feels right.
       drop the TypeScript one
 
 # Misc
+- [ ] Show path to current note. And make each component of path clickable.
 - [ ] Keep the web GUI as an option.
 - [ ] Is it realistic to create a terminal interface that works similarly?
 - [ ] Thin client or SSH client. E.g. talk to API/vault hosted remotely (such as on VPN).
@@ -103,8 +104,10 @@ feels right.
 - [ ] Animate collapsing file tree.
 - [ ] Tabs. But do not reopen multiple tabs if one already exists for a given document. Maybe web version should just use browser tabs.
 - [ ] Tags
-- [ ] Nicer font
 - [ ] Ctrl-O palette: make directories clickable. when clicking a dir, jump to it in the sidebar (and uncollapse), but search remains open.
+- [ ] Sidebar: Drag and drop notes
+- [ ] Sidebar: Shift + click to select multiple consecutive notes. (Maybe ctrl + click to select multiple non-consecutive notes.)
+- [ ] Make public? Packaging.
 
 ## Known issues
 

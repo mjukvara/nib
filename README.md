@@ -22,6 +22,27 @@ bun run desktop        # tauri dev
 bun run desktop:build  # a bundled application
 ```
 
+`desktop:build` sets two variables, both for the AppImage bundle, which is
+put together by `linuxdeploy`:
+
+- `NO_STRIP=true`, because the `strip` linuxdeploy carries is older than the
+  libraries it is asked to strip. Fedora's are built with `.relr.dyn`
+  relocations, which it does not recognise, and it fails the whole bundle
+  with `failed to run linuxdeploy`.
+- `APPIMAGE_EXTRACT_AND_RUN=1`, because linuxdeploy is itself an AppImage
+  and mounts itself with FUSE. Fedora ships fuse3 and AppImages want fuse2.
+  Extracting instead of mounting needs no root; `sudo dnf install fuse
+  fuse-libs` is the other way.
+
+The deb and the rpm need neither, and are built by the same command. To skip
+the AppImage entirely, narrow `bundle.targets` in
+`src-tauri/tauri.conf.json`. The plain binary is built either way, at
+`src-tauri/target/release/md`.
+
+Bundles built here link against this machine's libraries, so they run on
+this distribution and ones no older. Building somewhere older is what makes
+them portable -- see the note in `notes/TODO.md`.
+
 Tauri links against the system webview, which has to be installed first.
 On Fedora:
 
