@@ -232,7 +232,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 
 /* --- open-note palette --------------------------------------------------- */
 
-.md-switcher-backdrop {
+.nib-switcher-backdrop {
   position: fixed;
   inset: 0;
   background: rgba(0, 0, 0, 0.22);
@@ -243,7 +243,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   z-index: 10;
 }
 
-.md-switcher {
+.nib-switcher {
   width: min(30rem, 92vw);
   background: var(--bg);
   border: 1px solid var(--rule);
@@ -253,7 +253,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   font-family: var(--font-ui);
 }
 
-.md-switcher-input {
+.nib-switcher-input {
   width: 100%;
   box-sizing: border-box;
   border: 0;
@@ -266,7 +266,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   outline: none;
 }
 
-.md-switcher-list {
+.nib-switcher-list {
   list-style: none;
   margin: 0;
   padding: 0.3rem;
@@ -274,7 +274,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   overflow-y: auto;
 }
 
-.md-switcher-item {
+.nib-switcher-item {
   display: flex;
   justify-content: space-between;
   gap: 1rem;
@@ -284,9 +284,9 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   color: var(--fg);
   cursor: pointer;
 }
-.md-switcher-item.is-active { background: var(--code-bg); }
+.nib-switcher-item.is-active { background: var(--code-bg); }
 
-.md-switcher-hint {
+.nib-switcher-hint {
   color: var(--muted);
   font-size: 12px;
   align-self: center;
@@ -334,9 +334,9 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
    attribute stops hiding anything. */
 #sidebar[hidden] { display: none; }
 
-body.md-with-sidebar { padding-left: 15rem; }
+body.nib-with-sidebar { padding-left: 15rem; }
 
-.md-tree-heading {
+.nib-tree-heading {
   padding: 0 0.5rem 0.6rem;
   font-size: 11px;
   letter-spacing: 0.08em;
@@ -344,15 +344,15 @@ body.md-with-sidebar { padding-left: 15rem; }
   color: var(--muted);
 }
 
-.md-tree {
+.nib-tree {
   list-style: none;
   margin: 0;
   padding: 0;
 }
-.md-tree .md-tree { padding-left: 0.75rem; }
+.nib-tree .nib-tree { padding-left: 0.75rem; }
 
-.md-tree-file,
-.md-tree-dir {
+.nib-tree-file,
+.nib-tree-dir {
   display: block;
   width: 100%;
   box-sizing: border-box;
@@ -368,12 +368,12 @@ body.md-with-sidebar { padding-left: 15rem; }
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.md-tree-file:hover,
-.md-tree-dir:hover { background: var(--code-bg); }
+.nib-tree-file:hover,
+.nib-tree-dir:hover { background: var(--code-bg); }
 
-.md-tree-dir { color: var(--muted); }
+.nib-tree-dir { color: var(--muted); }
 
-.md-tree-file.is-current {
+.nib-tree-file.is-current {
   background: var(--code-bg);
   color: var(--accent);
   font-weight: 600;
@@ -401,22 +401,22 @@ body.md-with-sidebar { padding-left: 15rem; }
   color: var(--fg);
 }
 /* The filled panel reads as "the tree is showing". */
-#sidebar-toggle .md-toggle-fill { display: none; }
-#sidebar-toggle.is-open .md-toggle-fill { display: inline; }
+#sidebar-toggle .nib-toggle-fill { display: none; }
+#sidebar-toggle.is-open .nib-toggle-fill { display: inline; }
 
-body.md-with-sidebar #sidebar-toggle { left: calc(15rem - 2.45rem); }
-body.md-with-sidebar #sidebar { padding-top: 2.6rem; }
+body.nib-with-sidebar #sidebar-toggle { left: calc(15rem - 2.45rem); }
+body.nib-with-sidebar #sidebar { padding-top: 2.6rem; }
 
 /* --- search -------------------------------------------------------------- */
 
-.md-search { width: min(42rem, 94vw); }
+.nib-search { width: min(42rem, 94vw); }
 
-.md-search-hit {
+.nib-search-hit {
   display: block;
   padding: 0.4rem 0.7rem;
 }
 
-.md-search-line {
+.nib-search-line {
   display: block;
   font-family: var(--font-mono);
   font-size: 12px;
@@ -424,32 +424,32 @@ body.md-with-sidebar #sidebar { padding-top: 2.6rem; }
   overflow-wrap: anywhere;
   color: var(--fg);
 }
-.md-search-line mark {
+.nib-search-line mark {
   background: var(--selection);
   color: inherit;
   border-radius: 2px;
 }
 
-.md-search-where {
+.nib-search-where {
   display: block;
   margin-top: 0.15rem;
   font-size: 11px;
   color: var(--muted);
 }
 
-.md-search-empty {
+.nib-search-empty {
   padding: 0.6rem 0.7rem;
   font-size: 13px;
   color: var(--muted);
 }
 
-.md-tree-pane {
+.nib-tree-pane {
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
 }
 
-.md-backlinks {
+.nib-backlinks {
   flex: none;
   margin-top: 0.8rem;
   border-top: 1px solid var(--rule);
@@ -458,24 +458,24 @@ body.md-with-sidebar #sidebar { padding-top: 2.6rem; }
   overflow-y: auto;
 }
 
-.md-backlinks-empty {
+.nib-backlinks-empty {
   padding: 0 0.5rem;
   font-size: 12px;
   color: var(--muted);
 }
 
-.md-vault-heading {
+.nib-vault-heading {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   gap: 0.5rem;
 }
-.md-vault-name {
+.nib-vault-name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.md-vault-change {
+.nib-vault-change {
   flex: none;
   border: 0;
   background: none;
@@ -487,7 +487,7 @@ body.md-with-sidebar #sidebar { padding-top: 2.6rem; }
   cursor: pointer;
   text-transform: none;
 }
-.md-vault-change:hover { text-decoration: underline; }
+.nib-vault-change:hover { text-decoration: underline; }
 
 /* --- the note's name ----------------------------------------------------- */
 
@@ -533,10 +533,10 @@ body.md-with-sidebar #sidebar { padding-top: 2.6rem; }
 }
 #tabs[hidden] { display: none; }
 
-body.md-with-tabs { padding-top: 2.3rem; }
-body.md-with-sidebar #tabs { left: 15rem; padding-left: 0.35rem; }
+body.nib-with-tabs { padding-top: 2.3rem; }
+body.nib-with-sidebar #tabs { left: 15rem; padding-left: 0.35rem; }
 
-.md-tab {
+.nib-tab {
   display: flex;
   align-items: center;
   flex: 0 1 12rem;
@@ -544,12 +544,12 @@ body.md-with-sidebar #tabs { left: 15rem; padding-left: 0.35rem; }
   border-right: 1px solid var(--rule);
   color: var(--muted);
 }
-.md-tab.is-active {
+.nib-tab.is-active {
   background: var(--code-bg);
   color: var(--fg);
 }
 
-.md-tab-label {
+.nib-tab-label {
   flex: 1 1 auto;
   min-width: 0;
   border: 0;
@@ -565,7 +565,7 @@ body.md-with-sidebar #tabs { left: 15rem; padding-left: 0.35rem; }
   text-overflow: ellipsis;
 }
 
-.md-tab-close {
+.nib-tab-close {
   flex: none;
   border: 0;
   background: none;
@@ -577,13 +577,13 @@ body.md-with-sidebar #tabs { left: 15rem; padding-left: 0.35rem; }
   cursor: pointer;
   opacity: 0;
 }
-.md-tab:hover .md-tab-close,
-.md-tab.is-active .md-tab-close { opacity: 1; }
-.md-tab-close:hover { color: var(--fg); }
+.nib-tab:hover .nib-tab-close,
+.nib-tab.is-active .nib-tab-close { opacity: 1; }
+.nib-tab-close:hover { color: var(--fg); }
 
 /* --- context menu and confirmation --------------------------------------- */
 
-.md-menu {
+.nib-menu {
   position: fixed;
   z-index: 20;
   min-width: 9rem;
@@ -595,7 +595,7 @@ body.md-with-sidebar #tabs { left: 15rem; padding-left: 0.35rem; }
   font-family: var(--font-ui);
 }
 
-.md-menu-item {
+.nib-menu-item {
   display: block;
   width: 100%;
   box-sizing: border-box;
@@ -609,8 +609,8 @@ body.md-with-sidebar #tabs { left: 15rem; padding-left: 0.35rem; }
   border-radius: 4px;
   cursor: pointer;
 }
-.md-menu-item:hover { background: var(--code-bg); }
-.md-menu-item.is-destructive {
+.nib-menu-item:hover { background: var(--code-bg); }
+.nib-menu-item.is-destructive {
   color: #c0392b;
   margin-top: 0.25rem;
   border-top: 1px solid var(--rule);
@@ -618,16 +618,16 @@ body.md-with-sidebar #tabs { left: 15rem; padding-left: 0.35rem; }
   border-radius: 0 0 4px 4px;
 }
 
-.md-confirm { width: min(24rem, 92vw); padding: 1.1rem; }
-.md-confirm-text {
+.nib-confirm { width: min(24rem, 92vw); padding: 1.1rem; }
+.nib-confirm-text {
   margin: 0 0 1rem;
   font-family: var(--font-ui);
   font-size: 14px;
   color: var(--fg);
 }
-.md-confirm-buttons { display: flex; justify-content: flex-end; gap: 0.5rem; }
-.md-confirm-cancel,
-.md-confirm-go {
+.nib-confirm-buttons { display: flex; justify-content: flex-end; gap: 0.5rem; }
+.nib-confirm-cancel,
+.nib-confirm-go {
   font: inherit;
   font-family: var(--font-ui);
   font-size: 13px;
@@ -638,7 +638,7 @@ body.md-with-sidebar #tabs { left: 15rem; padding-left: 0.35rem; }
   background: transparent;
   color: var(--fg);
 }
-.md-confirm-go {
+.nib-confirm-go {
   border-color: #c0392b;
   background: #c0392b;
   color: #fff;

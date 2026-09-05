@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "md",
+  "productName": "nib",
   "version": "0.1.0",
-  "identifier": "org.dlon.md",
+  "identifier": "org.dlon.nib",
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://127.0.0.1:5173",
@@ -13,7 +13,7 @@
     "windows": [
       {
         "label": "main",
-        "title": "md",
+        "title": "nib",
         "width": 1100,
         "height": 820,
         "minWidth": 500,

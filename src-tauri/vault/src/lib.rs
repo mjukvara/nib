@@ -259,7 +259,7 @@ mod tests {
 
     impl Fixture {
         fn new(name: &str) -> Self {
-            let root = std::env::temp_dir().join(format!("md-vault-test-{name}"));
+            let root = std::env::temp_dir().join(format!("nib-vault-test-{name}"));
             let _ = fs::remove_dir_all(&root);
             fs::create_dir_all(&root).unwrap();
             Self { vault: Vault::new(root) }

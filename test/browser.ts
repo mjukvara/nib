@@ -11,13 +11,15 @@ import { existsSync, readFileSync, rmSync, unlinkSync } from "node:fs"
 import { chromium } from "playwright"
 
 const APP_URL = process.env.MD_URL ?? "http://127.0.0.1:5173/"
+/** The vault the dev server is serving: `notes/` under the checkout. */
+const VAULT = `${process.cwd()}/notes`
 const CHROME =
   process.env.CHROME_PATH ??
   `${process.env.HOME}/.cache/ms-playwright/chromium-1208/chrome-linux64/chrome`
 
 /** A note this check creates. Named so it cannot collide with a real one. */
 const PROBE = "browser-check-probe"
-const probeFile = `${process.env.HOME}/md/notes/${PROBE}.md`
+const probeFile = `${VAULT}/${PROBE}.md`
 if (existsSync(probeFile)) unlinkSync(probeFile)
 
 const failures: string[] = []
@@ -283,19 +285,19 @@ check(
 await page.locator(".cm-content").click()
 await page.keyboard.press("Control+o")
 await page.waitForTimeout(300)
-check(await page.locator(".md-switcher").isVisible(), "mod-o opens the switcher")
+check(await page.locator(".nib-switcher").isVisible(), "mod-o opens the switcher")
 
 await page.keyboard.type("tod")
 await page.waitForTimeout(200)
-const items = await page.locator(".md-switcher-item").allTextContents()
+const items = await page.locator(".nib-switcher-item").allTextContents()
 check(items[0]?.startsWith("TODO"), "the switcher filters and ranks", JSON.stringify(items))
 
 // Hovering a row highlights it, and takes the highlight from the keyboard.
-const rows = page.locator(".md-switcher-item")
+const rows = page.locator(".nib-switcher-item")
 if ((await rows.count()) > 1) {
   await rows.nth(1).hover()
   await page.waitForTimeout(150)
-  const highlighted = await page.locator(".md-switcher-item.is-active").allTextContents()
+  const highlighted = await page.locator(".nib-switcher-item.is-active").allTextContents()
   check(
     highlighted.length === 1 && highlighted[0] === (await rows.nth(1).textContent()),
     "hovering a palette row highlights it, and only it",
@@ -305,7 +307,7 @@ if ((await rows.count()) > 1) {
 
 await page.keyboard.press("Escape")
 await page.waitForTimeout(200)
-check((await page.locator(".md-switcher").count()) === 0, "escape closes the switcher")
+check((await page.locator(".nib-switcher").count()) === 0, "escape closes the switcher")
 
 // A name that matches nothing offers to create it, and opening it does not
 // write a file until the note is edited.
@@ -313,7 +315,7 @@ await page.keyboard.press("Control+o")
 await page.waitForTimeout(200)
 await page.keyboard.type(PROBE)
 await page.waitForTimeout(200)
-const last = await page.locator(".md-switcher-item").last().textContent()
+const last = await page.locator(".nib-switcher-item").last().textContent()
 check(last?.includes("new") === true, "an unmatched name offers to create it", JSON.stringify(last))
 await page.keyboard.press("Enter")
 await page.waitForTimeout(500)
@@ -478,7 +480,7 @@ try {
 
   await page.keyboard.press("Control+o")
   await page.waitForTimeout(400)
-  const listed = await page.locator(".md-switcher-item").allTextContents()
+  const listed = await page.locator(".nib-switcher-item").allTextContents()
   check(
     listed.some((item) => item.startsWith(PROBE)),
     "a note created since the last open appears in the palette",
@@ -498,29 +500,29 @@ try {
 // The sidebar lists the vault, marks the open note, opens one on click, and
 // grows a directory when a note is written into one.
 const FOLDER = "browser-check-folder"
-const folderDir = `${process.env.HOME}/md/notes/${FOLDER}`
+const folderDir = `${VAULT}/${FOLDER}`
 if (existsSync(folderDir)) rmSync(folderDir, { recursive: true })
 try {
   check(await page.locator("#sidebar").isVisible(), "the sidebar is shown by default")
   check(
-    (await page.locator(".md-vault-name").textContent()) === "notes",
+    (await page.locator(".nib-vault-name").textContent()) === "notes",
     "the sidebar names the open vault",
-    (await page.locator(".md-vault-name").textContent()) ?? "",
+    (await page.locator(".nib-vault-name").textContent()) ?? "",
   )
   check(
-    (await page.locator(".md-vault-change").count()) === 0,
+    (await page.locator(".nib-vault-change").count()) === 0,
     "no vault picker in a browser, where the vault is fixed",
   )
-  const files = await page.locator(".md-tree-file").allTextContents()
+  const files = await page.locator(".nib-tree-file").allTextContents()
   check(files.includes("TODO"), "the sidebar lists the vault", JSON.stringify(files))
   check(
-    (await page.locator(".md-tree-file.is-current").textContent()) === "TODO",
+    (await page.locator(".nib-tree-file.is-current").textContent()) === "TODO",
     "the open note is marked",
   )
 
   // The shortcut has to work with the focus anywhere, not only in the text:
   // clicking the tree and pressing it gave the browser's bookmark bar.
-  await page.locator(".md-tree-pane .md-tree-heading").click()
+  await page.locator(".nib-tree-pane .nib-tree-heading").click()
   await page.waitForTimeout(150)
   const focusedOutside = await page.evaluate(
     () => !document.querySelector(".cm-content")?.contains(document.activeElement),
@@ -537,11 +539,11 @@ try {
   check(await page.locator("#sidebar").isVisible(), "and toggles back")
 
   // Same for the palette, which would otherwise be the browser's file dialog.
-  await page.locator(".md-tree-pane .md-tree-heading").click()
+  await page.locator(".nib-tree-pane .nib-tree-heading").click()
   await page.keyboard.press("Control+o")
   await page.waitForTimeout(250)
   check(
-    await page.locator(".md-switcher").isVisible(),
+    await page.locator(".nib-switcher").isVisible(),
     "mod-o works with the focus outside the editor",
   )
   await page.keyboard.press("Escape")
@@ -606,7 +608,7 @@ try {
     JSON.stringify(inFolder),
   )
 
-  const dirs = await page.locator(".md-tree-dir").allTextContents()
+  const dirs = await page.locator(".nib-tree-dir").allTextContents()
   check(
     dirs.some((d) => d.includes(FOLDER)),
     "the folder appears in the sidebar",
@@ -615,48 +617,48 @@ try {
 
   // The note was just opened, so its folder is already open around it.
   check(
-    (await page.locator(".md-tree-file").allTextContents()).includes("nested note"),
+    (await page.locator(".nib-tree-file").allTextContents()).includes("nested note"),
     "the folder is open around the note that was just created",
   )
 
-  await page.locator(".md-tree-dir", { hasText: FOLDER }).click()
+  await page.locator(".nib-tree-dir", { hasText: FOLDER }).click()
   await page.waitForTimeout(250)
   check(
-    !(await page.locator(".md-tree-file").allTextContents()).includes("nested note"),
+    !(await page.locator(".nib-tree-file").allTextContents()).includes("nested note"),
     "clicking the folder collapses it",
   )
-  await page.locator(".md-tree-dir", { hasText: FOLDER }).click()
+  await page.locator(".nib-tree-dir", { hasText: FOLDER }).click()
   await page.waitForTimeout(250)
-  const expandedFiles = await page.locator(".md-tree-file").allTextContents()
+  const expandedFiles = await page.locator(".nib-tree-file").allTextContents()
   check(expandedFiles.includes("nested note"), "and clicking again expands it", JSON.stringify(expandedFiles))
 
   // Opening a note rebuilds the tree, which must not throw away how far it
   // was scrolled.
   // A rule rather than an inline style: the pane is replaced on re-render,
   // and an inline style would go with it.
-  await page.addStyleTag({ content: ".md-tree-pane { max-height: 80px !important }" })
-  const target = page.locator(".md-tree-file", { hasText: "TODO" }).first()
+  await page.addStyleTag({ content: ".nib-tree-pane { max-height: 80px !important }" })
+  const target = page.locator(".nib-tree-file", { hasText: "TODO" }).first()
   // Clicking scrolls the target into view first, so settle that before
   // reading the position the click has to preserve.
   await target.scrollIntoViewIfNeeded()
   await page.waitForTimeout(150)
-  const scrolledTree = await page.evaluate(() => document.querySelector(".md-tree-pane")!.scrollTop)
+  const scrolledTree = await page.evaluate(() => document.querySelector(".nib-tree-pane")!.scrollTop)
   await target.click()
   await page.waitForTimeout(500)
-  const afterClick = await page.evaluate(() => document.querySelector(".md-tree-pane")!.scrollTop)
+  const afterClick = await page.evaluate(() => document.querySelector(".nib-tree-pane")!.scrollTop)
   check(
     scrolledTree > 0 && afterClick === scrolledTree,
     "the tree keeps its scroll position when a note is opened",
     `${afterClick} vs ${scrolledTree}`,
   )
-  await page.addStyleTag({ content: ".md-tree-pane { max-height: none !important }" })
+  await page.addStyleTag({ content: ".nib-tree-pane { max-height: none !important }" })
 
   // Opening a note has to bring it into view: expand the folders it is in,
   // and scroll the tree to it.
-  await page.locator(".md-tree-dir", { hasText: FOLDER }).click() // collapse it
+  await page.locator(".nib-tree-dir", { hasText: FOLDER }).click() // collapse it
   await page.waitForTimeout(250)
   check(
-    !(await page.locator(".md-tree-file").allTextContents()).includes("nested note"),
+    !(await page.locator(".nib-tree-file").allTextContents()).includes("nested note"),
     "the folder is collapsed again",
   )
 
@@ -666,15 +668,15 @@ try {
   await page.keyboard.press("Enter")
   await page.waitForTimeout(700)
   check(
-    (await page.locator(".md-tree-file.is-current").textContent()) === "nested note",
+    (await page.locator(".nib-tree-file.is-current").textContent()) === "nested note",
     "opening a note expands the folders it is in",
-    (await page.locator(".md-tree-file").allTextContents()).join(", "),
+    (await page.locator(".nib-tree-file").allTextContents()).join(", "),
   )
 
   // And it has to be on screen, not merely present.
-  await page.addStyleTag({ content: ".md-tree-pane { max-height: 60px !important }" })
+  await page.addStyleTag({ content: ".nib-tree-pane { max-height: 60px !important }" })
   await page.evaluate(() => {
-    ;(document.querySelector(".md-tree-pane") as HTMLElement).scrollTop = 0
+    ;(document.querySelector(".nib-tree-pane") as HTMLElement).scrollTop = 0
   })
   await page.keyboard.press("Control+o")
   await page.waitForTimeout(250)
@@ -682,12 +684,12 @@ try {
   await page.keyboard.press("Enter")
   await page.waitForTimeout(700)
   const visible = await page.evaluate(() => {
-    const pane = document.querySelector(".md-tree-pane")!.getBoundingClientRect()
-    const row = document.querySelector(".md-tree-file.is-current")?.getBoundingClientRect()
+    const pane = document.querySelector(".nib-tree-pane")!.getBoundingClientRect()
+    const row = document.querySelector(".nib-tree-file.is-current")?.getBoundingClientRect()
     return row ? row.top >= pane.top - 1 && row.bottom <= pane.bottom + 1 : false
   })
   check(visible, "the open note is scrolled into view")
-  await page.addStyleTag({ content: ".md-tree-pane { max-height: none !important }" })
+  await page.addStyleTag({ content: ".nib-tree-pane { max-height: none !important }" })
   check(
     decodeURIComponent(page.url().split("#")[1] ?? "") === "TODO.md",
     "clicking a note in the sidebar opens it",
@@ -704,8 +706,8 @@ check(
 )
 
 const RENAMED = "browser-check-renamed"
-const renamedFile = `${process.env.HOME}/md/notes/${RENAMED}.md`
-const sourceFile = `${process.env.HOME}/md/notes/browser-check-title.md`
+const renamedFile = `${VAULT}/${RENAMED}.md`
+const sourceFile = `${VAULT}/browser-check-title.md`
 for (const f of [renamedFile, sourceFile]) if (existsSync(f)) unlinkSync(f)
 try {
   await page.keyboard.press("Control+o")
@@ -726,7 +728,7 @@ try {
     "the address follows the rename",
   )
   check(
-    (await page.locator(".md-tree-file").allTextContents()).includes(RENAMED),
+    (await page.locator(".nib-tree-file").allTextContents()).includes(RENAMED),
     "the tree follows the rename",
   )
   check(
@@ -756,7 +758,7 @@ try {
 
   // Links pointing at the note follow it.
   const REFERRER = "browser-check-referrer"
-  const referrerFile = `${process.env.HOME}/md/notes/${REFERRER}.md`
+  const referrerFile = `${VAULT}/${REFERRER}.md`
   if (existsSync(referrerFile)) unlinkSync(referrerFile)
   try {
     await page.keyboard.press("Control+o")
@@ -785,8 +787,8 @@ try {
       "links pointing at a renamed note are repointed",
       JSON.stringify(referrer),
     )
-    if (existsSync(`${process.env.HOME}/md/notes/${FINAL}.md`)) {
-      unlinkSync(`${process.env.HOME}/md/notes/${FINAL}.md`)
+    if (existsSync(`${VAULT}/${FINAL}.md`)) {
+      unlinkSync(`${VAULT}/${FINAL}.md`)
     }
   } finally {
     if (existsSync(referrerFile)) unlinkSync(referrerFile)
@@ -799,14 +801,14 @@ try {
 // Tabs. Every note these checks type into is one they created: typing into
 // a note that was already there would overwrite it, autosave being autosave.
 const TAB_A = "browser-check-tab-a"
-const tabFileA = `${process.env.HOME}/md/notes/${TAB_A}.md`
+const tabFileA = `${VAULT}/${TAB_A}.md`
 if (existsSync(tabFileA)) unlinkSync(tabFileA)
 
 await page.evaluate(() => localStorage.removeItem("md:notes:tabs"))
 await page.goto(APP_URL, { waitUntil: "networkidle" })
 await page.waitForSelector(".cm-content")
 await page.waitForTimeout(700)
-check((await page.locator(".md-tab").count()) === 0, "one note open shows no tab strip")
+check((await page.locator(".nib-tab").count()) === 0, "one note open shows no tab strip")
 
 await page.keyboard.press("Control+o")
 await page.waitForTimeout(250)
@@ -814,9 +816,9 @@ await page.keyboard.type(TAB_A)
 await page.keyboard.press("Enter")
 await page.waitForTimeout(700)
 check(
-  (await page.locator(".md-tab").count()) === 0,
+  (await page.locator(".nib-tab").count()) === 0,
   "opening a note replaces the one showing",
-  `${await page.locator(".md-tab").count()} tabs`,
+  `${await page.locator(".nib-tab").count()} tabs`,
 )
 
 // Ctrl-click an internal link instead. Set programmatically: typing `[[`
@@ -828,14 +830,14 @@ await page.evaluate(() => {
 await page.waitForTimeout(1200)
 await page.locator(".cm-md-wikilink").first().click({ modifiers: ["Control"] })
 await page.waitForTimeout(800)
-const labels = await page.locator(".md-tab-label").allTextContents()
+const labels = await page.locator(".nib-tab-label").allTextContents()
 check(labels.length === 2 && labels[1] === "TODO", "ctrl-click opens a link in a new tab", JSON.stringify(labels))
 check(
-  (await page.locator(".md-tab.is-active .md-tab-label").textContent()) === "TODO",
+  (await page.locator(".nib-tab.is-active .nib-tab-label").textContent()) === "TODO",
   "the new tab is the one showing",
 )
 
-await page.locator(".md-tab-label", { hasText: TAB_A }).click()
+await page.locator(".nib-tab-label", { hasText: TAB_A }).click()
 await page.waitForTimeout(600)
 check(
   decodeURIComponent(page.url().split("#")[1] ?? "") === `${TAB_A}.md`,
@@ -843,48 +845,48 @@ check(
 )
 
 // The tree opens in a new tab the same ways a link does.
-await page.locator(".md-tree-file", { hasText: TAB_A }).first().click({ modifiers: ["Control"] })
+await page.locator(".nib-tree-file", { hasText: TAB_A }).first().click({ modifiers: ["Control"] })
 await page.waitForTimeout(600)
 check(
-  (await page.locator(".md-tab-label").allTextContents()).length === 2 &&
-    (await page.locator(".md-tab.is-active .md-tab-label").textContent()) === TAB_A,
+  (await page.locator(".nib-tab-label").allTextContents()).length === 2 &&
+    (await page.locator(".nib-tab.is-active .nib-tab-label").textContent()) === TAB_A,
   "ctrl-clicking the tree opens a new tab",
-  JSON.stringify(await page.locator(".md-tab-label").allTextContents()),
+  JSON.stringify(await page.locator(".nib-tab-label").allTextContents()),
 )
 
-await page.locator(".md-tree-file", { hasText: "todo2" }).first().click()
+await page.locator(".nib-tree-file", { hasText: "todo2" }).first().click()
 await page.waitForTimeout(600)
 check(
-  (await page.locator(".md-tab-label").allTextContents()).includes("todo2") &&
-    !(await page.locator(".md-tab-label").allTextContents()).includes(TAB_A),
+  (await page.locator(".nib-tab-label").allTextContents()).includes("todo2") &&
+    !(await page.locator(".nib-tab-label").allTextContents()).includes(TAB_A),
   "a plain click in the tree replaces the tab showing",
-  JSON.stringify(await page.locator(".md-tab-label").allTextContents()),
+  JSON.stringify(await page.locator(".nib-tab-label").allTextContents()),
 )
 
-const beforeMiddle = (await page.locator(".md-tab-label").allTextContents()).length
-await page.locator(".md-tree-file", { hasText: "test2" }).first().click({ button: "middle" })
+const beforeMiddle = (await page.locator(".nib-tab-label").allTextContents()).length
+await page.locator(".nib-tree-file", { hasText: "test2" }).first().click({ button: "middle" })
 await page.waitForTimeout(600)
 check(
-  (await page.locator(".md-tab-label").allTextContents()).length === beforeMiddle + 1,
+  (await page.locator(".nib-tab-label").allTextContents()).length === beforeMiddle + 1,
   "middle-clicking the tree opens a new tab",
-  JSON.stringify(await page.locator(".md-tab-label").allTextContents()),
+  JSON.stringify(await page.locator(".nib-tab-label").allTextContents()),
 )
 
 // Going back reuses the tab showing, or the one already holding the note.
-const beforeBack = await page.locator(".md-tab-label").allTextContents()
+const beforeBack = await page.locator(".nib-tab-label").allTextContents()
 await page.goBack()
 await page.waitForTimeout(700)
 check(
-  (await page.locator(".md-tab-label").allTextContents()).length === beforeBack.length,
+  (await page.locator(".nib-tab-label").allTextContents()).length === beforeBack.length,
   "going back does not open another tab",
-  `${JSON.stringify(beforeBack)} -> ${JSON.stringify(await page.locator(".md-tab-label").allTextContents())}`,
+  `${JSON.stringify(beforeBack)} -> ${JSON.stringify(await page.locator(".nib-tab-label").allTextContents())}`,
 )
 await page.goForward()
 await page.waitForTimeout(700)
 
 // Ctrl-Tab walks the strip.
-const strip = await page.locator(".md-tab-label").allTextContents()
-const activeLabel = () => page.locator(".md-tab.is-active .md-tab-label").textContent()
+const strip = await page.locator(".nib-tab-label").allTextContents()
+const activeLabel = () => page.locator(".nib-tab.is-active .nib-tab-label").textContent()
 const startedAt = strip.indexOf((await activeLabel()) ?? "")
 
 await page.keyboard.press("Control+Tab")
@@ -922,36 +924,36 @@ check(
 )
 
 // The palette opens in a new tab on ctrl-enter, and replaces on enter.
-const tabsNow = await page.locator(".md-tab-label").allTextContents()
+const tabsNow = await page.locator(".nib-tab-label").allTextContents()
 await page.keyboard.press("Control+o")
 await page.waitForTimeout(250)
 await page.keyboard.type("Other ideas")
 await page.keyboard.press("Control+Enter")
 await page.waitForTimeout(700)
 check(
-  (await page.locator(".md-tab-label").allTextContents()).length === tabsNow.length + 1,
+  (await page.locator(".nib-tab-label").allTextContents()).length === tabsNow.length + 1,
   "ctrl-enter in the palette opens a new tab",
-  JSON.stringify(await page.locator(".md-tab-label").allTextContents()),
+  JSON.stringify(await page.locator(".nib-tab-label").allTextContents()),
 )
 
-const beforePlain = (await page.locator(".md-tab-label").allTextContents()).length
+const beforePlain = (await page.locator(".nib-tab-label").allTextContents()).length
 await page.keyboard.press("Control+o")
 await page.waitForTimeout(250)
 await page.keyboard.type("todo2")
 await page.keyboard.press("Enter")
 await page.waitForTimeout(700)
 check(
-  (await page.locator(".md-tab-label").allTextContents()).length === beforePlain,
+  (await page.locator(".nib-tab-label").allTextContents()).length === beforePlain,
   "enter in the palette replaces the tab showing",
-  JSON.stringify(await page.locator(".md-tab-label").allTextContents()),
+  JSON.stringify(await page.locator(".nib-tab-label").allTextContents()),
 )
 
 // Ctrl-W closes the tab showing.
-const beforeClose = await page.locator(".md-tab-label").allTextContents()
-const closing = await page.locator(".md-tab.is-active .md-tab-label").textContent()
+const beforeClose = await page.locator(".nib-tab-label").allTextContents()
+const closing = await page.locator(".nib-tab.is-active .nib-tab-label").textContent()
 await page.keyboard.press("Control+w")
 await page.waitForTimeout(600)
-const afterClose = await page.locator(".md-tab-label").allTextContents()
+const afterClose = await page.locator(".nib-tab-label").allTextContents()
 check(
   afterClose.length === beforeClose.length - 1 && !afterClose.includes(closing ?? ""),
   "ctrl-w closes the tab showing",
@@ -959,17 +961,17 @@ check(
 )
 
 // Close down to one; the strip goes away with the choice.
-while ((await page.locator(".md-tab").count()) > 0) {
-  await page.locator(".md-tab.is-active .md-tab-close").click()
+while ((await page.locator(".nib-tab").count()) > 0) {
+  await page.locator(".nib-tab.is-active .nib-tab-close").click()
   await page.waitForTimeout(400)
 }
-check((await page.locator(".md-tab").count()) === 0, "closing tabs ends with the strip hidden")
+check((await page.locator(".nib-tab").count()) === 0, "closing tabs ends with the strip hidden")
 if (existsSync(tabFileA)) unlinkSync(tabFileA)
 
 // Right click in the tree: duplicate, rename, delete.
 const MENU = "browser-check-menu"
-const menuFile = `${process.env.HOME}/md/notes/${MENU}.md`
-const copyFile = `${process.env.HOME}/md/notes/${MENU} 2.md`
+const menuFile = `${VAULT}/${MENU}.md`
+const copyFile = `${VAULT}/${MENU} 2.md`
 for (const f of [menuFile, copyFile]) if (existsSync(f)) unlinkSync(f)
 try {
   await page.keyboard.press("Control+o")
@@ -983,21 +985,21 @@ try {
   })
   await page.waitForTimeout(1200)
 
-  await page.locator(".md-tree-file", { hasText: MENU }).first().click({ button: "right" })
+  await page.locator(".nib-tree-file", { hasText: MENU }).first().click({ button: "right" })
   await page.waitForTimeout(250)
   check(
-    (await page.locator(".md-menu-item").allTextContents()).join(",") === "Duplicate,Rename,Delete",
+    (await page.locator(".nib-menu-item").allTextContents()).join(",") === "Duplicate,Rename,Delete",
     "right click offers duplicate, rename and delete",
-    JSON.stringify(await page.locator(".md-menu-item").allTextContents()),
+    JSON.stringify(await page.locator(".nib-menu-item").allTextContents()),
   )
   // Showing a note in a file manager is a desktop thing; a browser has none
   // and no business knowing where the vault is.
   check(
-    (await page.locator(".md-menu-item", { hasText: "file manager" }).count()) === 0,
+    (await page.locator(".nib-menu-item", { hasText: "file manager" }).count()) === 0,
     "no file manager entry in a browser",
   )
 
-  await page.locator(".md-menu-item", { hasText: "Duplicate" }).click()
+  await page.locator(".nib-menu-item", { hasText: "Duplicate" }).click()
   await page.waitForTimeout(900)
   check(
     existsSync(copyFile) && readFileSync(copyFile, "utf8") === "original",
@@ -1010,9 +1012,9 @@ try {
   )
 
   // Rename puts the cursor in the title, which is where a name is edited.
-  await page.locator(".md-tree-file", { hasText: MENU }).first().click({ button: "right" })
+  await page.locator(".nib-tree-file", { hasText: MENU }).first().click({ button: "right" })
   await page.waitForTimeout(250)
-  await page.locator(".md-menu-item", { hasText: "Rename" }).click()
+  await page.locator(".nib-menu-item", { hasText: "Rename" }).click()
   await page.waitForTimeout(500)
   check(
     await page.evaluate(() => document.activeElement?.id === "note-title"),
@@ -1021,24 +1023,24 @@ try {
   await page.keyboard.press("Escape")
 
   // Delete asks first, and cancelling means cancelled.
-  await page.locator(".md-tree-file", { hasText: `${MENU} 2` }).first().click({ button: "right" })
+  await page.locator(".nib-tree-file", { hasText: `${MENU} 2` }).first().click({ button: "right" })
   await page.waitForTimeout(250)
-  await page.locator(".md-menu-item", { hasText: "Delete" }).click()
+  await page.locator(".nib-menu-item", { hasText: "Delete" }).click()
   await page.waitForTimeout(300)
-  check(await page.locator(".md-confirm").isVisible(), "delete asks before deleting")
-  await page.locator(".md-confirm-cancel").click()
+  check(await page.locator(".nib-confirm").isVisible(), "delete asks before deleting")
+  await page.locator(".nib-confirm-cancel").click()
   await page.waitForTimeout(500)
   check(existsSync(copyFile), "cancelling leaves the note alone")
 
-  await page.locator(".md-tree-file", { hasText: `${MENU} 2` }).first().click({ button: "right" })
+  await page.locator(".nib-tree-file", { hasText: `${MENU} 2` }).first().click({ button: "right" })
   await page.waitForTimeout(250)
-  await page.locator(".md-menu-item", { hasText: "Delete" }).click()
+  await page.locator(".nib-menu-item", { hasText: "Delete" }).click()
   await page.waitForTimeout(300)
-  await page.locator(".md-confirm-go").click()
+  await page.locator(".nib-confirm-go").click()
   await page.waitForTimeout(900)
   check(!existsSync(copyFile), "confirming deletes the note")
   check(
-    !(await page.locator(".md-tree-file").allTextContents()).includes(`${MENU} 2`),
+    !(await page.locator(".nib-tree-file").allTextContents()).includes(`${MENU} 2`),
     "and takes it out of the tree",
   )
 } finally {
@@ -1047,26 +1049,26 @@ try {
 
 // The backlinks section is there even with nothing in it, or nobody finds it.
 check(
-  (await page.locator(".md-backlinks").isVisible()) &&
-    ((await page.locator(".md-backlinks .md-tree-heading").textContent()) ?? "").startsWith("linked from"),
+  (await page.locator(".nib-backlinks").isVisible()) &&
+    ((await page.locator(".nib-backlinks .nib-tree-heading").textContent()) ?? "").startsWith("linked from"),
   "the backlinks section is always present",
-  (await page.locator(".md-backlinks .md-tree-heading").textContent()) ?? "",
+  (await page.locator(".nib-backlinks .nib-tree-heading").textContent()) ?? "",
 )
 
 // Search across the vault, and a hit that opens the note at its line.
 await page.locator(".cm-content").click()
 await page.keyboard.press("Control+Shift+f")
 await page.waitForTimeout(300)
-check(await page.locator(".md-search").isVisible(), "mod-shift-f opens search")
+check(await page.locator(".nib-search").isVisible(), "mod-shift-f opens search")
 await page.keyboard.type("ripgrep")
 await page.waitForTimeout(600)
-const hits = await page.locator(".md-search-hit").count()
+const hits = await page.locator(".nib-search-hit").count()
 check(hits > 0, "search finds matches", `${hits} hits`)
 check(
-  (await page.locator(".md-search-line mark").first().textContent())?.toLowerCase() === "ripgrep",
+  (await page.locator(".nib-search-line mark").first().textContent())?.toLowerCase() === "ripgrep",
   "the match is highlighted in the line",
 )
-const where = await page.locator(".md-search-where").first().textContent()
+const where = await page.locator(".nib-search-where").first().textContent()
 await page.keyboard.press("Enter")
 await page.waitForTimeout(600)
 const landed = await page.evaluate(() => {
@@ -1082,7 +1084,7 @@ check(
 
 // Backlinks: a note that links here is listed under the tree.
 const LINKER = "browser-check-linker"
-const linkerFile = `${process.env.HOME}/md/notes/${LINKER}.md`
+const linkerFile = `${VAULT}/${LINKER}.md`
 if (existsSync(linkerFile)) unlinkSync(linkerFile)
 try {
   await page.keyboard.press("Control+o")
@@ -1100,11 +1102,11 @@ try {
   await page.keyboard.press("Enter")
   await page.waitForTimeout(1200)
 
-  const heading = await page.locator(".md-backlinks .md-tree-heading").textContent()
-  const listed = await page.locator(".md-backlinks .md-tree-file").allTextContents()
+  const heading = await page.locator(".nib-backlinks .nib-tree-heading").textContent()
+  const listed = await page.locator(".nib-backlinks .nib-tree-file").allTextContents()
   check(listed.includes(LINKER), "a note linking here is listed as a backlink", `${heading}: ${JSON.stringify(listed)}`)
 
-  await page.locator(".md-backlinks .md-tree-file", { hasText: LINKER }).click()
+  await page.locator(".nib-backlinks .nib-tree-file", { hasText: LINKER }).click()
   await page.waitForTimeout(500)
   check(
     decodeURIComponent(page.url().split("#")[1] ?? "") === `${LINKER}.md`,

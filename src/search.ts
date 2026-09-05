@@ -39,19 +39,19 @@ export function openSearch({ onOpen, onClose }: Options) {
   close?.()
 
   const backdrop = document.createElement("div")
-  backdrop.className = "md-switcher-backdrop"
+  backdrop.className = "nib-switcher-backdrop"
   const panel = document.createElement("div")
-  panel.className = "md-switcher md-search"
+  panel.className = "nib-switcher nib-search"
   backdrop.appendChild(panel)
 
   const input = document.createElement("input")
-  input.className = "md-switcher-input"
+  input.className = "nib-switcher-input"
   input.placeholder = "Search the vault…"
   input.spellcheck = false
   panel.appendChild(input)
 
   const list = document.createElement("ul")
-  list.className = "md-switcher-list"
+  list.className = "nib-switcher-list"
   panel.appendChild(list)
 
   let matches: Match[] = []
@@ -63,21 +63,21 @@ export function openSearch({ onOpen, onClose }: Options) {
     list.replaceChildren()
     if (note) {
       const empty = document.createElement("li")
-      empty.className = "md-search-empty"
+      empty.className = "nib-search-empty"
       empty.textContent = note
       list.appendChild(empty)
       return
     }
     matches.forEach((match, index) => {
       const item = document.createElement("li")
-      item.className = `md-switcher-item md-search-hit${index === active ? " is-active" : ""}`
+      item.className = `nib-switcher-item nib-search-hit${index === active ? " is-active" : ""}`
 
       const where = document.createElement("span")
-      where.className = "md-search-where"
+      where.className = "nib-search-where"
       where.textContent = `${stripExtension(match.path)}:${match.line}`
 
       const line = document.createElement("span")
-      line.className = "md-search-line"
+      line.className = "nib-search-line"
       for (const part of highlight(match.text.trim(), query)) {
         const span = document.createElement(part.hit ? "mark" : "span")
         span.textContent = part.text

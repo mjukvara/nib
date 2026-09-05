@@ -1,5 +1,5 @@
 [package]
-name = "md"
+name = "nib"
 version = "0.1.0"
 edition = "2021"
 description = "A slim markdown editor"
@@ -13,7 +13,7 @@ tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 serde_json = "1"
 serde = { version = "1", features = ["derive"] }
-md-vault = { path = "vault" }
+nib-vault = { path = "vault" }
 
 # `vault` is a workspace of its own, so that it can be tested without
 # resolving Tauri's dependency graph. Nested inside this one it has to be

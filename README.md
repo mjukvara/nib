@@ -1,4 +1,4 @@
-# md
+# nib
 
 A slim markdown editor. Live preview: markdown syntax is hidden while the
 cursor is elsewhere and comes back the moment it reaches the text.
@@ -57,7 +57,8 @@ at `pkg-config`, before compiling anything.
 
 The desktop app opens the last vault it was pointed at; "change" beside the
 vault's name in the sidebar picks another directory. Failing that it reads
-`MD_VAULT`, and failing that `~/md/notes`. External links open in the system
+`NIB_VAULT`, and failing that `~/nib/notes` -- or `~/md/notes` if that is
+where the vault still is, since this was called `md` until recently. External links open in the system
 browser; the window is only ever the editor. Right clicking a note in the
 tree can show it in the file manager, which a browser has no equivalent of.
 

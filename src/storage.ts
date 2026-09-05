@@ -7,6 +7,13 @@
  * another's.
  */
 
+/**
+ * Keys keep the `md:` prefix the app was named for.
+ *
+ * Renaming them would be tidier and would orphan every remembered cursor
+ * position, tab and expanded folder, which is a worse trade than a prefix
+ * that no longer matches.
+ */
 let namespace = "default"
 
 export function setStorageNamespace(vault: string) {

@@ -1,4 +1,4 @@
-# md
+# nib
 
 A slim markdown editor. The editing experience is the product; everything
 else is support.

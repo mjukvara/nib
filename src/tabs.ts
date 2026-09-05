@@ -41,7 +41,7 @@ function render() {
 
   // A lone tab is not a choice, so it is not worth the strip of screen.
   const showing = open.length > 1
-  document.body.classList.toggle("md-with-tabs", showing)
+  document.body.classList.toggle("nib-with-tabs", showing)
   host.hidden = !showing
   if (!showing) {
     host.replaceChildren()
@@ -51,11 +51,11 @@ function render() {
   host.replaceChildren(
     ...open.map((path) => {
       const tab = document.createElement("div")
-      tab.className = `md-tab${path === active ? " is-active" : ""}`
+      tab.className = `nib-tab${path === active ? " is-active" : ""}`
 
       const label = document.createElement("button")
       label.type = "button"
-      label.className = "md-tab-label"
+      label.className = "nib-tab-label"
       label.textContent = titleOf(path)
       label.title = path
       label.addEventListener("click", () => options?.onSelect(path))
@@ -68,7 +68,7 @@ function render() {
 
       const close = document.createElement("button")
       close.type = "button"
-      close.className = "md-tab-close"
+      close.className = "nib-tab-close"
       close.textContent = "×"
       close.title = `Close ${titleOf(path)}`
       close.setAttribute("aria-label", close.title)
@@ -82,5 +82,5 @@ function render() {
     }),
   )
 
-  host.querySelector(".md-tab.is-active")?.scrollIntoView({ block: "nearest", inline: "nearest" })
+  host.querySelector(".nib-tab.is-active")?.scrollIntoView({ block: "nearest", inline: "nearest" })
 }

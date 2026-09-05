@@ -84,7 +84,7 @@ function toggleButton(): HTMLButtonElement {
     '<rect x="1.6" y="2.6" width="12.8" height="10.8" rx="2" fill="none"' +
     ' stroke="currentColor" stroke-width="1.4"/>' +
     '<path d="M6 2.6 V13.4" stroke="currentColor" stroke-width="1.4"/>' +
-    '<rect class="md-toggle-fill" x="2.3" y="3.3" width="3" height="9.4" rx="1"' +
+    '<rect class="nib-toggle-fill" x="2.3" y="3.3" width="3" height="9.4" rx="1"' +
     ' fill="currentColor"/></svg>'
   button.addEventListener("click", () => {
     toggleSidebar()
@@ -102,7 +102,7 @@ function toggleButton(): HTMLButtonElement {
  * and reflow underneath a scroll position that had already been restored.
  */
 export function applySidebarLayout() {
-  document.body.classList.toggle("md-with-sidebar", visible)
+  document.body.classList.toggle("nib-with-sidebar", visible)
   const host = document.querySelector<HTMLElement>("#sidebar")
   if (host) host.hidden = !visible
 
@@ -169,7 +169,7 @@ export function renderSidebar(options: Options) {
   // note, expanding a folder -- and rebuilding drops how far it was
   // scrolled. Carry it across, or clicking a note near the bottom throws
   // the tree back to the top.
-  const scrolled = host.querySelector<HTMLElement>(".md-tree-pane")?.scrollTop ?? 0
+  const scrolled = host.querySelector<HTMLElement>(".nib-tree-pane")?.scrollTop ?? 0
 
   if (options.current !== shown) {
     shown = options.current
@@ -183,14 +183,14 @@ export function renderSidebar(options: Options) {
   }
 
   const list = document.createElement("ul")
-  list.className = "md-tree"
+  list.className = "nib-tree"
   for (const node of buildTree(options.notes)) list.appendChild(item(node, options))
 
   const heading = document.createElement("div")
-  heading.className = "md-tree-heading md-vault-heading"
+  heading.className = "nib-tree-heading nib-vault-heading"
 
   const name = document.createElement("span")
-  name.className = "md-vault-name"
+  name.className = "nib-vault-name"
   name.textContent = options.vault
   name.title = options.vault
   heading.appendChild(name)
@@ -198,7 +198,7 @@ export function renderSidebar(options: Options) {
   if (options.onChangeVault) {
     const change = document.createElement("button")
     change.type = "button"
-    change.className = "md-vault-change"
+    change.className = "nib-vault-change"
     change.textContent = "change"
     change.title = "Open another vault"
     change.addEventListener("click", options.onChangeVault)
@@ -208,13 +208,13 @@ export function renderSidebar(options: Options) {
   // The tree scrolls; the backlinks stay put at the bottom. Below a long
   // tree they would be off screen, which is the same as not being there.
   const tree = document.createElement("div")
-  tree.className = "md-tree-pane"
+  tree.className = "nib-tree-pane"
   tree.append(heading, list)
 
   host.replaceChildren(tree, backlinkSection(options))
 
   const current = pendingReveal
-    ? tree.querySelector<HTMLElement>(".md-tree-file.is-current")
+    ? tree.querySelector<HTMLElement>(".nib-tree-file.is-current")
     : null
   if (current) {
     pendingReveal = null
@@ -231,7 +231,7 @@ function item(node: TreeNode, options: Options): HTMLLIElement {
   if (!node.isDirectory) {
     const row = document.createElement("button")
     row.type = "button"
-    row.className = "md-tree-file"
+    row.className = "nib-tree-file"
     row.textContent = stripExtension(node.name)
     if (node.path === options.current) row.classList.add("is-current")
     openOn(row, node.path, options)
@@ -242,7 +242,7 @@ function item(node: TreeNode, options: Options): HTMLLIElement {
   const isOpen = expanded.has(node.path)
   const row = document.createElement("button")
   row.type = "button"
-  row.className = "md-tree-dir"
+  row.className = "nib-tree-dir"
   row.setAttribute("aria-expanded", String(isOpen))
   // A caret rather than an icon font: it has to survive a missing font.
   row.textContent = `${isOpen ? "▾" : "▸"} ${node.name}`
@@ -256,7 +256,7 @@ function item(node: TreeNode, options: Options): HTMLLIElement {
 
   if (isOpen) {
     const children = document.createElement("ul")
-    children.className = "md-tree"
+    children.className = "nib-tree"
     for (const child of node.children) children.appendChild(item(child, options))
     li.appendChild(children)
   }
@@ -271,28 +271,28 @@ function item(node: TreeNode, options: Options): HTMLLIElement {
  */
 function backlinkSection(options: Options): HTMLElement {
   const section = document.createElement("div")
-  section.className = "md-backlinks"
+  section.className = "nib-backlinks"
 
   const heading = document.createElement("div")
-  heading.className = "md-tree-heading"
+  heading.className = "nib-tree-heading"
   heading.textContent = `linked from ${options.backlinks.length}`
   section.appendChild(heading)
 
   if (!options.backlinks.length) {
     const empty = document.createElement("div")
-    empty.className = "md-backlinks-empty"
+    empty.className = "nib-backlinks-empty"
     empty.textContent = "No note links here yet"
     section.appendChild(empty)
     return section
   }
 
   const list = document.createElement("ul")
-  list.className = "md-tree"
+  list.className = "nib-tree"
   for (const path of options.backlinks) {
     const li = document.createElement("li")
     const row = document.createElement("button")
     row.type = "button"
-    row.className = "md-tree-file"
+    row.className = "nib-tree-file"
     row.textContent = stripExtension(path)
     openOn(row, path, options)
     li.appendChild(row)

@@ -2,14 +2,14 @@
 
 //! The desktop shell.
 //!
-//! Every operation is `md_vault`'s; this file decides which vault they run
+//! Every operation is `nib_vault`'s; this file decides which vault they run
 //! against, remembers that choice, and hands the results to the front end.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use md_vault::{Error as VaultError, Vault};
+use nib_vault::{Error as VaultError, Vault};
 use serde::Serialize;
 use tauri::{Manager, State};
 
@@ -131,18 +131,31 @@ fn remembered(settings: &Path) -> Option<PathBuf> {
     path.is_dir().then_some(path)
 }
 
-/// The last vault opened, else `MD_VAULT`, else `~/md/notes`.
+/// The last vault opened, else `NIB_VAULT`, else a vault beside the home
+/// directory.
+///
+/// `~/md/notes` is looked for as well as `~/nib/notes`: this was called `md`
+/// until recently, and the rename moved the settings file with the bundle
+/// identifier, so an installation that had a vault remembered comes back
+/// here having forgotten it. Falling back to the old path finds it again
+/// rather than opening an empty directory next to it.
 fn startup_root(app: &tauri::App, settings: &Path) -> PathBuf {
     if let Some(path) = remembered(settings) {
         return path;
     }
-    if let Ok(dir) = std::env::var("MD_VAULT") {
+    if let Ok(dir) = std::env::var("NIB_VAULT") {
         return PathBuf::from(dir);
     }
-    app.path()
-        .home_dir()
-        .map(|home| home.join("md").join("notes"))
-        .unwrap_or_else(|_| PathBuf::from("notes"))
+
+    let Ok(home) = app.path().home_dir() else {
+        return PathBuf::from("notes");
+    };
+    let preferred = home.join("nib").join("notes");
+    let previous = home.join("md").join("notes");
+    if !preferred.is_dir() && previous.is_dir() {
+        return previous;
+    }
+    preferred
 }
 
 fn main() {
@@ -157,7 +170,7 @@ fn main() {
                 .path()
                 .app_config_dir()
                 .map(|dir| dir.join("settings.json"))
-                .unwrap_or_else(|_| PathBuf::from("md-settings.json"));
+                .unwrap_or_else(|_| PathBuf::from("nib-settings.json"));
 
             let root = startup_root(app, &settings);
             // A vault that does not exist yet is an empty one, not an error.

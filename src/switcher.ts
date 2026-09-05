@@ -84,20 +84,20 @@ export function openSwitcher({ notes, recent, onPick, onClose }: Options) {
   close?.()
 
   const backdrop = document.createElement("div")
-  backdrop.className = "md-switcher-backdrop"
+  backdrop.className = "nib-switcher-backdrop"
 
   const panel = document.createElement("div")
-  panel.className = "md-switcher"
+  panel.className = "nib-switcher"
   backdrop.appendChild(panel)
 
   const input = document.createElement("input")
-  input.className = "md-switcher-input"
+  input.className = "nib-switcher-input"
   input.placeholder = "Open note…"
   input.spellcheck = false
   panel.appendChild(input)
 
   const list = document.createElement("ul")
-  list.className = "md-switcher-list"
+  list.className = "nib-switcher-list"
   panel.appendChild(list)
 
   let matches: string[] = []
@@ -119,11 +119,11 @@ export function openSwitcher({ notes, recent, onPick, onClose }: Options) {
     list.replaceChildren(
       ...matches.map((note, index) => {
         const item = document.createElement("li")
-        item.className = `md-switcher-item${index === active ? " is-active" : ""}`
+        item.className = `nib-switcher-item${index === active ? " is-active" : ""}`
         item.textContent = stripExtension(note)
         if (creating && note === creating) {
           const hint = document.createElement("span")
-          hint.className = "md-switcher-hint"
+          hint.className = "nib-switcher-hint"
           hint.textContent = "new"
           item.appendChild(hint)
         }

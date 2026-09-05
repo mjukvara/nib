@@ -19,14 +19,14 @@ export function openMenu(x: number, y: number, items: MenuItem[]) {
   dismissMenu?.()
 
   const menu = document.createElement("div")
-  menu.className = "md-menu"
+  menu.className = "nib-menu"
   menu.style.left = `${x}px`
   menu.style.top = `${y}px`
 
   for (const item of items) {
     const button = document.createElement("button")
     button.type = "button"
-    button.className = `md-menu-item${item.destructive ? " is-destructive" : ""}`
+    button.className = `nib-menu-item${item.destructive ? " is-destructive" : ""}`
     button.textContent = item.label
     button.addEventListener("click", () => {
       close()
@@ -70,26 +70,26 @@ export function openMenu(x: number, y: number, items: MenuItem[]) {
 export function confirmAction(message: string, confirmLabel: string): Promise<boolean> {
   return new Promise((resolve) => {
     const backdrop = document.createElement("div")
-    backdrop.className = "md-switcher-backdrop"
+    backdrop.className = "nib-switcher-backdrop"
 
     const panel = document.createElement("div")
-    panel.className = "md-switcher md-confirm"
+    panel.className = "nib-switcher nib-confirm"
 
     const text = document.createElement("p")
-    text.className = "md-confirm-text"
+    text.className = "nib-confirm-text"
     text.textContent = message
 
     const buttons = document.createElement("div")
-    buttons.className = "md-confirm-buttons"
+    buttons.className = "nib-confirm-buttons"
 
     const cancel = document.createElement("button")
     cancel.type = "button"
-    cancel.className = "md-confirm-cancel"
+    cancel.className = "nib-confirm-cancel"
     cancel.textContent = "Cancel"
 
     const confirm = document.createElement("button")
     confirm.type = "button"
-    confirm.className = "md-confirm-go"
+    confirm.className = "nib-confirm-go"
     confirm.textContent = confirmLabel
 
     const finish = (answer: boolean) => {
