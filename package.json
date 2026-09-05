@@ -9,7 +9,7 @@
     "check:browser": "bun run test/browser.ts",
     "tauri": "tauri",
     "desktop": "tauri dev",
-    "desktop:build": "NO_STRIP=true APPIMAGE_EXTRACT_AND_RUN=1 tauri build",
+    "desktop:build": "tauri build",
     "check:vault": "cargo test --manifest-path src-tauri/vault/Cargo.toml"
   },
   "dependencies": {

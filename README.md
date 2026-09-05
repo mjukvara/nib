@@ -22,22 +22,22 @@ bun run desktop        # tauri dev
 bun run desktop:build  # a bundled application
 ```
 
-`desktop:build` sets two variables, both for the AppImage bundle, which is
-put together by `linuxdeploy`:
+The bundle targets are `deb` and `rpm`, which are around 5MB because they
+depend on the system's WebKitGTK rather than carrying it.
 
-- `NO_STRIP=true`, because the `strip` linuxdeploy carries is older than the
-  libraries it is asked to strip. Fedora's are built with `.relr.dyn`
-  relocations, which it does not recognise, and it fails the whole bundle
-  with `failed to run linuxdeploy`.
-- `APPIMAGE_EXTRACT_AND_RUN=1`, because linuxdeploy is itself an AppImage
-  and mounts itself with FUSE. Fedora ships fuse3 and AppImages want fuse2.
-  Extracting instead of mounting needs no root; `sudo dnf install fuse
-  fuse-libs` is the other way.
+An AppImage is not built. It would have to bundle that stack to be
+self-contained -- 90MB of `libwebkit2gtk` alone, and 104MB compressed -- for
+an application whose own code is under a megabyte. If you want one anyway,
+add `"appimage"` to `bundle.targets` and run:
 
-The deb and the rpm need neither, and are built by the same command. To skip
-the AppImage entirely, narrow `bundle.targets` in
-`src-tauri/tauri.conf.json`. The plain binary is built either way, at
-`src-tauri/target/release/md`.
+```sh
+NO_STRIP=true APPIMAGE_EXTRACT_AND_RUN=1 bun run desktop:build
+```
+
+Both are needed. `linuxdeploy` carries a `strip` older than the libraries it
+is asked to strip -- Fedora builds them with `.relr.dyn` relocations it does
+not recognise -- and it is itself an AppImage that mounts itself with FUSE,
+which Fedora no longer ships in the version AppImages want.
 
 Bundles built here link against this machine's libraries, so they run on
 this distribution and ones no older. Building somewhere older is what makes
