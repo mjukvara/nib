@@ -84,6 +84,47 @@ impl Vault {
         Ok(self.root.join(candidate))
     }
 
+    /// Resolve a folder inside the vault.
+    ///
+    /// Like `resolve` without the extension, and the vault's own root is
+    /// refused: it is not a folder this can be asked to make or remove.
+    pub fn resolve_folder(&self, relative: &str) -> Result<PathBuf> {
+        let candidate = Path::new(relative);
+        if relative.trim().is_empty() || candidate.is_absolute() {
+            return Err(Error::Rejected(relative.to_string()));
+        }
+        for part in candidate.components() {
+            match part {
+                Component::Normal(_) => {}
+                _ => return Err(Error::Rejected(relative.to_string())),
+            }
+        }
+        Ok(self.root.join(candidate))
+    }
+
+    pub fn create_folder(&self, relative: &str) -> Result<()> {
+        let path = self.resolve_folder(relative)?;
+        if path.exists() {
+            return Err(Error::Exists(relative.to_string()));
+        }
+        fs::create_dir_all(path)?;
+        Ok(())
+    }
+
+    /// Remove a folder and everything under it.
+    ///
+    /// Recursive on purpose: a folder of notes is deleted as a folder, and
+    /// emptying one by hand first is not a safety measure, only a chore.
+    /// What makes it safe is being asked first, which is the caller's job.
+    pub fn delete_folder(&self, relative: &str) -> Result<()> {
+        let path = self.resolve_folder(relative)?;
+        match fs::remove_dir_all(&path) {
+            Ok(()) => Ok(()),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(err) => Err(Error::Io(err)),
+        }
+    }
+
     pub fn read(&self, relative: &str) -> Result<String> {
         let path = self.resolve(relative)?;
         match fs::read_to_string(&path) {
@@ -188,6 +229,18 @@ impl Vault {
         Ok(found)
     }
 
+    /// Every folder in the vault, as vault-relative paths.
+    ///
+    /// Reported rather than inferred from where the notes are: a folder with
+    /// nothing in it is still a folder, and one that could not be seen until
+    /// something was written into it looks like a folder that was not made.
+    pub fn folders(&self) -> Result<Vec<String>> {
+        let mut found = Vec::new();
+        walk_folders(&self.root, &self.root, &mut found)?;
+        found.sort();
+        Ok(found)
+    }
+
     /// Notes containing `query`, with the line each match is on.
     ///
     /// Smart case, the way ripgrep means it: a query in all lower case
@@ -268,6 +321,30 @@ fn wiki_targets(text: &str) -> Vec<String> {
         }
     }
     targets
+}
+
+fn walk_folders(root: &Path, dir: &Path, found: &mut Vec<String>) -> Result<()> {
+    let entries = match fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
+        Err(err) => return Err(Error::Io(err)),
+    };
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        let path = entry.path();
+        if !path.is_dir() {
+            continue;
+        }
+        if let Ok(relative) = path.strip_prefix(root) {
+            found.push(relative.to_string_lossy().replace('\\', "/"));
+        }
+        walk_folders(root, &path, found)?;
+    }
+    Ok(())
 }
 
 fn walk(root: &Path, dir: &Path, found: &mut Vec<String>) -> Result<()> {
@@ -475,6 +552,50 @@ mod tests {
             f.vault.write_if_unchanged("new.md", "again", None),
             Err(Error::Conflict(_))
         ));
+    }
+
+    #[test]
+    fn folders_are_made_and_removed_with_what_is_in_them() {
+        let f = Fixture::new("folders");
+        f.vault.create_folder("shelf").unwrap();
+        f.put("shelf/one.md", "a");
+        f.put("shelf/deeper/two.md", "b");
+
+        assert_eq!(f.vault.list().unwrap(), vec!["shelf/deeper/two.md", "shelf/one.md"]);
+
+        f.vault.delete_folder("shelf").unwrap();
+        assert!(f.vault.list().unwrap().is_empty());
+        // Already gone is what was asked for.
+        f.vault.delete_folder("shelf").unwrap();
+    }
+
+    #[test]
+    fn folders_are_listed_even_with_nothing_in_them() {
+        let f = Fixture::new("folder-list");
+        f.vault.create_folder("empty").unwrap();
+        f.vault.create_folder("holds/deeper").unwrap();
+        f.put("holds/deeper/note.md", "");
+        f.put("loose.md", "");
+        fs::create_dir_all(f.vault.root().join(".hidden")).unwrap();
+
+        assert_eq!(f.vault.folders().unwrap(), vec!["empty", "holds", "holds/deeper"]);
+    }
+
+    #[test]
+    fn making_a_folder_that_is_there_is_refused() {
+        let f = Fixture::new("folder-exists");
+        f.vault.create_folder("shelf").unwrap();
+        assert!(matches!(f.vault.create_folder("shelf"), Err(Error::Exists(_))));
+    }
+
+    #[test]
+    fn folder_paths_stay_inside_the_vault_and_spare_its_root() {
+        let f = Fixture::new("folder-escape");
+        for bad in ["..", "../outside", "/tmp", "shelf/../..", "", "   "] {
+            assert!(f.vault.resolve_folder(bad).is_err(), "should have refused {bad:?}");
+        }
+        // The root is not a folder the vault can be asked to remove.
+        assert!(f.vault.delete_folder("").is_err());
     }
 
     #[test]

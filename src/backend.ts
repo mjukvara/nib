@@ -101,6 +101,27 @@ export async function revealNote(path: string): Promise<void> {
   return invoke("reveal_note", { path })
 }
 
+/** Every folder in the vault, including the ones holding no notes. */
+export function listFolders(): Promise<string[]> {
+  return desktop ? invoke("list_folders") : http("/api/folders")
+}
+
+/** Make a folder. Refuses if something is already there. */
+export async function createFolder(path: string): Promise<void> {
+  if (desktop) return invoke("create_folder", { path })
+
+  const res = await fetch(`/api/dir?path=${encodeURIComponent(path)}`, { method: "PUT" })
+  if (!res.ok) throw new Error(await res.text())
+}
+
+/** Remove a folder and everything under it. Asking first is the caller's job. */
+export async function deleteFolder(path: string): Promise<void> {
+  if (desktop) return invoke("delete_folder", { path })
+
+  const res = await fetch(`/api/dir?path=${encodeURIComponent(path)}`, { method: "DELETE" })
+  if (!res.ok) throw new Error(await res.text())
+}
+
 /** Remove a note. A note that is already gone is not an error. */
 export async function deleteNote(path: string): Promise<void> {
   if (desktop) return invoke("delete_note", { path })

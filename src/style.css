@@ -660,3 +660,20 @@ body.nib-with-sidebar #tabs { left: 15rem; padding-left: 0.35rem; }
 }
 .nib-choice-button:hover { background: var(--code-bg); }
 .nib-choice-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+
+.nib-ask { width: min(26rem, 92vw); }
+.nib-ask-field {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0 0 1rem;
+  padding: 0.45rem 0.6rem;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: 14px;
+  outline: none;
+}
+.nib-ask-field:focus { border-color: var(--accent); }

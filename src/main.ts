@@ -25,7 +25,7 @@ import { openSearch } from "./search"
 import { applySidebarLayout, reloadSidebarState, renderSidebar, toggleSidebar } from "./sidebar"
 import { noteOpened, noteRenamed, recentNotes } from "./recent"
 import { setStorageNamespace } from "./storage"
-import { chooseAction, confirmAction, openMenu } from "./menu"
+import { askText, chooseAction, confirmAction, openMenu } from "./menu"
 import { rewriteWikiLinks } from "./rewrite"
 import { mountTabs, openTabs, showTabs } from "./tabs"
 import { focusTitle, mountTitle, showTitle } from "./title"
@@ -38,6 +38,9 @@ import {
   loadNote,
   openExternal,
   renameNote,
+  createFolder,
+  deleteFolder,
+  listFolders,
   deleteNote,
   revealNote,
   saveNote,
@@ -234,6 +237,7 @@ const states = new Map<string, EditorState>()
 const stamps = new Map<string, string | null>()
 let knownNotes: string[] = []
 let knownLinks: LinkMap = {}
+let knownFolders: string[] = []
 let vaultRoot = "notes"
 // Consumed by the next note that opens, so a search hit lands on its line.
 let pendingLine: number | null = null
@@ -385,6 +389,91 @@ function noteMenu(path: string, x: number, y: number) {
   ])
 }
 
+/**
+ * Right click on a folder, or on the tree's empty space, where the folder
+ * is the vault's own root and there is nothing to delete.
+ */
+function folderMenu(path: string, x: number, y: number) {
+  openMenu(x, y, [
+    { label: "New note", run: () => void newNoteIn(path) },
+    { label: "New folder", run: () => void newFolderIn(path) },
+    ...(path
+      ? [
+          {
+            label: "Delete folder",
+            destructive: true,
+            run: () => void removeFolder(path),
+          },
+        ]
+      : []),
+  ])
+}
+
+async function newNoteIn(folder: string) {
+  const name = await askText(
+    folder ? `New note in "${folder}"` : "New note",
+    "Create",
+  )
+  if (!name) return
+  openNote(`${folder ? `${folder}/` : ""}${name}.md`)
+}
+
+async function newFolderIn(parent: string) {
+  const name = await askText(
+    parent ? `New folder in "${parent}"` : "New folder",
+    "Create",
+  )
+  if (!name) return
+
+  try {
+    await createFolder(`${parent ? `${parent}/` : ""}${name}`)
+  } catch (err) {
+    status(String(err), "error")
+    return
+  }
+  // The folder list is its own walk of the vault, so it has to be asked
+  // again: nothing about a new folder reaches the tree otherwise.
+  await refreshIndex()
+  status(`made ${parent ? `${parent}/` : ""}${name}`)
+}
+
+async function removeFolder(path: string) {
+  const held = knownNotes.filter((note) => note.startsWith(`${path}/`))
+  const ok = await confirmAction(
+    held.length
+      ? `Delete "${path}" and the ${held.length} note${held.length === 1 ? "" : "s"} in it? This cannot be undone.`
+      : `Delete "${path}"? This cannot be undone.`,
+    "Delete",
+  )
+  if (!ok) return
+
+  try {
+    if (held.includes(currentNote)) await flushSave()
+    await deleteFolder(path)
+  } catch (err) {
+    status(String(err), "error")
+    return
+  }
+
+  // Whatever was in it is gone, so nothing may still be holding it open.
+  const showingWentAway = held.includes(currentNote)
+  for (const note of held) {
+    states.delete(note)
+    stamps.delete(note)
+  }
+  const index = tabs.findIndex((tab) => held.includes(tab))
+  tabs = tabs.filter((tab) => !held.includes(tab))
+  if (showingWentAway) loadedNote = null
+
+  await refreshIndex()
+  if (showingWentAway) {
+    openNote(tabs[Math.max(0, index - 1)] ?? knownNotes[0] ?? DEFAULT_NOTE)
+  } else {
+    showTabs(tabs, currentNote)
+  }
+  status(`deleted ${path}`)
+}
+
 /** `name`, `name 2`, `name 3` -- the first that is not taken. */
 function freeName(path: string): string {
   const folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/") + 1) : ""
@@ -511,6 +600,12 @@ async function refreshIndex() {
   }
 
   drawSidebar()
+  // Folders and links are each another walk of the vault, so neither is
+  // waited on: the notes are useful before either arrives.
+  void listFolders().then((folders) => {
+    knownFolders = folders
+    drawSidebar()
+  })
   // Links are a second walk of the vault, so they are not waited on: the
   // tree is useful before the backlinks arrive.
   void loadLinks().then((links) => {
@@ -522,6 +617,7 @@ async function refreshIndex() {
 function drawSidebar() {
   renderSidebar({
     notes: knownNotes,
+    folders: knownFolders,
     current: currentNote,
     vault: vaultRoot.split("/").filter(Boolean).pop() ?? vaultRoot,
     onChangeVault: desktop ? () => void switchVault() : undefined,
@@ -531,6 +627,7 @@ function drawSidebar() {
       view.focus()
     },
     onMenu: (path, x, y) => noteMenu(path, x, y),
+    onFolderMenu: (path, x, y) => folderMenu(path, x, y),
   })
 }
 

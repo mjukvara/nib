@@ -515,9 +515,15 @@ try {
   )
   const files = await page.locator(".nib-tree-file").allTextContents()
   check(files.includes("TODO"), "the sidebar lists the vault", JSON.stringify(files))
+  // The invariant is that the tree marks whatever is open, not that any
+  // particular note is. Naming one made this fail whenever an earlier check
+  // left something else showing.
+  const openNow = decodeURIComponent(page.url().split("#")[1] ?? "").replace(/\.md$/, "")
+  const markedNow = await page.locator(".nib-tree-file.is-current").allTextContents()
   check(
-    (await page.locator(".nib-tree-file.is-current").textContent()) === "TODO",
-    "the open note is marked",
+    markedNow.length === 1 && markedNow[0] === openNow.split("/").pop(),
+    "the tree marks the note that is open",
+    `marked ${JSON.stringify(markedNow)}, open ${JSON.stringify(openNow)}`,
   )
 
   // The shortcut has to work with the focus anywhere, not only in the text:
@@ -982,6 +988,68 @@ while ((await page.locator(".nib-tab").count()) > 0) {
 }
 check((await page.locator(".nib-tab").count()) === 0, "closing tabs ends with the strip hidden")
 if (existsSync(tabFileA)) unlinkSync(tabFileA)
+
+// Right click a folder: a note in it, a folder in it, or the lot gone.
+const SHELF = "browser-check-shelf"
+const shelfDir = `${VAULT}/${SHELF}`
+if (existsSync(shelfDir)) rmSync(shelfDir, { recursive: true })
+try {
+  // The empty space below the tree is the vault's root, and the only way to
+  // make a folder when there is no folder to make it in.
+  const pane = (await page.locator(".nib-tree-pane").boundingBox())!
+  await page.mouse.click(pane.x + pane.width / 2, pane.y + pane.height - 8, { button: "right" })
+  await page.waitForTimeout(250)
+  check(
+    (await page.locator(".nib-menu-item").allTextContents()).join(",") === "New note,New folder",
+    "the tree's empty space offers a new note or folder, and nothing to delete",
+    JSON.stringify(await page.locator(".nib-menu-item").allTextContents()),
+  )
+
+  await page.locator(".nib-menu-item", { hasText: "New folder" }).click()
+  await page.waitForTimeout(300)
+  await page.locator(".nib-ask-field").fill(SHELF)
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(600)
+  check(existsSync(shelfDir), "a folder is made at the vault root")
+  await page.waitForTimeout(500)
+  check(
+    (await page.locator(".nib-tree-dir").allTextContents()).some((d) => d.includes(SHELF)),
+    "an empty folder shows in the tree",
+    JSON.stringify(await page.locator(".nib-tree-dir").allTextContents()),
+  )
+
+  // A folder holds no notes, so it only appears once something is in it.
+  await page.keyboard.press("Control+o")
+  await page.waitForTimeout(250)
+  await page.keyboard.type(`${SHELF}/inside`)
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(400)
+  await page.keyboard.type("in the shelf")
+  await page.waitForTimeout(1300)
+
+  await page.locator(".nib-tree-dir", { hasText: SHELF }).click({ button: "right" })
+  await page.waitForTimeout(250)
+  check(
+    (await page.locator(".nib-menu-item").allTextContents()).join(",") ===
+      "New note,New folder,Delete folder",
+    "a folder offers a new note, a new folder and deleting it",
+    JSON.stringify(await page.locator(".nib-menu-item").allTextContents()),
+  )
+
+  await page.locator(".nib-menu-item", { hasText: "Delete folder" }).click()
+  await page.waitForTimeout(300)
+  const asked = (await page.locator(".nib-confirm-text").textContent()) ?? ""
+  check(asked.includes("1 note"), "deleting says how much goes with it", asked)
+  await page.locator(".nib-confirm-go").click()
+  await page.waitForTimeout(900)
+  check(!existsSync(shelfDir), "confirming removes the folder and its notes")
+  check(
+    !(await page.locator(".nib-tree-dir").allTextContents()).some((d) => d.includes(SHELF)),
+    "and takes it out of the tree",
+  )
+} finally {
+  if (existsSync(shelfDir)) rmSync(shelfDir, { recursive: true })
+}
 
 // A note edited here and on disk at once has to ask, not overwrite.
 const CLASH = "browser-check-clash"

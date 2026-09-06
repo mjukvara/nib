@@ -171,3 +171,74 @@ export function confirmAction(message: string, confirmLabel: string): Promise<bo
     cancel.focus()
   })
 }
+
+/**
+ * Ask for a line of text. Resolves to null if the question is dismissed.
+ *
+ * Naming a folder is the only thing that needs this, and it needs it to
+ * look like the rest of the app rather than like the webview's `prompt`.
+ */
+export function askText(message: string, confirmLabel: string, initial = ""): Promise<string | null> {
+  return new Promise((resolve) => {
+    const backdrop = document.createElement("div")
+    backdrop.className = "nib-switcher-backdrop"
+
+    const panel = document.createElement("div")
+    panel.className = "nib-switcher nib-confirm nib-ask"
+
+    const text = document.createElement("p")
+    text.className = "nib-confirm-text"
+    text.textContent = message
+
+    const field = document.createElement("input")
+    field.className = "nib-ask-field"
+    field.spellcheck = false
+    field.value = initial
+
+    const buttons = document.createElement("div")
+    buttons.className = "nib-confirm-buttons"
+
+    const cancel = document.createElement("button")
+    cancel.type = "button"
+    cancel.className = "nib-confirm-cancel"
+    cancel.textContent = "Cancel"
+
+    const confirm = document.createElement("button")
+    confirm.type = "button"
+    confirm.className = "nib-choice-button"
+    confirm.textContent = confirmLabel
+
+    const finish = (answer: string | null) => {
+      backdrop.remove()
+      document.removeEventListener("keydown", onKey, true)
+      resolve(answer)
+    }
+    const submit = () => {
+      const value = field.value.trim()
+      finish(value ? value : null)
+    }
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        event.preventDefault()
+        finish(null)
+      } else if (event.key === "Enter") {
+        event.preventDefault()
+        submit()
+      }
+    }
+
+    cancel.addEventListener("click", () => finish(null))
+    confirm.addEventListener("click", submit)
+    backdrop.addEventListener("mousedown", (event) => {
+      if (event.target === backdrop) finish(null)
+    })
+    document.addEventListener("keydown", onKey, true)
+
+    buttons.append(cancel, confirm)
+    panel.append(text, field, buttons)
+    backdrop.appendChild(panel)
+    document.body.appendChild(backdrop)
+    field.focus()
+    field.select()
+  })
+}

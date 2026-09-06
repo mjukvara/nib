@@ -75,6 +75,8 @@ feels right.
 - [x] Remember the cursor and scroll position of each note across
       reloads, so following a link out and coming back returns you to
       where you were
+- [x] Make and remove folders from the tree's context menu; the empty space
+      below the tree is the vault's own root
 - [x] Quick switcher on `Mod-o`: fuzzy match over the index, weighted by
       how recently a note was opened. `Enter` opens, and a name that
       matches nothing offers to create it
@@ -115,6 +117,8 @@ feels right.
 - [ ] Show mtime somewhere
 - [ ] Middle click scroll. (like FF autoscroll)
 - [ ] Tabs: Middle click to close.
+- [ ] Reload note if edited elsewhere.
+- [ ] Sidebar: New directory when right-clicking on directory (or free area if root).
 
 ## Known issues
 

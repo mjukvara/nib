@@ -18,22 +18,34 @@ export interface TreeNode {
 
 const stripExtension = (path: string) => path.replace(/\.md$/, "")
 
-export function buildTree(paths: string[]): TreeNode[] {
+export function buildTree(notes: string[], folders: string[] = []): TreeNode[] {
   const root: TreeNode = { name: "", path: "", isDirectory: true, children: [] }
 
-  for (const path of paths) {
-    const parts = path.split("/").filter(Boolean)
+  /** The node for a folder path, making it and its parents if need be. */
+  const folderAt = (parts: string[]): TreeNode => {
     let node = root
     parts.forEach((part, index) => {
-      const isDirectory = index < parts.length - 1
       const here = parts.slice(0, index + 1).join("/")
-      let child = node.children.find((c) => c.name === part && c.isDirectory === isDirectory)
+      let child = node.children.find((c) => c.name === part && c.isDirectory)
       if (!child) {
-        child = { name: part, path: here, isDirectory, children: [] }
+        child = { name: part, path: here, isDirectory: true, children: [] }
         node.children.push(child)
       }
       node = child
     })
+    return node
+  }
+
+  // Folders first, and from their own list: one holding no notes has nothing
+  // to infer it from, and a folder that cannot be seen until something is
+  // written into it looks like a folder that was never made.
+  for (const folder of folders) folderAt(folder.split("/").filter(Boolean))
+
+  for (const note of notes) {
+    const parts = note.split("/").filter(Boolean)
+    const file = parts.pop()
+    if (!file) continue
+    folderAt(parts).children.push({ name: file, path: note, isDirectory: false, children: [] })
   }
 
   const sort = (nodes: TreeNode[]) => {
@@ -117,6 +129,8 @@ export function applySidebarLayout() {
 
 interface Options {
   notes: string[]
+  /** Every folder, so that empty ones still appear. */
+  folders: string[]
   current: string
   /** The vault's own name, shown above the tree. */
   vault: string
@@ -127,6 +141,8 @@ interface Options {
   onOpen: (path: string, newTab: boolean) => void
   /** Right click on a note. */
   onMenu: (path: string, x: number, y: number) => void
+  /** Right click on a folder, or on the empty space below the tree. */
+  onFolderMenu: (path: string, x: number, y: number) => void
 }
 
 let latest: Options | null = null
@@ -184,7 +200,7 @@ export function renderSidebar(options: Options) {
 
   const list = document.createElement("ul")
   list.className = "nib-tree"
-  for (const node of buildTree(options.notes)) list.appendChild(item(node, options))
+  for (const node of buildTree(options.notes, options.folders)) list.appendChild(item(node, options))
 
   const heading = document.createElement("div")
   heading.className = "nib-tree-heading nib-vault-heading"
@@ -210,6 +226,12 @@ export function renderSidebar(options: Options) {
   const tree = document.createElement("div")
   tree.className = "nib-tree-pane"
   tree.append(heading, list)
+  // The empty space below the tree is the vault's own root, which is how a
+  // folder gets made when there is no folder to make it in.
+  tree.addEventListener("contextmenu", (event) => {
+    event.preventDefault()
+    options.onFolderMenu("", event.clientX, event.clientY)
+  })
 
   host.replaceChildren(tree, backlinkSection(options))
 
@@ -251,6 +273,11 @@ function item(node: TreeNode, options: Options): HTMLLIElement {
     else expanded.add(node.path)
     writeStored(expandedKey(), [...expanded])
     if (latest) renderSidebar(latest)
+  })
+  row.addEventListener("contextmenu", (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    options.onFolderMenu(node.path, event.clientX, event.clientY)
   })
   li.appendChild(row)
 
@@ -323,6 +350,9 @@ function openOn(row: HTMLElement, path: string, options: Options) {
   })
   row.addEventListener("contextmenu", (event) => {
     event.preventDefault()
+    // Or it reaches the pane behind, whose menu is the folder's and would
+    // open second, replacing this one.
+    event.stopPropagation()
     options.onMenu(path, event.clientX, event.clientY)
   })
 }

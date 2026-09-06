@@ -103,6 +103,22 @@ fn delete_note(path: String, notes: State<'_, Notes>) -> Result<(), String> {
 }
 
 #[tauri::command]
+fn list_folders(notes: State<'_, Notes>) -> Result<Vec<String>, String> {
+    vault(&notes).folders().map_err(fail)
+}
+
+#[tauri::command]
+fn create_folder(path: String, notes: State<'_, Notes>) -> Result<(), String> {
+    vault(&notes).create_folder(&path).map_err(fail)
+}
+
+/// Removes what is in it too. Asking first is the front end's job.
+#[tauri::command]
+fn delete_folder(path: String, notes: State<'_, Notes>) -> Result<(), String> {
+    vault(&notes).delete_folder(&path).map_err(fail)
+}
+
+#[tauri::command]
 fn rename_note(from: String, to: String, notes: State<'_, Notes>) -> Result<(), String> {
     vault(&notes).rename(&from, &to).map_err(fail)
 }
@@ -211,6 +227,9 @@ fn main() {
             rename_note,
             delete_note,
             reveal_note,
+            list_folders,
+            create_folder,
+            delete_folder,
             search_notes,
             note_links,
             current_vault,

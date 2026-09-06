@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process"
-import { mkdir, readdir, readFile, rename, stat, unlink, writeFile } from "node:fs/promises"
+import { mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from "node:fs/promises"
 import { dirname, relative, resolve, sep } from "node:path"
 import { promisify } from "node:util"
 import type { Plugin } from "vite"
@@ -36,6 +36,24 @@ export function vault(root: string): Plugin {
     } catch {
       return null
     }
+  }
+
+  /**
+   * Every folder in the vault, as vault-relative paths.
+   *
+   * Reported rather than inferred from where the notes are: a folder with
+   * nothing in it is still a folder.
+   */
+  async function listFolders(dir: string): Promise<string[]> {
+    const found: string[] = []
+    for (const entry of await readdir(dir, { withFileTypes: true })) {
+      if (entry.name.startsWith(".") || entry.name === "node_modules") continue
+      if (!entry.isDirectory()) continue
+      const abs = resolve(dir, entry.name)
+      found.push(relative(rootDir, abs))
+      found.push(...(await listFolders(abs)))
+    }
+    return found
   }
 
   /** Every note in the vault, as vault-relative paths. */
@@ -133,6 +151,47 @@ export function vault(root: string): Plugin {
   return {
     name: "vault",
     configureServer(server) {
+      server.middlewares.use("/api/dir", async (req, res) => {
+        const url = new URL(req.url ?? "/", "http://localhost")
+        const relative = url.searchParams.get("path") ?? ""
+        // A folder, unlike a note, has no extension to check, so the guard
+        // is the resolved path staying under the root -- and the root
+        // itself is not a folder this can be asked to make or remove.
+        const abs = relative.trim() ? resolve(rootDir, relative) : null
+        if (!abs || (abs !== rootDir && !abs.startsWith(rootDir + sep)) || abs === rootDir) {
+          res.statusCode = 400
+          res.end("bad path")
+          return
+        }
+
+        try {
+          if (req.method === "PUT") {
+            if (await stat(abs).then(() => true, () => false)) {
+              res.statusCode = 409
+              res.end("already there")
+              return
+            }
+            await mkdir(abs, { recursive: true })
+            res.statusCode = 204
+            res.end()
+            return
+          }
+          if (req.method === "DELETE") {
+            // Recursive: a folder of notes is deleted as a folder. Asking
+            // first is the front end's job.
+            await rm(abs, { recursive: true, force: true })
+            res.statusCode = 204
+            res.end()
+            return
+          }
+          res.statusCode = 405
+          res.end("method not allowed")
+        } catch (err) {
+          res.statusCode = 500
+          res.end(String(err))
+        }
+      })
+
       server.middlewares.use("/api/rename", async (req, res) => {
         const chunks: Buffer[] = []
         for await (const chunk of req) chunks.push(chunk as Buffer)
@@ -195,6 +254,11 @@ export function vault(root: string): Plugin {
           res.statusCode = 500
           res.end(JSON.stringify({ error: String(err) }))
         }
+      })
+
+      server.middlewares.use("/api/folders", async (_req, res) => {
+        res.setHeader("Content-Type", "application/json")
+        res.end(JSON.stringify((await listFolders(rootDir)).sort()))
       })
 
       server.middlewares.use("/api/notes", async (_req, res) => {
