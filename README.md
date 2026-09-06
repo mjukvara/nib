@@ -22,8 +22,13 @@ bun run desktop        # tauri dev
 bun run desktop:build  # a bundled application
 ```
 
-The bundle targets are `deb` and `rpm`, which are around 5MB because they
-depend on the system's WebKitGTK rather than carrying it.
+The bundle targets are `deb` and `rpm` on Linux and `nsis` on Windows. Each
+platform builds the targets that apply to it and skips the rest without
+complaining, so one list serves all of them.
+
+The Linux packages are around 5MB because they depend on the system's
+WebKitGTK rather than carrying it. The Windows installer is around 2.5MB for
+the same reason: it expects the WebView2 runtime rather than bundling one.
 
 An AppImage is not built. It would have to bundle that stack to be
 self-contained -- 90MB of `libwebkit2gtk` alone, and 104MB compressed -- for
@@ -54,6 +59,13 @@ sudo dnf install webkit2gtk4.1-devel libsoup3-devel gtk3-devel \
 Debian and Ubuntu want `libwebkit2gtk-4.1-dev`, `libsoup-3.0-dev`,
 `libgtk-3-dev`, `librsvg2-dev` and `libssl-dev`. Without them `cargo` fails
 at `pkg-config`, before compiling anything.
+
+On Windows the webview is WebView2, which Windows 11 and current Windows 10
+already carry, so there is nothing to install for it. What is needed is the
+MSVC toolchain -- a `rustup` default of `x86_64-pc-windows-msvc`, and the
+Visual Studio C++ build tools it links against. `icons/icon.ico` is needed
+too, and is in the repository: `tauri-build` refuses to start without one
+here, since every Windows executable carries its icon as a resource.
 
 The desktop app opens the last vault it was pointed at; "change" beside the
 vault's name in the sidebar picks another directory. Failing that it reads

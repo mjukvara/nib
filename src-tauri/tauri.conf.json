@@ -28,7 +28,8 @@
     "active": true,
     "targets": [
       "deb",
-      "rpm"
+      "rpm",
+      "nsis"
     ],
     "icon": [
       "icons/32x32.png",
