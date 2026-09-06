@@ -143,6 +143,8 @@ interface Options {
   onMenu: (path: string, x: number, y: number) => void
   /** Right click on a folder, or on the empty space below the tree. */
   onFolderMenu: (path: string, x: number, y: number) => void
+  /** A note dragged onto a folder; the vault's root is "". */
+  onMove: (note: string, folder: string) => void
 }
 
 let latest: Options | null = null
@@ -232,6 +234,9 @@ export function renderSidebar(options: Options) {
     event.preventDefault()
     options.onFolderMenu("", event.clientX, event.clientY)
   })
+  // Dropping on the space below the tree moves a note to the vault's root,
+  // which is otherwise somewhere a note can be dragged out of but not into.
+  acceptDrops(tree, "", options)
 
   host.replaceChildren(tree, backlinkSection(options))
 
@@ -257,6 +262,13 @@ function item(node: TreeNode, options: Options): HTMLLIElement {
     row.textContent = stripExtension(node.name)
     if (node.path === options.current) row.classList.add("is-current")
     openOn(row, node.path, options)
+    // Dragging a note is how it is moved. The path travels as plain text,
+    // which is what a drop handler can read back.
+    row.draggable = true
+    row.addEventListener("dragstart", (event) => {
+      event.dataTransfer?.setData("text/plain", node.path)
+      if (event.dataTransfer) event.dataTransfer.effectAllowed = "move"
+    })
     li.appendChild(row)
     return li
   }
@@ -279,6 +291,7 @@ function item(node: TreeNode, options: Options): HTMLLIElement {
     event.stopPropagation()
     options.onFolderMenu(node.path, event.clientX, event.clientY)
   })
+  acceptDrops(row, node.path, options)
   li.appendChild(row)
 
   if (isOpen) {
@@ -354,5 +367,26 @@ function openOn(row: HTMLElement, path: string, options: Options) {
     // open second, replacing this one.
     event.stopPropagation()
     options.onMenu(path, event.clientX, event.clientY)
+  })
+}
+
+/** Let a note be dropped on `element` to move it into `folder`. */
+function acceptDrops(element: HTMLElement, folder: string, options: Options) {
+  const mark = (on: boolean) => element.classList.toggle("is-drop-target", on)
+
+  element.addEventListener("dragover", (event) => {
+    // Without this the drop never happens: the default is to refuse.
+    event.preventDefault()
+    event.stopPropagation()
+    if (event.dataTransfer) event.dataTransfer.dropEffect = "move"
+    mark(true)
+  })
+  element.addEventListener("dragleave", () => mark(false))
+  element.addEventListener("drop", (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    mark(false)
+    const note = event.dataTransfer?.getData("text/plain")
+    if (note) options.onMove(note, folder)
   })
 }

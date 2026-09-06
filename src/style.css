@@ -677,3 +677,13 @@ body.nib-with-sidebar #tabs { left: 15rem; padding-left: 0.35rem; }
   outline: none;
 }
 .nib-ask-field:focus { border-color: var(--accent); }
+
+/* Where a dragged note would land. */
+.nib-tree-dir.is-drop-target,
+.nib-tree-pane.is-drop-target {
+  background: var(--code-bg);
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+  border-radius: 4px;
+}
+.nib-tree-file[draggable="true"] { cursor: grab; }

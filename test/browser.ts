@@ -1063,6 +1063,59 @@ try {
     JSON.stringify(await page.locator(".nib-menu-item").allTextContents()),
   )
 
+  // Dragging a note onto a folder moves it, and the links naming it follow.
+  const DRAGGED = "browser-check-dragged"
+  const POINTER = "browser-check-pointer"
+  for (const f of [`${VAULT}/${DRAGGED}.md`, `${VAULT}/${POINTER}.md`, `${shelfDir}/${DRAGGED}.md`]) {
+    if (existsSync(f)) unlinkSync(f)
+  }
+  await page.keyboard.press("Control+o")
+  await page.waitForTimeout(250)
+  await page.keyboard.type(DRAGGED)
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(500)
+  await page.keyboard.type("moved about")
+  await page.waitForTimeout(1300)
+
+  await page.keyboard.press("Control+o")
+  await page.waitForTimeout(250)
+  await page.keyboard.type(POINTER)
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(500)
+  await page.keyboard.type(`points at [[${DRAGGED}]]`)
+  await page.waitForTimeout(1300)
+
+  await page.dragAndDrop(
+    `.nib-tree-file:text-is("${DRAGGED}")`,
+    `.nib-tree-dir:has-text("${SHELF}")`,
+  )
+  await page.waitForTimeout(1200)
+  check(
+    existsSync(`${shelfDir}/${DRAGGED}.md`) && !existsSync(`${VAULT}/${DRAGGED}.md`),
+    "dragging a note onto a folder moves it",
+  )
+  check(
+    readFileSync(`${VAULT}/${POINTER}.md`, "utf8") === `points at [[${DRAGGED}]]`,
+    "a link naming it still names it",
+    readFileSync(`${VAULT}/${POINTER}.md`, "utf8"),
+  )
+
+  // And back out, onto the space below the tree, which is the vault's root.
+  await page.dragAndDrop(`.nib-tree-file:text-is("${DRAGGED}")`, ".nib-tree-pane", {
+    targetPosition: { x: 60, y: 300 },
+  })
+  await page.waitForTimeout(1200)
+  check(
+    existsSync(`${VAULT}/${DRAGGED}.md`) && !existsSync(`${shelfDir}/${DRAGGED}.md`),
+    "and dropping below the tree moves it back to the root",
+  )
+  for (const f of [`${VAULT}/${DRAGGED}.md`, `${VAULT}/${POINTER}.md`]) {
+    if (existsSync(f)) unlinkSync(f)
+  }
+  await page.waitForTimeout(400)
+
+  await page.locator(".nib-tree-dir", { hasText: SHELF }).click({ button: "right" })
+  await page.waitForTimeout(250)
   await page.locator(".nib-menu-item", { hasText: "Delete folder" }).click()
   await page.waitForTimeout(300)
   const asked = (await page.locator(".nib-confirm-text").textContent()) ?? ""

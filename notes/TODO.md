@@ -77,6 +77,9 @@ feels right.
       where you were
 - [x] Make and remove folders from the tree's context menu; the empty space
       below the tree is the vault's own root
+- [x] Drag a note onto a folder to move it. Links naming it follow, since
+      moving a note is renaming it
+- [ ] Dragging a folder into another folder
 - [x] Quick switcher on `Mod-o`: fuzzy match over the index, weighted by
       how recently a note was opened. `Enter` opens, and a name that
       matches nothing offers to create it

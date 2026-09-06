@@ -153,37 +153,53 @@ async function renameCurrent(title: string) {
   const target = title.includes("/") ? `${title}.md` : `${folder}${title}.md`
   if (target === currentNote) return
 
+  if (!(await moveNote(currentNote, target))) showTitle(titleOf(currentNote))
+  view.focus()
+}
+
+/**
+ * Move a note, which is renaming it and also what dragging it somewhere is.
+ *
+ * Everything that knew it under the old name follows: the links pointing at
+ * it, its tab, its remembered position, its place in the history. Returns
+ * whether it moved.
+ */
+async function moveNote(from: string, to: string): Promise<boolean> {
+  if (from === to) return false
+
   try {
-    // The pending save belongs to the old name, and would recreate it.
-    await flushSave()
-    await renameNote(currentNote, target)
+    // A pending save belongs to the old name, and would recreate it.
+    if (from === currentNote) await flushSave()
+    await renameNote(from, to)
   } catch (err) {
     status(String(err), "error")
-    showTitle(titleOf(currentNote))
-    return
+    return false
   }
 
-  const updated = await repointLinks(currentNote, target)
+  const updated = await repointLinks(from, to)
 
-  positionRenamed(currentNote, target)
-  noteRenamed(currentNote, target)
-  const held = states.get(currentNote)
-  states.delete(currentNote)
-  if (held) states.set(target, held)
-  stamps.set(target, null)
-  stamps.delete(currentNote)
-  tabs = tabs.map((tab) => (tab === currentNote ? target : tab))
-  currentNote = target
-  showTabs(tabs, target)
-  loadedNote = target
-  // `replaceState` rather than assigning the hash: assigning it would fire
-  // hashchange and reload a note that is already open.
-  window.history.replaceState(null, "", `#${encodeURIComponent(target)}`)
+  positionRenamed(from, to)
+  noteRenamed(from, to)
+  const held = states.get(from)
+  states.delete(from)
+  if (held) states.set(to, held)
+  stamps.delete(from)
+  stamps.set(to, null)
+  tabs = tabs.map((tab) => (tab === from ? to : tab))
 
-  showTitle(titleOf(target))
-  status(updated ? `${target} - ${updated} link${updated === 1 ? "" : "s"} updated` : target)
+  if (from === currentNote) {
+    currentNote = to
+    loadedNote = to
+    // `replaceState` rather than assigning the hash: assigning it would fire
+    // hashchange and reload a note that is already open.
+    window.history.replaceState(null, "", `#${encodeURIComponent(to)}`)
+    showTitle(titleOf(to))
+  }
+
+  showTabs(tabs, currentNote)
+  status(updated ? `${to} - ${updated} link${updated === 1 ? "" : "s"} updated` : to)
   await refreshIndex()
-  view.focus()
+  return true
 }
 
 /**
@@ -387,6 +403,15 @@ function noteMenu(path: string, x: number, y: number) {
       : []),
     { label: "Delete", destructive: true, run: () => void removeNote(path) },
   ])
+}
+
+/** A note dragged onto a folder keeps its name and changes its path. */
+async function dropInto(note: string, folder: string) {
+  const name = note.split("/").pop()
+  if (!name) return
+  const target = folder ? `${folder}/${name}` : name
+  if (target === note) return
+  await moveNote(note, target)
 }
 
 /**
@@ -648,6 +673,7 @@ function drawSidebar() {
     },
     onMenu: (path, x, y) => noteMenu(path, x, y),
     onFolderMenu: (path, x, y) => folderMenu(path, x, y),
+    onMove: (note, folder) => void dropInto(note, folder),
   })
 }
 
