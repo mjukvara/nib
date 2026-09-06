@@ -358,7 +358,7 @@ async function showSwitcher() {
     // The note already on screen is the least useful thing to offer, and it
     // is always the newest entry, so it would otherwise sit at the top.
     recent: recentNotes().filter((note) => note !== currentNote),
-    onPick: (path, newTab) => openNote(path, newTab),
+    onPick: (path, newTab) => (newTab ? openNote(path, true) : void createNote(path)),
     onClose: () => view.focus(),
   })
 }
@@ -415,7 +415,27 @@ async function newNoteIn(folder: string) {
     "Create",
   )
   if (!name) return
-  openNote(`${folder ? `${folder}/` : ""}${name}.md`)
+  await createNote(`${folder ? `${folder}/` : ""}${name}.md`)
+}
+
+/**
+ * Write an empty note and open it.
+ *
+ * Asking for a note is asking for it to exist. Following a link to one that
+ * does not is not, which is why that stays lazy: looking at a link should
+ * not leave a file behind.
+ */
+async function createNote(path: string) {
+  if (!knownNotes.includes(path)) {
+    try {
+      stamps.set(path, await saveNote(path, "", null))
+      await refreshIndex()
+    } catch (err) {
+      status(String(err), "error")
+      return
+    }
+  }
+  openNote(path)
 }
 
 async function newFolderIn(parent: string) {

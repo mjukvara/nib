@@ -322,12 +322,39 @@ await page.waitForTimeout(500)
 const opened = decodeURIComponent(page.url().split("#")[1] ?? "")
 check(opened === `${PROBE}.md`, "creating opens the new note", opened)
 check(
+  (await page.locator(".nib-tree-file").allTextContents()).includes(PROBE),
+  "and shows in the tree before anything is typed into it",
+  JSON.stringify(await page.locator(".nib-tree-file").allTextContents()),
+)
+// Asking for a note creates it; arriving at one that is not there does
+// not. This named a probe that had been renamed away, so it was passing
+// on a note nothing could have created.
+const UNWRITTEN = "browser-check-never-written"
+// Self-clearing: a run that left one behind would make the next one pass
+// or fail on the leftover rather than on what it is checking.
+if (existsSync(`${VAULT}/${UNWRITTEN}.md`)) unlinkSync(`${VAULT}/${UNWRITTEN}.md`)
+await page.evaluate((name) => {
+  location.hash = encodeURIComponent(`${name}.md`)
+}, UNWRITTEN)
+await page.waitForTimeout(700)
+const listed = await (await page.request.get(`${APP_URL}api/notes`)).json()
+check(
+  !listed.includes(`${UNWRITTEN}.md`),
+  "arriving at a note that is not there leaves no file behind",
+  JSON.stringify(listed.filter((n: string) => n.startsWith("browser-check"))),
+)
+check(
   (await page.textContent("#status"))?.includes("(new)") === true,
-  "a note that does not exist yet is marked new",
+  "and says so",
   (await page.textContent("#status")) ?? "",
 )
-const listed = await (await page.request.get(`${APP_URL}api/notes`)).json()
-check(!listed.includes("Scratch note.md"), "opening it did not write a file", JSON.stringify(listed))
+// Back to the probe: that detour made this the most recently opened note,
+// which the recency checks further down are about to ask about.
+await page.evaluate((name) => {
+  location.hash = encodeURIComponent(`${name}.md`)
+}, PROBE)
+await page.waitForTimeout(600)
+if (existsSync(`${VAULT}/${UNWRITTEN}.md`)) unlinkSync(`${VAULT}/${UNWRITTEN}.md`)
 
 // A note created since the palette last opened has to show up in it, and a
 // note opened a moment ago has to rank above one that was not.
@@ -335,7 +362,7 @@ check(!listed.includes("Scratch note.md"), "opening it did not write a file", JS
 try {
   await page.keyboard.type("written by the browser check")
   await page.waitForTimeout(1200) // past the autosave debounce
-  check(existsSync(probeFile), "editing a new note writes it")
+  check(existsSync(probeFile), "the note is on disk")
 
   // Behaviour that comes from lang-markdown rather than from this code, so
   // worth pinning: it would go unnoticed if a config change dropped it.
