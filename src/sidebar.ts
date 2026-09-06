@@ -291,7 +291,6 @@ function item(node: TreeNode, options: Options): HTMLLIElement {
     event.stopPropagation()
     options.onFolderMenu(node.path, event.clientX, event.clientY)
   })
-  acceptDrops(row, node.path, options)
   li.appendChild(row)
 
   if (isOpen) {
@@ -300,6 +299,11 @@ function item(node: TreeNode, options: Options): HTMLLIElement {
     for (const child of node.children) children.appendChild(item(child, options))
     li.appendChild(children)
   }
+
+  // The whole block, not just the row: an open folder's contents are part of
+  // it, and dragging over them meant dropping past the folder into whatever
+  // was behind -- the vault's root.
+  acceptDrops(li, node.path, options)
   return li
 }
 
@@ -370,22 +374,40 @@ function openOn(row: HTMLElement, path: string, options: Options) {
   })
 }
 
+/**
+ * Where a drop would land, marked in one place only.
+ *
+ * Folders nest, so more than one target contains the pointer at once. Held
+ * centrally rather than toggled per element, or an outer one stays lit after
+ * the pointer has moved into an inner one.
+ */
+let dropTarget: HTMLElement | null = null
+
+function markDrop(element: HTMLElement | null) {
+  if (dropTarget === element) return
+  dropTarget?.classList.remove("is-drop-target")
+  dropTarget = element
+  element?.classList.add("is-drop-target")
+}
+
 /** Let a note be dropped on `element` to move it into `folder`. */
 function acceptDrops(element: HTMLElement, folder: string, options: Options) {
-  const mark = (on: boolean) => element.classList.toggle("is-drop-target", on)
-
   element.addEventListener("dragover", (event) => {
-    // Without this the drop never happens: the default is to refuse.
+    // Without this the drop never happens: the default is to refuse. The
+    // innermost target claims it, which is the folder being pointed at.
     event.preventDefault()
     event.stopPropagation()
     if (event.dataTransfer) event.dataTransfer.dropEffect = "move"
-    mark(true)
+    markDrop(element)
   })
-  element.addEventListener("dragleave", () => mark(false))
+  element.addEventListener("dragleave", (event) => {
+    // Moving between an element's own children is not leaving it.
+    if (!element.contains(event.relatedTarget as Node | null)) markDrop(null)
+  })
   element.addEventListener("drop", (event) => {
     event.preventDefault()
     event.stopPropagation()
-    mark(false)
+    markDrop(null)
     const note = event.dataTransfer?.getData("text/plain")
     if (note) options.onMove(note, folder)
   })

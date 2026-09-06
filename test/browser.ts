@@ -1094,10 +1094,27 @@ try {
     existsSync(`${shelfDir}/${DRAGGED}.md`) && !existsSync(`${VAULT}/${DRAGGED}.md`),
     "dragging a note onto a folder moves it",
   )
+  // Back out first, so the next check starts from the root.
+  await page.dragAndDrop(`.nib-tree-file:text-is("${DRAGGED}")`, ".nib-tree-pane", {
+    targetPosition: { x: 60, y: 300 },
+  })
+  await page.waitForTimeout(1200)
   check(
     readFileSync(`${VAULT}/${POINTER}.md`, "utf8") === `points at [[${DRAGGED}]]`,
     "a link naming it still names it",
     readFileSync(`${VAULT}/${POINTER}.md`, "utf8"),
+  )
+
+  // Dropping over an open folder's contents is dropping into that folder,
+  // not past it onto the vault's root behind.
+  const inFolder = page.locator(`.nib-tree-file:text-is("inside")`)
+  await inFolder.scrollIntoViewIfNeeded()
+  await page.dragAndDrop(`.nib-tree-file:text-is("${DRAGGED}")`, `.nib-tree-file:text-is("inside")`)
+  await page.waitForTimeout(1200)
+  check(
+    existsSync(`${shelfDir}/${DRAGGED}.md`),
+    "dropping over an open folder's contents lands in that folder",
+    existsSync(`${VAULT}/${DRAGGED}.md`) ? "went to the root instead" : "not where expected",
   )
 
   // And back out, onto the space below the tree, which is the vault's root.
