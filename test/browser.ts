@@ -449,8 +449,8 @@ try {
     JSON.stringify(flattened),
   )
 
-  // Tab on ordinary text indents the line, rather than leaving the note for
-  // whatever the browser thinks is focusable next.
+  // Tab on ordinary text types an indent at the cursor, rather than shifting
+  // the line or leaving the note for whatever is focusable next.
   await page.evaluate(() => {
     const view = (window as any).__view
     view.dispatch({
@@ -461,7 +461,7 @@ try {
   })
   await page.keyboard.press("Tab")
   await page.waitForTimeout(150)
-  const indented = await page.evaluate(() => {
+  const typed = await page.evaluate(() => {
     const view = (window as any).__view
     return {
       doc: view.state.doc.toString(),
@@ -469,14 +469,43 @@ try {
       focused: view.hasFocus,
     }
   })
-  check(indented.doc === "    a paragraph", "Tab indents a plain line", JSON.stringify(indented.doc))
-  check(indented.focused, "and the note keeps focus")
-  check(indented.head === 7, "and the cursor keeps its place in the text", `${indented.head}`)
+  check(typed.doc === "a p    aragraph", "Tab types an indent at the cursor", JSON.stringify(typed.doc))
+  check(typed.focused, "and the note keeps focus")
+  check(typed.head === 7, "and the cursor is left after it", `${typed.head}`)
 
+  // A selection is the other reading: there the whole block shifts.
+  await page.evaluate(() => {
+    const view = (window as any).__view
+    const text = "first\nsecond"
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: text },
+      selection: { anchor: 0, head: text.length },
+    })
+    view.focus()
+  })
+  await page.keyboard.press("Tab")
+  await page.waitForTimeout(150)
+  const shifted = await page.evaluate(() => (window as any).__view.state.doc.toString())
+  check(
+    shifted === "    first\n    second",
+    "Tab shifts every line of a selection",
+    JSON.stringify(shifted),
+  )
+
+  // Backwards there is nothing at the cursor to take away, so Shift-Tab is
+  // the line's own indent going.
+  await page.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: "    indented" },
+      selection: { anchor: 12 },
+    })
+    view.focus()
+  })
   await page.keyboard.press("Shift+Tab")
   await page.waitForTimeout(150)
-  const unindented = await page.evaluate(() => (window as any).__view.state.doc.toString())
-  check(unindented === "a paragraph", "Shift-Tab takes it back out", JSON.stringify(unindented))
+  const outdented = await page.evaluate(() => (window as any).__view.state.doc.toString())
+  check(outdented === "indented", "Shift-Tab outdents a plain line", JSON.stringify(outdented))
 
   // Against the left margin there is nothing to do, and the keypress still
   // has to be swallowed or focus leaves on the one that does nothing.

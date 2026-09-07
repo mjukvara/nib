@@ -2,11 +2,15 @@ import { ChangeSet, type ChangeSpec, type EditorState, type Line } from "@codemi
 import { EditorView } from "@codemirror/view"
 
 /**
- * Tab indents the line, and on a list item it nests the item.
+ * Tab indents, and on a list item it nests the item.
  *
- * Nesting a list item is not the same as adding whitespace: a child has to
- * line up with where the content of the item above starts, and an ordered
- * list that gains or loses an item has to be numbered again.
+ * What it indents depends on what is selected. A selection is a block of
+ * lines, and every line in it shifts. A bare cursor is not a block: on
+ * ordinary text the indent is typed at the cursor, like any other character.
+ * A list item is the exception either way, since nesting one is not the same
+ * as adding whitespace -- a child has to line up with where the content of
+ * the item above starts, and an ordered list that gains or loses an item has
+ * to be numbered again.
  *
  * Every Tab is consumed, including the ones that turn out to have nothing to
  * do -- Shift-Tab against the left margin. The alternative is the browser
@@ -152,11 +156,9 @@ function reindent(view: EditorView, forward: boolean): boolean {
   const lone = state.selection.ranges.length === 1 && state.selection.main.empty
 
   for (const range of state.selection.ranges) {
-    // An explicit selection is a block to indent; without one it is the line
-    // the cursor is on, list item or not. Four spaces of it is an indented
-    // code block as far as markdown is concerned, which is the price of Tab
-    // meaning what it does everywhere else rather than leaving for the next
-    // thing that can hold focus.
+    // An explicit selection is a block of lines to shift. Without one there
+    // is no block, so on anything but a list item the indent is simply typed
+    // where the cursor is.
     const selecting = !range.empty
 
     const first = state.doc.lineAt(range.from).number
@@ -167,8 +169,8 @@ function reindent(view: EditorView, forward: boolean): boolean {
       const line = state.doc.line(number)
       const item = LIST_ITEM.exec(line.text)
       // A blank line inside a selection is left alone rather than given
-      // trailing whitespace; one the cursor is sitting on is being written on
-      // and is indented like any other.
+      // trailing whitespace. One the cursor is sitting on is being written
+      // on, and takes the indent like any other line.
       if (!item && selecting && !line.text.trim()) continue
 
       handled = true
@@ -176,6 +178,16 @@ function reindent(view: EditorView, forward: boolean): boolean {
       const current = leadingSpace(line.text)
 
       if (!item) {
+        // Nothing selected: an indent typed at the cursor, wherever in the
+        // line that is. Shifting the whole line is what a selection asks for.
+        if (!selecting && forward) {
+          changes.push({ from: range.head, to: range.head, insert: " ".repeat(LIST_INDENT) })
+          if (lone) caret = range.head + LIST_INDENT
+          continue
+        }
+
+        // Backwards there is nothing at the cursor to take away again, so it
+        // is the line's own indent that goes.
         const target = forward ? current + LIST_INDENT : Math.max(0, current - LIST_INDENT)
         if (target !== current) {
           changes.push({ from: line.from, to: line.from + current, insert: " ".repeat(target) })

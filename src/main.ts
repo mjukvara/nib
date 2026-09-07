@@ -710,9 +710,9 @@ function buildState(doc: string) {
       // a list has to sit above that.
       Prec.highest(keymap.of([emptyItemOutdent])),
       keymap.of([
-        // Tab nests list items and indents anything else. It takes every
-        // Tab, so focus stays in the note instead of moving to whatever the
-        // browser thinks is next.
+        // Tab nests list items, shifts a selection, and otherwise types an
+        // indent at the cursor. It takes every Tab, so focus stays in the
+        // note instead of moving to whatever the browser thinks is next.
         indentListItem,
       ]),
       keymap.of([...defaultKeymap, ...historyKeymap]),
