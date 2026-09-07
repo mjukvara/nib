@@ -1395,6 +1395,79 @@ check(
 check(after.top > 0, "the note reopens scrolled, not at the top", `${Math.round(after.top)}`)
 check(scrolledTo > 0, "the probe actually scrolled", `top ${Math.round(scrolledTo)}`)
 
+// The window is named after the note showing, which is how a taskbar or a
+// row of browser tabs tells one note from another.
+const shownNote = await page.locator("#note-title").inputValue()
+check(
+  (await page.title()) === `nib - ${shownNote}`,
+  "the window is named after the note",
+  await page.title(),
+)
+
+// Clicking where there is no editor to hit. The column is narrower than the
+// window, so most of what looks like the note is padding around it.
+const MARGIN = "browser-check-margin"
+const marginFile = `${VAULT}/${MARGIN}.md`
+if (existsSync(marginFile)) unlinkSync(marginFile)
+try {
+  await page.keyboard.press("Control+o")
+  await page.waitForTimeout(250)
+  await page.keyboard.type(MARGIN)
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(500)
+  await page.keyboard.type("first line\nsecond line\nthird line")
+  await page.waitForTimeout(900)
+
+  check((await page.title()) === `nib - ${MARGIN}`, "and follows the note that opens", await page.title())
+
+  const box = await page.evaluate(() => {
+    const r = (window as any).__view.contentDOM.getBoundingClientRect()
+    return { left: r.left, bottom: r.bottom }
+  })
+
+  // At the top and unfocused first, so landing at the end cannot be where
+  // the caret already was.
+  await page.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({ selection: { anchor: 0 } })
+    view.contentDOM.blur()
+  })
+  await page.mouse.click(box.left + 60, box.bottom + 120)
+  await page.waitForTimeout(200)
+  const below = await page.evaluate(() => {
+    const view = (window as any).__view
+    return {
+      head: view.state.selection.main.head,
+      end: view.state.doc.length,
+      focused: view.hasFocus,
+    }
+  })
+  check(below.head === below.end, "clicking below the note goes to its end", `${below.head} of ${below.end}`)
+  check(below.focused, "and leaves the editor focused")
+
+  // Beside a line: the padding either side of the column is still that line.
+  const secondLineY = await page.evaluate(
+    () => (window as any).__view.coordsAtPos((window as any).__view.state.doc.line(2).from).top + 6,
+  )
+  await page.mouse.click(box.left - 12, secondLineY)
+  await page.waitForTimeout(200)
+  const beside = await page.evaluate(() => {
+    const view = (window as any).__view
+    return { head: view.state.selection.main.head, want: view.state.doc.line(2).from }
+  })
+  check(beside.head === beside.want, "clicking beside a line goes to that line", `${beside.head} vs ${beside.want}`)
+
+  // The title is not margin: it has its own idea of what a click means.
+  await page.locator("#note-title").click()
+  await page.waitForTimeout(200)
+  check(
+    await page.evaluate(() => document.activeElement?.id === "note-title"),
+    "clicking the title still puts the cursor there",
+  )
+} finally {
+  if (existsSync(marginFile)) unlinkSync(marginFile)
+}
+
 await browser.close()
 console.log(failures.length ? `\n${failures.length} failing` : "\nall checks passed")
 process.exit(failures.length ? 1 : 0)
