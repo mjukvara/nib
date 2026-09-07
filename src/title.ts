@@ -1,10 +1,12 @@
 /**
- * The note's name, above the note, editable.
+ * The note's name, above the note, editable, and what the window is called.
  *
  * A note's title is its filename, so editing the title renames the file.
  * Committing on blur as well as on Enter means the change is not lost by
  * clicking away, and Escape puts it back.
  */
+
+import { nameWindow } from "./backend"
 
 interface Options {
   onRename: (title: string) => void
@@ -41,6 +43,7 @@ export function mountTitle({ onRename }: Options) {
 
 export function showTitle(name: string) {
   committed = name
+  void nameWindow(name ? `nib - ${name}` : "nib")
   // Not while it is being edited: that would overwrite what is being typed
   // when the index refreshes underneath.
   if (field && document.activeElement !== field) field.value = name

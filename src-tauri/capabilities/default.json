@@ -22,6 +22,10 @@
         }
       ]
     },
-    "dialog:allow-open"
+    "dialog:allow-open",
+    {
+      "identifier": "core:window:allow-set-title",
+      "comment": "The window is named after the note showing. core:default carries the getter but not this."
+    }
   ]
 }

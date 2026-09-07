@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core"
+import { getCurrentWindow } from "@tauri-apps/api/window"
 import { open as openDialog } from "@tauri-apps/plugin-dialog"
 import { openUrl } from "@tauri-apps/plugin-opener"
 
@@ -182,4 +183,16 @@ export async function chooseVault(): Promise<string | null> {
   const picked = await openDialog({ directory: true, multiple: false, title: "Open vault" })
   if (typeof picked !== "string") return null
   return invoke<string>("set_vault", { path: picked })
+}
+
+/**
+ * Name the window after the note showing.
+ *
+ * `document.title` is what a browser tab reads. The app's window is a native
+ * one whose title the webview's does not reach, so it is set through Tauri
+ * as well, rather than staying at the name the config gave it.
+ */
+export async function nameWindow(title: string): Promise<void> {
+  document.title = title
+  if (desktop) await getCurrentWindow().setTitle(title)
 }
