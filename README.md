@@ -6,6 +6,29 @@ cursor is elsewhere and comes back the moment it reaches the text.
 The roadmap is `notes/TODO.md`, which is also the note the editor opens by
 default and the file the browser checks are run against.
 
+## Installing it on a new machine
+
+```sh
+git clone <this repo> nib && cd nib
+./install.sh
+```
+
+`install.sh` is for Linux. It installs the build dependencies with `dnf`,
+`apt` or `pacman`, installs `bun` and `rust` into your home directory if
+they are missing, builds, and hands the resulting `deb` or `rpm` to the
+package manager. It asks for `sudo` twice: once for the dependencies, once
+for the package.
+
+`./install.sh --local` skips the package and installs the binary, its icons
+and a desktop entry under `~/.local` instead, which needs root only for the
+dependencies -- and `./install.sh --deps` stops after those, for when you
+only want to build.
+
+On Windows there is no script: what a build needs there is the MSVC
+toolchain and the Visual Studio C++ build tools, and the bundle it leaves
+behind is an installer rather than a package -- see "Running it as a
+desktop app" below.
+
 ## Running it in a browser
 
 ```sh
@@ -48,8 +71,8 @@ Bundles built here link against this machine's libraries, so they run on
 this distribution and ones no older. Building somewhere older is what makes
 them portable -- see the note in `notes/TODO.md`.
 
-Tauri links against the system webview, which has to be installed first.
-On Fedora:
+Tauri links against the system webview, which has to be installed first --
+`./install.sh --deps` does this, or by hand on Fedora:
 
 ```sh
 sudo dnf install webkit2gtk4.1-devel libsoup3-devel gtk3-devel \
