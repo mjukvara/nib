@@ -2,11 +2,15 @@ import { ChangeSet, type ChangeSpec, type EditorState, type Line } from "@codemi
 import { EditorView } from "@codemirror/view"
 
 /**
- * Tab indents, and on a list item it nests the item.
+ * Tab indents the line, and on a list item it nests the item.
  *
  * Nesting a list item is not the same as adding whitespace: a child has to
  * line up with where the content of the item above starts, and an ordered
  * list that gains or loses an item has to be numbered again.
+ *
+ * Every Tab is consumed, including the ones that turn out to have nothing to
+ * do -- Shift-Tab against the left margin. The alternative is the browser
+ * taking the keypress and moving focus out of the note mid-sentence.
  */
 
 /** 1 indent, 2 whole marker, 3 number, 4 delimiter, 5 space after. */
@@ -114,12 +118,24 @@ function renumber(state: EditorState, at: number): ChangeSpec[] {
 }
 
 /** Apply `changes`, then fix the numbering they disturbed, as one edit. */
-function dispatchWithNumbering(view: EditorView, changes: ChangeSpec[], at: number, userEvent: string) {
+function dispatchWithNumbering(
+  view: EditorView,
+  changes: ChangeSpec[],
+  at: number,
+  userEvent: string,
+  caret: number | null = null,
+) {
   const { state } = view
   const structural = ChangeSet.of(changes, state.doc.length)
   const after = state.update({ changes: structural }).state
   const numbering = ChangeSet.of(renumber(after, at), after.doc.length)
-  view.dispatch({ changes: structural.compose(numbering), userEvent })
+  view.dispatch({
+    changes: structural.compose(numbering),
+    // `caret` is a position in the document the structural changes left, so
+    // it has to come through the renumbering along with everything else.
+    selection: caret === null ? undefined : { anchor: numbering.mapPos(caret) },
+    userEvent,
+  })
 }
 
 // --- commands -------------------------------------------------------------
@@ -129,11 +145,18 @@ function reindent(view: EditorView, forward: boolean): boolean {
   const changes: ChangeSpec[] = []
   let handled = false
   let touched = 1
+  // Where a single cursor lands afterwards. CodeMirror maps a position at an
+  // insertion to before it, which on a blank line leaves the cursor in front
+  // of the indent it just asked for.
+  let caret: number | null = null
+  const lone = state.selection.ranges.length === 1 && state.selection.main.empty
 
   for (const range of state.selection.ranges) {
-    // An explicit selection is a block to indent, plain lines included.
-    // Without one, only a list item is: indenting a lone paragraph turns it
-    // into a code block, which is not what pressing Tab looks like it does.
+    // An explicit selection is a block to indent; without one it is the line
+    // the cursor is on, list item or not. Four spaces of it is an indented
+    // code block as far as markdown is concerned, which is the price of Tab
+    // meaning what it does everywhere else rather than leaving for the next
+    // thing that can hold focus.
     const selecting = !range.empty
 
     const first = state.doc.lineAt(range.from).number
@@ -143,8 +166,10 @@ function reindent(view: EditorView, forward: boolean): boolean {
     for (let number = first; number <= last; number++) {
       const line = state.doc.line(number)
       const item = LIST_ITEM.exec(line.text)
-      if (!item && !selecting) continue
-      if (!item && !line.text.trim()) continue
+      // A blank line inside a selection is left alone rather than given
+      // trailing whitespace; one the cursor is sitting on is being written on
+      // and is indented like any other.
+      if (!item && selecting && !line.text.trim()) continue
 
       handled = true
       touched = number
@@ -154,6 +179,11 @@ function reindent(view: EditorView, forward: boolean): boolean {
         const target = forward ? current + LIST_INDENT : Math.max(0, current - LIST_INDENT)
         if (target !== current) {
           changes.push({ from: line.from, to: line.from + current, insert: " ".repeat(target) })
+          // The cursor keeps its place in the text, so it moves by as much as
+          // the indent did -- and never back past the indent it now sits
+          // behind, which is where outdenting from inside the whitespace
+          // would otherwise put it.
+          if (lone) caret = Math.max(line.from + target, range.head + target - current)
         }
         continue
       }
@@ -175,7 +205,9 @@ function reindent(view: EditorView, forward: boolean): boolean {
   }
 
   if (!handled) return false
-  if (changes.length) dispatchWithNumbering(view, changes, touched, forward ? "input.indent" : "delete.dedent")
+  if (changes.length) {
+    dispatchWithNumbering(view, changes, touched, forward ? "input.indent" : "delete.dedent", caret)
+  }
   return true
 }
 

@@ -449,6 +449,60 @@ try {
     JSON.stringify(flattened),
   )
 
+  // Tab on ordinary text indents the line, rather than leaving the note for
+  // whatever the browser thinks is focusable next.
+  await page.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: "a paragraph" },
+      selection: { anchor: 3 },
+    })
+    view.focus()
+  })
+  await page.keyboard.press("Tab")
+  await page.waitForTimeout(150)
+  const indented = await page.evaluate(() => {
+    const view = (window as any).__view
+    return {
+      doc: view.state.doc.toString(),
+      head: view.state.selection.main.head,
+      focused: view.hasFocus,
+    }
+  })
+  check(indented.doc === "    a paragraph", "Tab indents a plain line", JSON.stringify(indented.doc))
+  check(indented.focused, "and the note keeps focus")
+  check(indented.head === 7, "and the cursor keeps its place in the text", `${indented.head}`)
+
+  await page.keyboard.press("Shift+Tab")
+  await page.waitForTimeout(150)
+  const unindented = await page.evaluate(() => (window as any).__view.state.doc.toString())
+  check(unindented === "a paragraph", "Shift-Tab takes it back out", JSON.stringify(unindented))
+
+  // Against the left margin there is nothing to do, and the keypress still
+  // has to be swallowed or focus leaves on the one that does nothing.
+  await page.keyboard.press("Shift+Tab")
+  await page.waitForTimeout(150)
+  check(
+    await page.evaluate(() => (window as any).__view.hasFocus),
+    "Shift-Tab against the margin stays in the note",
+  )
+
+  // A blank line is where the caret has to be placed by hand: mapping a
+  // position at an insertion leaves it in front of what was inserted.
+  await page.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: "" },
+      selection: { anchor: 0 },
+    })
+    view.focus()
+  })
+  await page.keyboard.press("Tab")
+  await page.keyboard.type("written")
+  await page.waitForTimeout(200)
+  const onBlank = await page.evaluate(() => (window as any).__view.state.doc.toString())
+  check(onBlank === "    written", "Tab on a blank line types after the indent", JSON.stringify(onBlank))
+
   await page.evaluate(() => {
     const view = (window as any).__view
     view.dispatch({

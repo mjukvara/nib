@@ -710,8 +710,9 @@ function buildState(doc: string) {
       // a list has to sit above that.
       Prec.highest(keymap.of([emptyItemOutdent])),
       keymap.of([
-        // Tab nests list items. It deliberately does nothing to a plain
-        // line: indenting one changes what the markdown means.
+        // Tab nests list items and indents anything else. It takes every
+        // Tab, so focus stays in the note instead of moving to whatever the
+        // browser thinks is next.
         indentListItem,
       ]),
       keymap.of([...defaultKeymap, ...historyKeymap]),
