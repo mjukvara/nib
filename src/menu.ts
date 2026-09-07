@@ -15,6 +15,11 @@ export interface MenuItem {
 
 let dismissMenu: (() => void) | null = null
 
+/** Whether the pointer menu is showing, so that a click outside it is its dismissal. */
+export function menuIsOpen(): boolean {
+  return dismissMenu !== null
+}
+
 export function openMenu(x: number, y: number, items: MenuItem[]) {
   dismissMenu?.()
 

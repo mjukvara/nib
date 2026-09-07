@@ -9,6 +9,7 @@ import { followLink, openNoteHandler, openUrlHandler } from "./follow"
 import { codeHighlighting } from "./highlight"
 import { emptyItemOutdent, indentListItem } from "./indent"
 import { livePreview } from "./livePreview"
+import { clickPlacesCursor } from "./margin"
 import {
   backlinksFor,
   completeWikiLink,
@@ -726,7 +727,9 @@ async function main() {
 
   // Before the view exists: the editor's width depends on it.
   applySidebarLayout()
-  view = new EditorView({ state: buildState(""), parent: document.querySelector("#app")! })
+  const page = document.querySelector<HTMLElement>("#app")!
+  view = new EditorView({ state: buildState(""), parent: page })
+  clickPlacesCursor(view, page)
   // Handle for driving the editor from a browser test. Dev builds only.
   if (import.meta.env.DEV) Object.assign(window, { __view: view })
   // On the document, not in the editor's keymap. A binding there only fires
