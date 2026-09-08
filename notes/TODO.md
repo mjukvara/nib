@@ -54,9 +54,11 @@ block layout and it needs them before it measures.
       and `pasteURLAsLink` is on by default, both from `markdown()` rather
       than from here, so both are pinned by a browser check
 - [x] Tab nests a list item by four, floored at the parent's content
-      column so a wide marker like `100.` still contains its child. A plain
-      line is only indented when it is part of a selection, since indenting
-      one on its own turns it into a code block. Shift-Tab outdents
+      column so a wide marker like `100.` still contains its child. A
+      selection shifts every line in it; a bare cursor types an indent
+      where it stands, four spaces of which markdown reads as a code
+      block. Shift-Tab outdents the line, and every Tab is swallowed, so
+      focus never leaves the note for the browser
 - [ ] IME / composition testing -- widgets are the usual thing that breaks it
 - [x] Smart paste: already provided by `pasteURLAsLink`
 
@@ -122,6 +124,7 @@ feels right.
 - [ ] Tabs: Middle click to close.
 - [ ] Reload note if edited elsewhere.
 - [ ] Sidebar: New directory when right-clicking on directory (or free area if root).
+- [ ] Maybe: Fancier Ctrl-Tab. Works the same, but shows miniature windows -- over more than one row when there are enough of them -- and arrow keys pick one too. Unsure about this one: it might just be annoying.
 
 ## Known issues
 
