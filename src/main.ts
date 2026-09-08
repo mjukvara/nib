@@ -3,7 +3,7 @@ import { defaultKeymap, history, historyKeymap } from "@codemirror/commands"
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown"
 import { syntaxHighlighting } from "@codemirror/language"
 import { languages } from "@codemirror/language-data"
-import { EditorState, Prec } from "@codemirror/state"
+import { Annotation, EditorState, Prec, Transaction } from "@codemirror/state"
 import { EditorView, keymap } from "@codemirror/view"
 import { followLink, openNoteHandler, openUrlHandler } from "./follow"
 import { codeHighlighting } from "./highlight"
@@ -45,6 +45,7 @@ import {
   deleteNote,
   revealNote,
   saveNote,
+  watchVault,
 } from "./backend"
 import { wikiLink } from "./wikilink"
 
@@ -64,6 +65,16 @@ let saveTimer: ReturnType<typeof setTimeout> | undefined
 // The note is carried alongside the text: a save can still be pending when
 // navigation changes which note is open, and it belongs to the old one.
 let pending: { note: string; text: string } | null = null
+/**
+ * The note being written right now, if any.
+ *
+ * A write is also a change to the vault, and the watcher reports it like any
+ * other. Between handing the text over and hearing back, what is on disk is
+ * neither what was there before nor what is about to be there, so the note
+ * is left alone until the write lands -- and the write's own event brings
+ * the reader back to look again.
+ */
+let saving: string | null = null
 
 async function flushSave() {
   clearTimeout(saveTimer)
@@ -71,6 +82,7 @@ async function flushSave() {
   const job = pending
   if (!job) return
   pending = null
+  saving = job.note
   try {
     const stamp = await saveNote(job.note, job.text, stamps.get(job.note) ?? null)
     stamps.set(job.note, stamp)
@@ -81,6 +93,8 @@ async function flushSave() {
   } catch (err) {
     if (err instanceof Conflict) await resolveConflict(job.note, job.text)
     else status(String(err), "error")
+  } finally {
+    if (saving === job.note) saving = null
   }
 }
 
@@ -715,6 +729,102 @@ function drawSidebar() {
   })
 }
 
+// --- the vault changing underneath ----------------------------------------
+
+/**
+ * Set on a change that came from disk, so the editor does not save it
+ * straight back and does not offer it to undo. Undoing a change made
+ * somewhere else would put back text no file has, and the save after it
+ * would then write that over the change.
+ */
+const fromDisk = Annotation.define<boolean>()
+
+// One sweep at a time. Events arrive in bursts, and a burst is answered by
+// one look at the vault rather than by one apiece; anything that lands while
+// a sweep is running gets it run again after.
+let sweeping = false
+let sweepAgain = false
+
+/**
+ * Something in the vault moved that this window did not move.
+ *
+ * The index, the tree and the backlinks are read again -- which is what
+ * makes a note or a folder added elsewhere appear -- and every open note
+ * whose file changed underneath it is picked up.
+ */
+async function vaultChanged() {
+  if (sweeping) {
+    sweepAgain = true
+    return
+  }
+  sweeping = true
+  try {
+    do {
+      sweepAgain = false
+      await rereadOpenNotes()
+      await refreshIndex()
+    } while (sweepAgain)
+  } finally {
+    sweeping = false
+  }
+}
+
+/**
+ * Bring the open notes back in line with what is on disk.
+ *
+ * The note showing is replaced where it stands, keeping the cursor; one held
+ * in another tab is dropped instead, so that switching to it reads it again
+ * -- reloading it now would cost its undo history for a note nobody is
+ * looking at.
+ *
+ * A note with unsaved text is left alone whichever tab it is in: it is the
+ * one case where the editor holds something disk does not, and that is what
+ * the conflict question is for.
+ */
+async function rereadOpenNotes() {
+  for (const path of new Set([...tabs, currentNote])) {
+    const showing = path === currentNote && loadedNote === currentNote
+    if (pending?.note === path || saving === path) continue
+    // Nothing is held for a tab that has not been opened yet; it will be
+    // read when it is.
+    if (!showing && !states.has(path)) continue
+
+    let fresh
+    try {
+      fresh = await loadNote(path)
+    } catch {
+      continue // unreadable for the moment: the next event asks again
+    }
+    // The same stamp is the usual answer: most events are this window's own
+    // writes coming back.
+    if (fresh.stamp === (stamps.get(path) ?? null)) continue
+    stamps.set(path, fresh.stamp)
+
+    if (fresh.text === null) {
+      // Deleted somewhere else. What the editor holds is the only copy left,
+      // so it stays; the stamp now says the note is gone, which is what lets
+      // the next save write it back rather than ask about a clash.
+      if (!showing) states.delete(path)
+      continue
+    }
+
+    if (showing) replaceShowing(fresh.text)
+    else states.delete(path)
+  }
+}
+
+/** Put `text` in the editor as the note showing, keeping where the cursor is. */
+function replaceShowing(text: string) {
+  if (text === view.state.doc.toString()) return
+  const head = Math.min(view.state.selection.main.head, text.length)
+  view.dispatch({
+    changes: { from: 0, to: view.state.doc.length, insert: text },
+    selection: { anchor: head },
+    annotations: [fromDisk.of(true), Transaction.addToHistory.of(false)],
+  })
+  status(`${currentNote} reloaded`)
+}
+
 // --- editor ---------------------------------------------------------------
 
 function buildState(doc: string) {
@@ -740,7 +850,11 @@ function buildState(doc: string) {
       openNoteHandler.of(openNote),
       openUrlHandler.of(openUrl),
       EditorView.updateListener.of((update) => {
-        if (update.docChanged) scheduleSave(currentNote, update.state.doc.toString())
+        // A change that came from disk is already what the file says, so
+        // writing it back would be a save with nothing in it -- and one more
+        // event for the watcher to answer.
+        const typed = !update.transactions.some((tr) => tr.annotation(fromDisk))
+        if (update.docChanged && typed) scheduleSave(currentNote, update.state.doc.toString())
         if (update.selectionSet && loadedNote !== null) savePosition(loadedNote, update.view)
       }),
       // markdown() installs its Enter binding at high precedence, so leaving
@@ -881,6 +995,13 @@ async function main() {
   }
   view.scrollDOM.addEventListener("scroll", remember, { passive: true })
   window.addEventListener("scroll", remember, { passive: true })
+
+  // The vault is a directory, and directories are written to by other
+  // programs. Watching it is what makes a note edited elsewhere, a file
+  // dropped in or a folder made outside the app show up here without a
+  // reload. It stays listening for the life of the window: the desktop app
+  // points its own watcher at whichever vault is open.
+  watchVault(() => void vaultChanged())
   const named = noteFromHash()
   if (named) {
     await showNote(named)

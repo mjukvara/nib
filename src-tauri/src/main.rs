@@ -7,16 +7,23 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
 use std::sync::Mutex;
+use std::time::Duration;
 
 use nib_vault::{Error as VaultError, Vault};
+use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
-use tauri::{Manager, State};
+use tauri::{AppHandle, Emitter, Manager, State};
 
-/// The open vault, and where to remember it.
+/// The open vault, where to remember it, and the watch on it.
 struct Notes {
     vault: Mutex<Vault>,
     settings: PathBuf,
+    /// Dropped when the vault changes, which stops the old watch and ends
+    /// the thread reporting it. `None` if the system would not give us one:
+    /// a vault that cannot be watched is still a vault to edit.
+    watcher: Mutex<Option<RecommendedWatcher>>,
 }
 
 #[derive(Serialize)]
@@ -144,14 +151,79 @@ fn current_vault(notes: State<'_, Notes>) -> String {
 
 /// Point the app at another directory, and remember it for next time.
 #[tauri::command]
-fn set_vault(path: String, notes: State<'_, Notes>) -> Result<String, String> {
+fn set_vault(path: String, app: AppHandle, notes: State<'_, Notes>) -> Result<String, String> {
     let root = PathBuf::from(&path);
     if !root.is_dir() {
         return Err(format!("not a directory: {path}"));
     }
     *vault(&notes) = Vault::new(&root);
+    // The watch belongs to the vault, not to the app: the old one is
+    // replaced here rather than left reporting a directory nobody is in.
+    *notes.watcher.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = watch(&app, &root);
     remember(&notes.settings, &root);
     Ok(root.display().to_string())
+}
+
+// --- the vault changing underneath ----------------------------------------
+
+/// How long changes are collected for before the front end is told.
+const SETTLE: Duration = Duration::from_millis(120);
+
+/// Whether an event is worth waking the front end for.
+///
+/// Reads are not changes, and neither is anything under a dotted name: the
+/// vault does not list those, and they are where editors put their lock and
+/// swap files while writing the note beside them. Only the part of a path
+/// inside the vault is judged that way -- the vault itself may well be under
+/// a dotted directory, and that says nothing about what is in it.
+fn worth_reporting(event: &notify::Event, root: &Path) -> bool {
+    if matches!(event.kind, notify::EventKind::Access(_)) {
+        return false;
+    }
+    event.paths.iter().any(|path| {
+        let inside = path.strip_prefix(root).unwrap_or(path);
+        !inside
+            .components()
+            .any(|part| part.as_os_str().to_string_lossy().starts_with('.'))
+    })
+}
+
+/// Watch a vault, and tell the front end when anything in it moves.
+///
+/// What moved is not sent, only that something did: the front end answers by
+/// reading the vault again, and a list of paths would only be a way to read
+/// less of it.
+///
+/// The watch is returned so that whoever holds it decides how long it lives.
+/// Dropping it closes the channel, which ends the thread below with it.
+fn watch(app: &AppHandle, root: &Path) -> Option<RecommendedWatcher> {
+    let (tx, rx) = mpsc::channel();
+    // Events name absolute paths, so what counts as hidden is judged against
+    // the vault's own root rather than against wherever it happens to live.
+    let judged = root.to_path_buf();
+    let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+        if event.is_ok_and(|event| worth_reporting(&event, &judged)) {
+            // The receiver is gone once this watch has been replaced, which
+            // is not an error: the next event on it simply goes nowhere.
+            let _ = tx.send(());
+        }
+    })
+    .ok()?;
+    watcher.watch(root, RecursiveMode::Recursive).ok()?;
+
+    let app = app.clone();
+    std::thread::spawn(move || {
+        while rx.recv().is_ok() {
+            // One save in another program is several events, and a folder
+            // copied in is a great many. Wait for the burst to stop before
+            // saying anything, so the vault is read once rather than a
+            // hundred times.
+            while rx.recv_timeout(SETTLE).is_ok() {}
+            let _ = app.emit("vault-changed", ());
+        }
+    });
+
+    Some(watcher)
 }
 
 // --- where the vault is ---------------------------------------------------
@@ -217,7 +289,12 @@ fn main() {
             let root = startup_root(app, &settings);
             // A vault that does not exist yet is an empty one, not an error.
             std::fs::create_dir_all(&root)?;
-            app.manage(Notes { vault: Mutex::new(Vault::new(root)), settings });
+            let watcher = watch(app.handle(), &root);
+            app.manage(Notes {
+                vault: Mutex::new(Vault::new(root)),
+                settings,
+                watcher: Mutex::new(watcher),
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

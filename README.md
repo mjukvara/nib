@@ -102,6 +102,19 @@ tree can show it in the file manager, which a browser has no equivalent of.
 
 In a browser the vault is fixed at `notes/`, so there is no picker.
 
+## Files changing underneath
+
+The vault is watched, so a note edited in another program, a file dropped in
+or a folder made outside the app turns up without a reload. The note showing
+is replaced where it stands, keeping the cursor; a note holding text that has
+not been saved yet is left alone and asks which side to keep, as it always
+has.
+
+The desktop app watches with `notify`. The browser is told over an event
+stream from the dev server, which watches the vault a directory at a time:
+recursive watching under bun on Linux reports the top level and nothing
+below it.
+
 ## Getting around
 
 | | |

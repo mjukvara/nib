@@ -1,10 +1,11 @@
 import { invoke } from "@tauri-apps/api/core"
+import { listen } from "@tauri-apps/api/event"
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import { open as openDialog } from "@tauri-apps/plugin-dialog"
 import { openUrl } from "@tauri-apps/plugin-opener"
 
 /**
- * The five things the app asks of a vault, over whichever transport is
+ * The things the app asks of a vault, over whichever transport is
  * available.
  *
  * In the browser that is the dev server's middleware; in the desktop app it
@@ -164,6 +165,37 @@ export async function openExternal(url: string, newTab: boolean): Promise<void> 
   if (desktop) return openUrl(url)
   if (newTab) window.open(url, "_blank", "noopener,noreferrer")
   else location.href = url
+}
+
+/**
+ * Call `onChange` whenever the vault changes without the app doing it: a
+ * note saved in another program, a file dropped in, a folder made.
+ *
+ * Both transports report that something moved rather than what, so this
+ * hands over nothing: the app answers by reading the vault again, and a list
+ * of paths would only be a way to read less of it.
+ *
+ * Returns a function that stops listening.
+ */
+export function watchVault(onChange: () => void): () => void {
+  if (desktop) {
+    // `listen` resolves to the function that undoes it, and that can land
+    // after the caller has already given up listening.
+    let off: (() => void) | null = null
+    let stopped = false
+    void listen("vault-changed", () => onChange()).then((undo) => {
+      if (stopped) undo()
+      else off = undo
+    })
+    return () => {
+      stopped = true
+      off?.()
+    }
+  }
+
+  const stream = new EventSource("/api/watch")
+  stream.onmessage = () => onChange()
+  return () => stream.close()
 }
 
 /** Where the open vault is. In a browser it is fixed, and named for it. */

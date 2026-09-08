@@ -7,7 +7,7 @@
  *
  *   bun run test/browser.ts            # CHROME_PATH overrides the binary
  */
-import { existsSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
 import { chromium } from "playwright"
 
 const APP_URL = process.env.MD_URL ?? "http://127.0.0.1:5173/"
@@ -1244,9 +1244,12 @@ try {
   await page.keyboard.type("typed here")
   await page.waitForTimeout(1300)
 
-  // Something else writes to it, then more typing tries to save over that.
-  writeFileSync(clashFile, "written on disk, at a different length")
+  // Something else writes to it while there is text here that has not been
+  // saved yet. Unsaved text is what makes this a clash rather than a reload:
+  // a note nobody is part way through typing into is picked up from disk by
+  // the watcher instead, which the checks further down cover.
   await page.keyboard.type(" and more")
+  writeFileSync(clashFile, "written on disk, at a different length")
   await page.waitForTimeout(1300)
 
   check(await page.locator(".nib-choice").isVisible(), "a clash asks rather than overwriting")
@@ -1274,8 +1277,8 @@ try {
   await page.keyboard.press("End")
   await page.keyboard.type("!")
   await page.waitForTimeout(1300)
-  writeFileSync(clashFile, "clobbered again, longer this time")
   await page.keyboard.type("?")
+  writeFileSync(clashFile, "clobbered again, longer this time")
   await page.waitForTimeout(1300)
   check(await page.locator(".nib-choice").isVisible(), "asks again on the next clash")
   await page.locator(".nib-choice-button", { hasText: "Keep mine" }).click()
@@ -1646,6 +1649,94 @@ try {
   check(existsSync(`${madeDir}/second.md`), "and writes the note beside the first")
 } finally {
   if (existsSync(madeDir)) rmSync(madeDir, { recursive: true })
+}
+
+// The vault changing underneath the app: another program's save, a file
+// dropped in, a folder made outside. All of it arrives through the watcher,
+// so nothing below reloads the page or touches the app to provoke it.
+const WATCHED = "browser-check-watched"
+const watchedFile = `${VAULT}/${WATCHED}.md`
+const watchedDir = `${VAULT}/${WATCHED}-dir`
+if (existsSync(watchedFile)) unlinkSync(watchedFile)
+if (existsSync(watchedDir)) rmSync(watchedDir, { recursive: true })
+try {
+  await page.keyboard.press("Control+o")
+  await page.waitForTimeout(300)
+  await page.keyboard.type(WATCHED)
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(900)
+  await page.keyboard.type("first line\nsecond line")
+  await page.waitForTimeout(1300)
+
+  // Edited somewhere else while this note is showing and saved.
+  writeFileSync(watchedFile, "changed by something else\nand a second line\n")
+  await page.waitForTimeout(1500)
+  check(
+    (await page.evaluate(() => (window as any).__view.state.doc.toString())) ===
+      "changed by something else\nand a second line\n",
+    "an outside edit lands in the note showing",
+    await page.evaluate(() => (window as any).__view.state.doc.toString()),
+  )
+  check(
+    readFileSync(watchedFile, "utf8") === "changed by something else\nand a second line\n",
+    "and is not written back over",
+    JSON.stringify(readFileSync(watchedFile, "utf8")),
+  )
+  check(
+    !(await page.evaluate(() => (window as any).__view.state.doc.toString())).includes("first line"),
+    "with nothing of the old text left behind",
+  )
+
+  // Undo must not put back text no file has: the save after it would write
+  // that over the change that just arrived.
+  await page.locator(".cm-content").click()
+  await page.keyboard.press("Control+z")
+  await page.waitForTimeout(400)
+  check(
+    (await page.evaluate(() => (window as any).__view.state.doc.toString())) ===
+      "changed by something else\nand a second line\n",
+    "and undo does not reach back past it",
+    await page.evaluate(() => (window as any).__view.state.doc.toString()),
+  )
+
+  // A folder made outside, with a note in it.
+  mkdirSync(`${watchedDir}/inner`, { recursive: true })
+  writeFileSync(`${watchedDir}/inner/dropped.md`, "# dropped in\n")
+  await page.waitForTimeout(1500)
+  const dirRow = page.locator(".nib-tree-dir", { hasText: `${WATCHED}-dir` }).first()
+  check(await dirRow.isVisible(), "a folder made outside appears in the tree")
+
+  // Its notes are in the index too, which is what the tree draws from.
+  await dirRow.click()
+  await page.waitForTimeout(300)
+  await page.locator(".nib-tree-dir", { hasText: "inner" }).first().click()
+  await page.waitForTimeout(300)
+  check(
+    await page.locator(".nib-tree-file", { hasText: "dropped" }).first().isVisible(),
+    "and a note dropped into it is listed under it",
+  )
+
+  // Deleted outside: the text on screen is the only copy left, so it stays,
+  // and typing writes it back rather than asking about a clash.
+  unlinkSync(watchedFile)
+  await page.waitForTimeout(1500)
+  check(
+    (await page.evaluate(() => (window as any).__view.state.doc.toString())).startsWith("changed by"),
+    "a note deleted outside keeps what is on screen",
+    await page.evaluate(() => (window as any).__view.state.doc.toString()),
+  )
+  await page.locator(".cm-content").click()
+  await page.keyboard.press("Control+End")
+  await page.keyboard.type("\nand typed again")
+  await page.waitForTimeout(1500)
+  check(existsSync(watchedFile), "and typing writes it back")
+  check(
+    !(await page.locator(".nib-choice").isVisible()),
+    "without asking, since there is nothing on disk to clash with",
+  )
+} finally {
+  if (existsSync(watchedFile)) unlinkSync(watchedFile)
+  if (existsSync(watchedDir)) rmSync(watchedDir, { recursive: true })
 }
 
 await browser.close()

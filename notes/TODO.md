@@ -96,6 +96,11 @@ feels right.
       middleware stays for the browser, which means two implementations of
       the same five operations that can drift apart
 - [x] Open a vault anywhere on the filesystem, and reopen the last one
+- [x] Watch the vault, so what changes outside the app shows up in it: the
+      index, the tree and the backlinks are read again, and a note edited
+      elsewhere is picked up. The one showing is replaced in place, one held
+      in another tab is dropped so switching to it reads it again, and a note
+      with unsaved text is left to the clash question instead
 - [ ] One conformance check run against both vault implementations, or
       drop the TypeScript one
 
@@ -122,7 +127,7 @@ feels right.
 - [ ] Show mtime somewhere
 - [ ] Middle click scroll. (like FF autoscroll)
 - [ ] Tabs: Middle click to close.
-- [ ] Reload note and new files/dirs if edited elsewhere.
+- [x] Reload note and new files/dirs if edited elsewhere.
 - [ ] Sidebar: New directory when right-clicking on directory (or free area if root).
 - [ ] Maybe: Fancier Ctrl-Tab. Works the same, but shows miniature windows -- over more than one row when there are enough of them -- and arrow keys pick one too. Unsure about this one: it might just be annoying.
 - [ ] Editor freezes for a while at times.
@@ -131,6 +136,9 @@ feels right.
 
 - [x] Autosave refuses to write over a note that changed on disk since it
       was opened, and asks which side to keep
+- [ ] Every save is itself a change the watcher reports, so the index and
+      the backlinks are read again after each one. Cheap on a vault this
+      size; it wants an answer before a large one.
 - [ ] `502 kB` bundle, mostly the markdown grammar's embedded HTML
       sublanguage. Trim once it matters.
 - [x] Browser checks in `test/browser.ts` for the layout-dependent

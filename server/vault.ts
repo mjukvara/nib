@@ -1,8 +1,94 @@
 import { execFile } from "node:child_process"
+import { watch, type FSWatcher } from "node:fs"
 import { mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from "node:fs/promises"
+import type { ServerResponse } from "node:http"
 import { dirname, relative, resolve, sep } from "node:path"
 import { promisify } from "node:util"
 import type { Plugin } from "vite"
+
+/** How long changes are collected for before the app is told about them. */
+const SETTLE_MS = 120
+
+/**
+ * Watch a tree, and call `onChange` when anything in it moves.
+ *
+ * Each directory gets its own watch rather than one recursive watch of the
+ * root: recursive watching is not implemented everywhere this server runs --
+ * under bun on Linux it reports the top level and nothing below it -- and a
+ * vault is mostly subfolders. Directories that appear are picked up by the
+ * watch on the one holding them, and ones that go away take their watches
+ * with them.
+ */
+function watchTree(root: string, onChange: () => void): () => void {
+  const watchers = new Map<string, FSWatcher>()
+  let closed = false
+
+  /** Forget a directory's watch, and those of everything under it. */
+  function drop(dir: string) {
+    for (const [path, watcher] of watchers) {
+      if (path === dir || path.startsWith(dir + sep)) {
+        watcher.close()
+        watchers.delete(path)
+      }
+    }
+  }
+
+  /** Match the watches under `dir` to the directories that are there now. */
+  async function sweep(dir: string) {
+    let entries
+    try {
+      entries = await readdir(dir, { withFileTypes: true })
+    } catch {
+      drop(dir)
+      return
+    }
+
+    const present = new Set<string>()
+    for (const entry of entries) {
+      if (!entry.isDirectory() || entry.name.startsWith(".") || entry.name === "node_modules") {
+        continue
+      }
+      present.add(resolve(dir, entry.name))
+    }
+    for (const path of watchers.keys()) {
+      if (dirname(path) === dir && !present.has(path)) drop(path)
+    }
+    for (const path of present) await follow(path)
+  }
+
+  async function follow(dir: string) {
+    if (closed || watchers.has(dir)) return
+    let watcher: FSWatcher
+    try {
+      watcher = watch(dir, (_event, name) => {
+        // Dotted names are the ones the vault does not list, and are where
+        // other editors put their lock and swap files while writing the note
+        // beside them; the note itself arrives as an event of its own.
+        if (typeof name === "string" && name.startsWith(".")) return
+        // What changed otherwise is not looked at: a name is not always
+        // reported, and every change is answered the same way -- look again,
+        // and say so.
+        void sweep(dir)
+        onChange()
+      })
+    } catch {
+      // It went away between being listed and being watched.
+      return
+    }
+    // A watch that fails is one directory's worth of blindness, not the
+    // server's: drop it and carry on.
+    watcher.on("error", () => drop(dir))
+    watchers.set(dir, watcher)
+    await sweep(dir)
+  }
+
+  void follow(root)
+  return () => {
+    closed = true
+    for (const watcher of watchers.values()) watcher.close()
+    watchers.clear()
+  }
+}
 
 /**
  * Dev-only file access for the editor: GET to read a note, PUT to write it.
@@ -151,6 +237,56 @@ export function vault(root: string): Plugin {
   return {
     name: "vault",
     configureServer(server) {
+      // --- the vault changing under the app ---------------------------
+      //
+      // Notes are files, and files are edited by other programs, moved in a
+      // file manager, or written by whatever else can reach them. The app
+      // holds an index and a copy of what is open, so it has to be told.
+      //
+      // What changed is not sent, only that something did: the client
+      // answers by rereading, and paths would only be a way to reread less.
+      const listeners = new Set<ServerResponse>()
+      let settle: ReturnType<typeof setTimeout> | undefined
+
+      const stopWatching = watchTree(rootDir, () => {
+        // One save in another program is several events, and a directory
+        // being copied in is a great many; they are collected rather than
+        // sent one at a time.
+        clearTimeout(settle)
+        settle = setTimeout(() => {
+          for (const res of listeners) res.write("data: changed\n\n")
+        }, SETTLE_MS)
+      })
+
+      // Something between here and the browser may sit on a quiet
+      // connection; a comment every half minute keeps it open. `EventSource`
+      // reconnects on its own if it is closed anyway.
+      const keepalive = setInterval(() => {
+        for (const res of listeners) res.write(":\n\n")
+      }, 30_000)
+
+      server.httpServer?.on("close", () => {
+        clearTimeout(settle)
+        clearInterval(keepalive)
+        stopWatching()
+        for (const res of listeners) res.end()
+        listeners.clear()
+      })
+
+      server.middlewares.use("/api/watch", (req, res) => {
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive",
+          // Vite is not behind a proxy here, but a tunnelled dev server may
+          // be, and buffering an event stream holds every event back.
+          "X-Accel-Buffering": "no",
+        })
+        res.write("retry: 1000\n\n")
+        listeners.add(res)
+        req.on("close", () => listeners.delete(res))
+      })
+
       server.middlewares.use("/api/dir", async (req, res) => {
         const url = new URL(req.url ?? "/", "http://localhost")
         const relative = url.searchParams.get("path") ?? ""
