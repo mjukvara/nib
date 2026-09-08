@@ -1437,9 +1437,48 @@ try {
   if (existsSync(linkerFile)) unlinkSync(linkerFile)
 }
 
+// Started without a note named, the app opens the one last worked in rather
+// than a fixed name -- a vault is not obliged to hold a note called TODO.
+const LAST = "browser-check-last"
+const lastFile = `${VAULT}/${LAST}.md`
+writeFileSync(lastFile, "# last\n\nopened, and then deleted under the app\n")
+try {
+  await page.goto(`${APP_URL}#${encodeURIComponent("Other ideas.md")}`, { waitUntil: "networkidle" })
+  await page.waitForSelector(".cm-content")
+  await page.waitForTimeout(500)
+  await page.goto(`${APP_URL}#${LAST}.md`, { waitUntil: "networkidle" })
+  await page.waitForSelector(".cm-content")
+  await page.waitForTimeout(500)
+
+  await page.goto(APP_URL, { waitUntil: "networkidle" })
+  await page.waitForSelector(".cm-content")
+  await page.waitForTimeout(700)
+  check(
+    decodeURIComponent(page.url().split("#")[1] ?? "") === `${LAST}.md`,
+    "starting with no note named opens the last one worked in",
+    page.url(),
+  )
+
+  // The history is not pruned when a note goes, so the note it names may be
+  // one the vault no longer has -- which must be stepped over rather than
+  // opened as a new note under a name nothing there answers to.
+  unlinkSync(lastFile)
+  await page.goto(APP_URL, { waitUntil: "networkidle" })
+  await page.waitForSelector(".cm-content")
+  await page.waitForTimeout(700)
+  check(
+    decodeURIComponent(page.url().split("#")[1] ?? "") === "Other ideas.md",
+    "and steps over one the vault no longer has",
+    page.url(),
+  )
+} finally {
+  if (existsSync(lastFile)) unlinkSync(lastFile)
+}
+
 // Position survives a reload, which is what coming back from a followed
-// link actually is.
-await page.goto(APP_URL, { waitUntil: "networkidle" })
+// link actually is. Named, because which note opens on its own now depends
+// on what was opened before it.
+await page.goto(`${APP_URL}#TODO.md`, { waitUntil: "networkidle" })
 await page.waitForSelector(".cm-content")
 await page.waitForTimeout(600)
 const marker = await page.evaluate(() => {
@@ -1549,6 +1588,64 @@ try {
   )
 } finally {
   if (existsSync(marginFile)) unlinkSync(marginFile)
+}
+
+// Mod-N asks for a name and writes the note, in the folder the note showing
+// is in.
+const MADE = "browser-check-made"
+const madeFile = `${VAULT}/${MADE}.md`
+if (existsSync(madeFile)) unlinkSync(madeFile)
+try {
+  await page.keyboard.press("Control+n")
+  await page.waitForTimeout(300)
+  check(await page.locator(".nib-ask-field").isVisible(), "Mod-N asks for a name")
+
+  await page.keyboard.type(MADE)
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(900)
+  check(existsSync(madeFile), "and writes the note")
+  check(
+    decodeURIComponent(page.url().split("#")[1] ?? "") === `${MADE}.md`,
+    "and opens it",
+    page.url().split("#")[1] ?? "",
+  )
+  check((await page.title()) === `nib - ${MADE}`, "under its own name", await page.title())
+
+  // Dismissing leaves nothing behind.
+  await page.keyboard.press("Control+n")
+  await page.waitForTimeout(300)
+  await page.keyboard.press("Escape")
+  await page.waitForTimeout(300)
+  check(
+    !(await page.locator(".nib-ask-field").isVisible()),
+    "Escape drops the question without writing anything",
+  )
+} finally {
+  if (existsSync(madeFile)) unlinkSync(madeFile)
+}
+
+// And from inside a folder it offers that folder, not the root.
+const MADE_DIR = "browser-check-made-dir"
+const madeDir = `${VAULT}/${MADE_DIR}`
+if (existsSync(madeDir)) rmSync(madeDir, { recursive: true })
+try {
+  await page.keyboard.press("Control+o")
+  await page.waitForTimeout(300)
+  await page.keyboard.type(`${MADE_DIR}/first`)
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(900)
+
+  await page.keyboard.press("Control+n")
+  await page.waitForTimeout(300)
+  const asked = await page.locator(".nib-confirm-text").textContent()
+  check(asked === `New note in "${MADE_DIR}"`, "Mod-N offers the folder being worked in", String(asked))
+
+  await page.keyboard.type("second")
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(900)
+  check(existsSync(`${madeDir}/second.md`), "and writes the note beside the first")
+} finally {
+  if (existsSync(madeDir)) rmSync(madeDir, { recursive: true })
 }
 
 await browser.close()

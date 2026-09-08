@@ -136,10 +136,47 @@ function scheduleSave(note: string, text: string) {
 
 // --- navigation -----------------------------------------------------------
 
-const noteFromHash = () => decodeURIComponent(location.hash.slice(1)) || DEFAULT_NOTE
+/** The note the address bar names, or "" when it names none. */
+const noteFromHash = () => decodeURIComponent(location.hash.slice(1))
+
+/**
+ * Where to land when the address bar names no note and the vault's own
+ * history offers none either.
+ *
+ * `DEFAULT_NOTE` is this app's convention rather than a promise the vault
+ * made: a vault with no `TODO.md` should open a note that is really there
+ * instead of a blank one named after somebody else's roadmap. Only a vault
+ * holding nothing at all falls through to it, and there opening it is how
+ * the first note gets made.
+ */
+function defaultNote(): string {
+  if (knownNotes.includes(DEFAULT_NOTE)) return DEFAULT_NOTE
+  // The index arrives in whatever order the vault was read in, which is no
+  // order at all; landing on the same note each time is worth a sort.
+  return [...knownNotes].sort((a, b) => a.localeCompare(b))[0] ?? DEFAULT_NOTE
+}
+
+/**
+ * Where to land when the app arrives at a vault rather than at a note:
+ * starting up, or switching to another vault.
+ *
+ * The note last worked in, which is where you left off. The history is kept
+ * per vault but not pruned, so it names notes that have since been deleted
+ * or renamed -- here or by anything else that can reach the files -- and
+ * only a note the vault still has is worth opening.
+ *
+ * Closing or deleting the note showing has to land somewhere too, and not
+ * through here: the most recently opened note is the one just left, which is
+ * the one place those must not go.
+ */
+function startupNote(): string {
+  return recentNotes().find((note) => knownNotes.includes(note)) ?? defaultNote()
+}
 
 /** A note's title is its file name without the folder or the extension. */
 const titleOf = (path: string) => (path.split("/").pop() ?? path).replace(/\.md$/, "")
+/** The folder holding a note, unslashed, and "" for one at the vault's root. */
+const folderOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "")
 
 /**
  * Rename the open note to `title`.
@@ -513,7 +550,7 @@ async function removeFolder(path: string) {
 
   await refreshIndex()
   if (showingWentAway) {
-    openNote(tabs[Math.max(0, index - 1)] ?? knownNotes[0] ?? DEFAULT_NOTE)
+    openNote(tabs[Math.max(0, index - 1)] ?? defaultNote())
   } else {
     showTabs(tabs, currentNote)
   }
@@ -576,7 +613,7 @@ async function removeNote(path: string) {
 
   await refreshIndex()
   if (wasShowing) {
-    const next = tabs[Math.max(0, index - 1)] ?? knownNotes[0] ?? DEFAULT_NOTE
+    const next = tabs[Math.max(0, index - 1)] ?? defaultNote()
     openNote(next)
   } else {
     showTabs(tabs, currentNote)
@@ -607,7 +644,7 @@ async function closeTab(path: string) {
 
   loadedNote = null // its state is gone, so nothing to save from it
   // Land on the neighbour to the left, the way closing a tab usually does.
-  const next = tabs[Math.max(0, index - 1)] ?? DEFAULT_NOTE
+  const next = tabs[Math.max(0, index - 1)] ?? defaultNote()
   openNote(next)
 }
 
@@ -626,7 +663,7 @@ async function switchVault() {
   tabs = []
 
   await refreshIndex()
-  const next = knownNotes.includes(currentNote) ? currentNote : (knownNotes[0] ?? DEFAULT_NOTE)
+  const next = knownNotes.includes(currentNote) ? currentNote : startupNote()
   openNote(next)
 }
 
@@ -787,6 +824,12 @@ async function main() {
     } else if (key === "o" && !event.shiftKey) {
       event.preventDefault()
       void showSwitcher()
+    } else if (key === "n" && !event.shiftKey) {
+      event.preventDefault()
+      // Beside the note showing rather than at the root: a new note usually
+      // belongs with the one it is being written next to, and the question
+      // names the folder, so where it is going is never a guess.
+      void newNoteIn(folderOf(currentNote))
     } else if (key === "f" && event.shiftKey) {
       event.preventDefault()
       openSearch({ onOpen: openAt, onClose: () => view.focus() })
@@ -817,7 +860,9 @@ async function main() {
   window.addEventListener("auxclick", sideButton)
 
   window.addEventListener("hashchange", () => {
-    const path = noteFromHash()
+    // Empty means going back to an entry from before the app named the one
+    // it started on, which is the same question as starting up again.
+    const path = noteFromHash() || startupNote()
     placeTab(path, false)
     void showNote(path)
   })
@@ -836,7 +881,22 @@ async function main() {
   }
   view.scrollDOM.addEventListener("scroll", remember, { passive: true })
   window.addEventListener("scroll", remember, { passive: true })
-  await showNote(currentNote)
+  const named = noteFromHash()
+  if (named) {
+    await showNote(named)
+    return
+  }
+
+  // Nothing named: which note to open depends on what the vault holds, so
+  // the index has to be read before there is an answer. Only this branch
+  // waits for it -- a named note is on screen sooner without it, and
+  // `showNote` asks for the index anyway.
+  await refreshIndex()
+  const opening = startupNote()
+  // Name it in the address bar, so that coming back to this first history
+  // entry later asks for a note rather than for nothing.
+  window.history.replaceState(null, "", `#${encodeURIComponent(opening)}`)
+  await showNote(opening)
 }
 
 void main()

@@ -180,8 +180,8 @@ export function confirmAction(message: string, confirmLabel: string): Promise<bo
 /**
  * Ask for a line of text. Resolves to null if the question is dismissed.
  *
- * Naming a folder is the only thing that needs this, and it needs it to
- * look like the rest of the app rather than like the webview's `prompt`.
+ * Naming a new note or folder needs this, and needs it to look like the rest
+ * of the app rather than like the webview's `prompt`.
  */
 export function askText(message: string, confirmLabel: string, initial = ""): Promise<string | null> {
   return new Promise((resolve) => {

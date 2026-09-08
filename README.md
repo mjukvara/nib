@@ -3,8 +3,11 @@
 A slim markdown editor. Live preview: markdown syntax is hidden while the
 cursor is elsewhere and comes back the moment it reaches the text.
 
-The roadmap is `notes/TODO.md`, which is also the note the editor opens by
-default and the file the browser checks are run against.
+The roadmap is `notes/TODO.md`, which is also the file the browser checks
+are run against. Started without a note named, the editor opens the one last
+worked in, as long as the vault still has it; failing that a `TODO.md`, and
+failing that the vault's first note by name. Only an empty vault opens
+`TODO.md` as a note that is not there yet.
 
 ## Installing it on a new machine
 
@@ -104,6 +107,7 @@ In a browser the vault is fixed at `notes/`, so there is no picker.
 | | |
 |---|---|
 | `Mod-O` | open a note; `Mod-Enter` opens it in a new tab |
+| `Mod-N` | a new note, in the folder the one open is in |
 | `Mod-Shift-F` | search the vault; a hit opens its note at its line |
 | `Mod-B` | show or hide the file tree |
 | `Mod-W` | close the tab showing |
