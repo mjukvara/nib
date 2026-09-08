@@ -122,9 +122,10 @@ feels right.
 - [ ] Show mtime somewhere
 - [ ] Middle click scroll. (like FF autoscroll)
 - [ ] Tabs: Middle click to close.
-- [ ] Reload note if edited elsewhere.
+- [ ] Reload note and new files/dirs if edited elsewhere.
 - [ ] Sidebar: New directory when right-clicking on directory (or free area if root).
 - [ ] Maybe: Fancier Ctrl-Tab. Works the same, but shows miniature windows -- over more than one row when there are enough of them -- and arrow keys pick one too. Unsure about this one: it might just be annoying.
+- [ ] Editor freezes for a while at times.
 
 ## Known issues
 
