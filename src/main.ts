@@ -887,13 +887,6 @@ function buildState(doc: string) {
       // a list has to sit above that.
       Prec.highest(keymap.of([emptyItemOutdent])),
       keymap.of([
-        // What these keys mean in every editor of text. The file tree used
-        // to have `Mod-B` and has moved to `Mod-Shift-B`: this is a markdown
-        // editor before it is a panel manager.
-        { key: "Mod-b", run: toggleBold },
-        { key: "Mod-i", run: toggleItalic },
-      ]),
-      keymap.of([
         // Tab nests list items, shifts a selection, and otherwise types an
         // indent at the cursor. It takes every Tab, so focus stays in the
         // note instead of moving to whatever the browser thinks is next.
@@ -976,9 +969,23 @@ async function main() {
       void closeTab(currentNote)
       return
     }
-    if (key === "b" && event.shiftKey) {
+    if (key === "b") {
+      // Bold and the file tree, on the same letter and told apart by shift.
+      //
+      // Both live here rather than in the editor's keymap because that
+      // keymap cannot tell them apart: a shifted letter is matched to its
+      // unshifted binding -- shift is what makes the letter -- so a `Mod-b`
+      // binding fires for `Mod-Shift-B` too, and the tree's shortcut bolded
+      // the note behind it. The event knows, and here we have the event.
       event.preventDefault()
-      toggleSidebar()
+      if (event.shiftKey) toggleSidebar()
+      // Only what the editor is for: the title field and the palette have
+      // their own idea of what typing means.
+      else if (view.hasFocus) toggleBold(view)
+    } else if (key === "i" && !event.shiftKey) {
+      if (!view.hasFocus) return
+      event.preventDefault()
+      toggleItalic(view)
     } else if (key === "o" && !event.shiftKey) {
       event.preventDefault()
       void showSwitcher()

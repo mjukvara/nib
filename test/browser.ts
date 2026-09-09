@@ -17,6 +17,19 @@ const CHROME =
   process.env.CHROME_PATH ??
   `${process.env.HOME}/.cache/ms-playwright/chromium-1208/chrome-linux64/chrome`
 
+/**
+ * The roadmap, as it was before any of this ran.
+ *
+ * The checks drive the real `TODO.md`, because rendering every element it
+ * holds is the point of it. That makes it one keystroke away from being
+ * edited by a check that meant to press a shortcut -- which has happened:
+ * `Mod-B` became bold, and the checks that still pressed it for the file
+ * tree typed six sets of asterisks into the middle of it. Compared at the
+ * end, and put back.
+ */
+const ROADMAP = `${VAULT}/TODO.md`
+const roadmapWas = readFileSync(ROADMAP, "utf8")
+
 /** A note this check creates. Named so it cannot collide with a real one. */
 const PROBE = "browser-check-probe"
 const probeFile = `${VAULT}/${PROBE}.md`
@@ -2034,6 +2047,16 @@ try {
 } finally {
   if (existsSync(formatFile)) unlinkSync(formatFile)
 }
+
+const roadmapIs = readFileSync(ROADMAP, "utf8")
+if (roadmapIs !== roadmapWas) writeFileSync(ROADMAP, roadmapWas)
+const roadmapDrift = (() => {
+  const was = roadmapWas.split("\n")
+  const is = roadmapIs.split("\n")
+  const at = was.findIndex((line, index) => line !== is[index])
+  return at < 0 ? `${was.length} lines vs ${is.length}` : `line ${at + 1}: ${JSON.stringify(is[at])}`
+})()
+check(roadmapIs === roadmapWas, "the checks left the roadmap as they found it", roadmapDrift)
 
 await browser.close()
 console.log(failures.length ? `\n${failures.length} failing` : "\nall checks passed")

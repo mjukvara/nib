@@ -65,7 +65,11 @@ block layout and it needs them before it measures.
       Bold took `Mod-B` and the file tree moved to `Mod-Shift-B`, this
       being an editor of text before it is a manager of panels. Taking a
       mark off goes through the parser rather than the characters, so a
-      cursor merely standing in bold text can unbolden it.
+      cursor merely standing in bold text can unbolden it. Both live in the
+      handler on the document rather than the editor's keymap: that keymap
+      matches a shifted letter to its unshifted binding, so `Mod-b` fired
+      for `Mod-Shift-B` as well and the tree's own shortcut bolded the note
+      behind it.
 - [x] Smart paste: already provided by `pasteURLAsLink`
 
 - [x] Tabs. Opening replaces the one showing; `Mod-click` or middle click
