@@ -26,6 +26,7 @@ import { openSearch } from "./search"
 import { applySidebarLayout, reloadSidebarState, renderSidebar, toggleSidebar } from "./sidebar"
 import { noteOpened, noteRenamed, recentNotes } from "./recent"
 import { setStorageNamespace } from "./storage"
+import { describeStall, watchForStalls } from "./stall"
 import { askText, chooseAction, confirmAction, openMenu } from "./menu"
 import { rewriteWikiLinks } from "./rewrite"
 import { mountTabs, openTabs, showTabs } from "./tabs"
@@ -882,6 +883,14 @@ async function main() {
   const page = document.querySelector<HTMLElement>("#app")!
   view = new EditorView({ state: buildState(""), parent: page })
   clickPlacesCursor(view, page)
+  // Before a note is opened, so that a freeze while one is opening is caught
+  // too. The status line is where it is said, since the app is built without
+  // devtools and a freeze nobody can read about is a freeze nobody can fix.
+  watchForStalls({
+    doing: () =>
+      `${currentNote}, ${view.state.doc.length} chars` + (pending ? ", unsaved" : ""),
+    onStall: (stall) => status(describeStall(stall), "error"),
+  })
   // Handle for driving the editor from a browser test. Dev builds only.
   if (import.meta.env.DEV) Object.assign(window, { __view: view })
   // On the document, not in the editor's keymap. A binding there only fires

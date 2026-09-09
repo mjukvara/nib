@@ -1739,6 +1739,50 @@ try {
   if (existsSync(watchedDir)) rmSync(watchedDir, { recursive: true })
 }
 
+// The freeze watchdog. A stall leaves nothing behind of its own, so what is
+// checked is that a main thread taken away for a second is noticed, named,
+// and kept -- with a call in flight, which is the case worth telling apart.
+{
+  await page.evaluate(() => localStorage.removeItem(`md:notes:stalls`))
+  const before = await page.evaluate(() => (window as any).__stalls().length)
+  await page.evaluate(async () => {
+    // A save is outstanding while the window goes away, so the record has
+    // something to name. `write_note` is the call it goes out as.
+    const view = (window as any).__view
+    view.dispatch({ changes: { from: 0, insert: "x" } })
+    await new Promise((r) => setTimeout(r, 520))
+    const until = Date.now() + 1000
+    while (Date.now() < until) {
+      // Deliberately blocking: this is the thing being detected.
+    }
+  })
+  await page.waitForTimeout(600)
+  const stalls = await page.evaluate(() => (window as any).__stalls())
+  check(stalls.length === before + 1, "a blocked main thread is recorded once", `${stalls.length}`)
+  const last = stalls.at(-1)
+  check(
+    last && last.ms >= 700 && last.ms <= 2000,
+    "with roughly how long it was blocked for",
+    `${last?.ms}ms`,
+  )
+  check(
+    typeof last?.doing === "string" && last.doing.includes("chars"),
+    "and what the app was doing",
+    String(last?.doing),
+  )
+  check(
+    (await page.locator("#status").textContent())?.startsWith("froze "),
+    "and the status line says so",
+    String(await page.locator("#status").textContent()),
+  )
+  // Undo the character typed to give the save something to do.
+  await page.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({ changes: { from: 0, to: 1 } })
+  })
+  await page.waitForTimeout(900)
+}
+
 await browser.close()
 console.log(failures.length ? `\n${failures.length} failing` : "\nall checks passed")
 process.exit(failures.length ? 1 : 0)

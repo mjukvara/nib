@@ -1,8 +1,9 @@
-import { invoke } from "@tauri-apps/api/core"
+import { invoke as invokeCommand } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import { open as openDialog } from "@tauri-apps/plugin-dialog"
 import { openUrl } from "@tauri-apps/plugin-opener"
+import { trackCall } from "./stall"
 
 /**
  * The things the app asks of a vault, over whichever transport is
@@ -24,14 +25,37 @@ export type LinkMap = Record<string, string[]>
 /** Tauri v2 puts this on the window before any of our code runs. */
 export const desktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window
 
-async function http<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, init)
-  if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`)
-  return (await res.json()) as T
+/**
+ * Time a call to the vault, under the name the desktop command goes by.
+ *
+ * Both transports use the same names, so a freeze reported in a browser and
+ * one reported in the app read the same. What is measured is the whole round
+ * trip rather than the work at the far end: the wait to be heard is part of
+ * what the window felt, and the shell prints its own side to stderr.
+ */
+async function timed<T>(name: string, run: () => Promise<T>): Promise<T> {
+  const done = trackCall(name)
+  try {
+    return await run()
+  } finally {
+    done()
+  }
+}
+
+function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  return timed(command, () => invokeCommand<T>(command, args))
+}
+
+async function http<T>(name: string, path: string, init?: RequestInit): Promise<T> {
+  return timed(name, async () => {
+    const res = await fetch(path, init)
+    if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`)
+    return (await res.json()) as T
+  })
 }
 
 export function listNotes(): Promise<string[]> {
-  return desktop ? invoke("list_notes") : http("/api/notes")
+  return desktop ? invoke("list_notes") : http("list_notes", "/api/notes")
 }
 
 export interface Note {
@@ -52,10 +76,12 @@ export class Conflict extends Error {
 export async function loadNote(path: string): Promise<Note> {
   if (desktop) return invoke<Note>("read_note", { path })
 
-  const res = await fetch(`/api/file?path=${encodeURIComponent(path)}`)
-  if (res.status === 404) return { text: null, stamp: null }
-  if (!res.ok) throw new Error(`load ${path}: ${res.status} ${await res.text()}`)
-  return { text: await res.text(), stamp: res.headers.get("X-Stamp") || null }
+  return timed("read_note", async () => {
+    const res = await fetch(`/api/file?path=${encodeURIComponent(path)}`)
+    if (res.status === 404) return { text: null, stamp: null }
+    if (!res.ok) throw new Error(`load ${path}: ${res.status} ${await res.text()}`)
+    return { text: await res.text(), stamp: res.headers.get("X-Stamp") || null }
+  })
 }
 
 /**
@@ -82,14 +108,16 @@ export async function saveNote(
     }
   }
 
-  const res = await fetch(`/api/file?path=${encodeURIComponent(path)}`, {
-    method: "PUT",
-    body: text,
-    headers: check ? { "X-Expect-Stamp": expected ?? "none" } : undefined,
+  return timed("write_note", async () => {
+    const res = await fetch(`/api/file?path=${encodeURIComponent(path)}`, {
+      method: "PUT",
+      body: text,
+      headers: check ? { "X-Expect-Stamp": expected ?? "none" } : undefined,
+    })
+    if (res.status === 409) throw new Conflict(path)
+    if (!res.ok) throw new Error(`save ${path}: ${res.status} ${await res.text()}`)
+    return res.headers.get("X-Stamp") || ""
   })
-  if (res.status === 409) throw new Conflict(path)
-  if (!res.ok) throw new Error(`save ${path}: ${res.status} ${await res.text()}`)
-  return res.headers.get("X-Stamp") || ""
 }
 
 /**
@@ -105,52 +133,60 @@ export async function revealNote(path: string): Promise<void> {
 
 /** Every folder in the vault, including the ones holding no notes. */
 export function listFolders(): Promise<string[]> {
-  return desktop ? invoke("list_folders") : http("/api/folders")
+  return desktop ? invoke("list_folders") : http("list_folders", "/api/folders")
 }
 
 /** Make a folder. Refuses if something is already there. */
 export async function createFolder(path: string): Promise<void> {
   if (desktop) return invoke("create_folder", { path })
 
-  const res = await fetch(`/api/dir?path=${encodeURIComponent(path)}`, { method: "PUT" })
-  if (!res.ok) throw new Error(await res.text())
+  await timed("create_folder", async () => {
+    const res = await fetch(`/api/dir?path=${encodeURIComponent(path)}`, { method: "PUT" })
+    if (!res.ok) throw new Error(await res.text())
+  })
 }
 
 /** Remove a folder and everything under it. Asking first is the caller's job. */
 export async function deleteFolder(path: string): Promise<void> {
   if (desktop) return invoke("delete_folder", { path })
 
-  const res = await fetch(`/api/dir?path=${encodeURIComponent(path)}`, { method: "DELETE" })
-  if (!res.ok) throw new Error(await res.text())
+  await timed("delete_folder", async () => {
+    const res = await fetch(`/api/dir?path=${encodeURIComponent(path)}`, { method: "DELETE" })
+    if (!res.ok) throw new Error(await res.text())
+  })
 }
 
 /** Remove a note. A note that is already gone is not an error. */
 export async function deleteNote(path: string): Promise<void> {
   if (desktop) return invoke("delete_note", { path })
 
-  const res = await fetch(`/api/file?path=${encodeURIComponent(path)}`, { method: "DELETE" })
-  if (!res.ok && res.status !== 404) throw new Error(await res.text())
+  await timed("delete_note", async () => {
+    const res = await fetch(`/api/file?path=${encodeURIComponent(path)}`, { method: "DELETE" })
+    if (!res.ok && res.status !== 404) throw new Error(await res.text())
+  })
 }
 
 /** Move a note. Rejects if `to` is taken, rather than replacing it. */
 export async function renameNote(from: string, to: string): Promise<void> {
   if (desktop) return invoke("rename_note", { from, to })
 
-  const res = await fetch("/api/rename", {
-    method: "POST",
-    body: JSON.stringify({ from, to }),
+  await timed("rename_note", async () => {
+    const res = await fetch("/api/rename", {
+      method: "POST",
+      body: JSON.stringify({ from, to }),
+    })
+    if (!res.ok) throw new Error(await res.text())
   })
-  if (!res.ok) throw new Error(await res.text())
 }
 
 export function searchVault(query: string): Promise<Match[]> {
   return desktop
     ? invoke("search_notes", { query })
-    : http(`/api/search?q=${encodeURIComponent(query)}`)
+    : http("search_notes", `/api/search?q=${encodeURIComponent(query)}`)
 }
 
 export function loadLinks(): Promise<LinkMap> {
-  return desktop ? invoke("note_links") : http("/api/links")
+  return desktop ? invoke("note_links") : http("note_links", "/api/links")
 }
 
 /**

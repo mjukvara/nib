@@ -130,9 +130,6 @@ feels right.
 - [x] Reload note and new files/dirs if edited elsewhere.
 - [ ] Sidebar: New directory when right-clicking on directory (or free area if root).
 - [ ] Maybe: Fancier Ctrl-Tab. Works the same, but shows miniature windows -- over more than one row when there are enough of them -- and arrow keys pick one too. Unsure about this one: it might just be annoying.
-- [ ] Editor freezes for a while at times.
-- [ ] Sidebar: New directory when right-clicking on directory (or free area if root).
-- [ ] Maybe: Fancier Ctrl-Tab. Works the same, but shows miniature windows -- over more than one row when there are enough of them -- and arrow keys pick one too. Unsure about this one: it might just be annoying.
 - [ ] Editor freezes for a while at times. Not found yet, and now
       instrumented rather than guessed at: the status line reports a freeze
       as it happens, `__stalls()` keeps the last twenty, and the shell
