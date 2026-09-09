@@ -1739,6 +1739,67 @@ try {
   if (existsSync(watchedDir)) rmSync(watchedDir, { recursive: true })
 }
 
+// The path along the top: where the note sits, and a way into the tree.
+const CRUMB_DIR = "browser-check-crumbs"
+const crumbDir = `${VAULT}/${CRUMB_DIR}`
+if (existsSync(crumbDir)) rmSync(crumbDir, { recursive: true })
+try {
+  mkdirSync(`${crumbDir}/deeper`, { recursive: true })
+  writeFileSync(`${crumbDir}/deeper/nested.md`, "# nested\n\ntwo folders down\n")
+  await page.goto(`${APP_URL}#${encodeURIComponent(`${CRUMB_DIR}/deeper/nested.md`)}`)
+  await page.waitForSelector(".cm-content")
+  await page.waitForTimeout(900)
+
+  check(
+    (await page.locator("#note-path .nib-crumb").allTextContents()).join("/") ===
+      `notes/${CRUMB_DIR}/deeper/nested`,
+    "the path names the vault, the folders and the note",
+    (await page.locator("#note-path .nib-crumb").allTextContents()).join("/"),
+  )
+  check(
+    (await page.locator("#note-path .nib-crumb.is-current").textContent()) === "nested",
+    "with the note itself as the last of them, and not a button",
+    String(await page.locator("#note-path .nib-crumb.is-current").evaluate((el) => el.tagName)),
+  )
+
+  // Hidden tree, so that clicking a folder has to bring it back as well.
+  if (await page.locator("#sidebar").isVisible()) {
+    await page.keyboard.press("Control+b")
+    await page.waitForTimeout(300)
+  }
+  await page.locator("#note-path .nib-crumb", { hasText: CRUMB_DIR }).first().click()
+  await page.waitForTimeout(400)
+
+  check(await page.locator("#sidebar").isVisible(), "clicking a folder shows the tree")
+  check(
+    (await page.locator('.nib-tree-dir[aria-expanded="true"]').allTextContents()).some((row) =>
+      row.includes(CRUMB_DIR),
+    ),
+    "opened at that folder",
+    (await page.locator('.nib-tree-dir[aria-expanded="true"]').allTextContents()).join(", "),
+  )
+  check(
+    (await page.locator(".nib-tree-dir.is-revealed").count()) === 1,
+    "with the folder marked, so it can be found on a long tree",
+  )
+  check(
+    await page.evaluate(() => (window as any).__view.hasFocus),
+    "and the note still has the cursor: the tree was pointed at, not moved into",
+  )
+
+  // A note at the root has the vault to point at and nothing between.
+  await page.goto(`${APP_URL}#TODO.md`)
+  await page.waitForSelector(".cm-content")
+  await page.waitForTimeout(900)
+  check(
+    (await page.locator("#note-path .nib-crumb").allTextContents()).join("/") === "notes/TODO",
+    "a note at the root is the vault and its own name",
+    (await page.locator("#note-path .nib-crumb").allTextContents()).join("/"),
+  )
+} finally {
+  if (existsSync(crumbDir)) rmSync(crumbDir, { recursive: true })
+}
+
 // The freeze watchdog. A stall leaves nothing behind of its own, so what is
 // checked is that a main thread taken away for a second is noticed, named,
 // and kept -- with a call in flight, which is the case worth telling apart.

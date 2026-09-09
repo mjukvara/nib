@@ -105,7 +105,11 @@ feels right.
       drop the TypeScript one
 
 # Misc
-- [ ] Show path to current note. And make each component of path clickable.
+- [x] Show path to current note. And make each component of path clickable.
+      A row under the tabs: the vault, the folders and the note. A folder
+      opens the tree at itself, expanding what it is inside and marking the
+      row; the note is the last crumb and is not a button, since the title
+      under it is what edits its name.
 - [ ] Keep the web GUI as an option.
 - [ ] Is it realistic to create a terminal interface that works similarly?
 - [ ] Maybe: Thin client or SSH client. E.g. talk to API/vault hosted remotely (such as on VPN).
@@ -117,6 +121,9 @@ feels right.
 - [ ] Tabs. But do not reopen multiple tabs if one already exists for a given document. Maybe web version should just use browser tabs.
 - [ ] Tags
 - [ ] Ctrl-O palette: make directories clickable. when clicking a dir, jump to it in the sidebar (and uncollapse), but search remains open.
+      The jumping half is `revealFolder` in `sidebar.ts`, which the path
+      along the top already uses; what is missing is directories in the
+      palette.
 - [ ] Ctrl-O: When I press ctrl-o and mouse is hovering it but not moving, don't select anything. Mouse should have to move to affect selection.
 - [ ] Sidebar: Drag and drop notes
 - [ ] Sidebar: Shift + click to select multiple consecutive notes. (Maybe ctrl + click to select multiple non-consecutive notes.)

@@ -158,6 +158,13 @@ let shown: string | null = null
  * before it appears.
  */
 let pendingReveal: string | null = null
+/**
+ * A folder to bring into view, held the same way.
+ *
+ * Set by the path along the top: expanding the folders to reach it is a
+ * render, and the row cannot be scrolled to until that render has happened.
+ */
+let pendingFolder: string | null = null
 
 /** Scroll `element` into the pane, and nothing else. */
 function revealInPane(pane: HTMLElement, element: HTMLElement) {
@@ -165,6 +172,35 @@ function revealInPane(pane: HTMLElement, element: HTMLElement) {
   const box = element.getBoundingClientRect()
   if (box.top < paneBox.top) pane.scrollTop -= paneBox.top - box.top
   else if (box.bottom > paneBox.bottom) pane.scrollTop += box.bottom - paneBox.bottom
+}
+
+/**
+ * Open the tree at `folder`, and mark it once it is there.
+ *
+ * The folders above it are expanded, since a row inside a closed folder is
+ * not a row yet, and the tree is shown if it was hidden: being sent
+ * somewhere invisible is the same as not being sent anywhere.
+ */
+export function revealFolder(folder: string) {
+  const parts = folder.split("/").filter(Boolean)
+  for (let depth = 1; depth <= parts.length; depth++) {
+    expanded.add(parts.slice(0, depth).join("/"))
+  }
+  writeStored(expandedKey(), [...expanded])
+
+  pendingFolder = folder
+  if (!visible) {
+    visible = true
+    writeStored(VISIBLE_KEY, visible)
+  }
+  if (latest) renderSidebar(latest)
+  else applySidebarLayout()
+}
+
+/** Say where a row is, briefly, so the eye can find what it was sent to. */
+function markRevealed(row: HTMLElement) {
+  row.classList.add("is-revealed")
+  row.addEventListener("animationend", () => row.classList.remove("is-revealed"), { once: true })
 }
 
 export function toggleSidebar(): boolean {
@@ -240,15 +276,32 @@ export function renderSidebar(options: Options) {
 
   host.replaceChildren(tree, backlinkSection(options))
 
+  tree.scrollTop = scrolled
+
+  // A folder asked for by name wins over the note showing: it was asked for
+  // just now, and the note is where the tree already was.
+  if (pendingFolder !== null) {
+    const wanted = pendingFolder
+    pendingFolder = null
+    // The vault's own root is the heading rather than a row, and the top of
+    // the tree rather than somewhere in it.
+    const row = wanted
+      ? tree.querySelector<HTMLElement>(`.nib-tree-dir[data-path="${CSS.escape(wanted)}"]`)
+      : tree.querySelector<HTMLElement>(".nib-vault-heading")
+    if (row) {
+      if (!wanted) tree.scrollTop = 0
+      else revealInPane(tree, row)
+      markRevealed(row)
+      return
+    }
+  }
+
   const current = pendingReveal
     ? tree.querySelector<HTMLElement>(".nib-tree-file.is-current")
     : null
   if (current) {
     pendingReveal = null
-    tree.scrollTop = scrolled
     revealInPane(tree, current)
-  } else {
-    tree.scrollTop = scrolled
   }
 }
 
@@ -277,6 +330,7 @@ function item(node: TreeNode, options: Options): HTMLLIElement {
   const row = document.createElement("button")
   row.type = "button"
   row.className = "nib-tree-dir"
+  row.dataset.path = node.path
   row.setAttribute("aria-expanded", String(isOpen))
   // A caret rather than an icon font: it has to survive a missing font.
   row.textContent = `${isOpen ? "▾" : "▸"} ${node.name}`

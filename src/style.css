@@ -511,6 +511,55 @@ body.nib-with-sidebar #sidebar { padding-top: 2.6rem; }
 #note-title:hover { border-bottom-color: var(--rule); }
 #note-title:focus { border-bottom-color: var(--accent); }
 
+/* --- where the note is ---------------------------------------------------- */
+
+#note-path {
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  height: 1.9rem;
+  box-sizing: border-box;
+  /* Clear of the sidebar button, which is at the top left whenever the tree
+     is hidden and there is no tab strip above this to hold it. */
+  padding: 0 1rem 0 2.8rem;
+  overflow-x: auto;
+  scrollbar-width: none;
+  white-space: nowrap;
+  background: var(--bg);
+  border-bottom: 1px solid var(--rule);
+  font-family: var(--font-ui);
+  font-size: 12px;
+}
+#note-path[hidden] { display: none; }
+body.nib-with-sidebar #note-path { left: 15rem; padding-left: 0.9rem; }
+body.nib-with-tabs #note-path { top: 2.3rem; padding-left: 0.9rem; }
+
+/* The bar is fixed, so the note has to start below it. */
+body.nib-with-path { padding-top: 1.9rem; }
+body.nib-with-path.nib-with-tabs { padding-top: 4.2rem; }
+
+.nib-crumb {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font: inherit;
+  color: var(--muted);
+  cursor: pointer;
+}
+.nib-crumb:hover { color: var(--fg); text-decoration: underline; }
+/* The note itself: where you already are, so nothing to click. */
+.nib-crumb.is-current {
+  color: var(--fg);
+  cursor: default;
+}
+.nib-crumb.is-current:hover { text-decoration: none; }
+.nib-crumb-slash { color: var(--rule); }
+
 /* --- open notes ---------------------------------------------------------- */
 
 #tabs {
@@ -687,3 +736,23 @@ body.nib-with-sidebar #tabs { left: 15rem; padding-left: 0.35rem; }
   border-radius: 4px;
 }
 .nib-tree-file[draggable="true"] { cursor: grab; }
+
+/* Where the path along the top has just sent the tree. Long enough to catch
+   the eye on a tree that had to scroll to get there, and gone on its own. */
+@keyframes nib-revealed {
+  from {
+    background: var(--code-bg);
+    outline-color: var(--accent);
+  }
+  to {
+    background: transparent;
+    outline-color: transparent;
+  }
+}
+.nib-tree-dir.is-revealed,
+.nib-vault-heading.is-revealed {
+  outline: 1px solid transparent;
+  outline-offset: -1px;
+  border-radius: 4px;
+  animation: nib-revealed 1.4s ease-out;
+}

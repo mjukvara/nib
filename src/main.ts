@@ -23,13 +23,20 @@ import {
 } from "./notes"
 import { positionRenamed, restorePosition, savePosition } from "./position"
 import { openSearch } from "./search"
-import { applySidebarLayout, reloadSidebarState, renderSidebar, toggleSidebar } from "./sidebar"
+import {
+  applySidebarLayout,
+  reloadSidebarState,
+  renderSidebar,
+  revealFolder,
+  toggleSidebar,
+} from "./sidebar"
 import { noteOpened, noteRenamed, recentNotes } from "./recent"
 import { setStorageNamespace } from "./storage"
 import { describeStall, watchForStalls } from "./stall"
 import { askText, chooseAction, confirmAction, openMenu } from "./menu"
 import { rewriteWikiLinks } from "./rewrite"
 import { mountTabs, openTabs, showTabs } from "./tabs"
+import { mountPath, showPath } from "./path"
 import { focusTitle, mountTitle, showTitle } from "./title"
 import { openSwitcher } from "./switcher"
 import {
@@ -247,6 +254,7 @@ async function moveNote(from: string, to: string): Promise<boolean> {
     // hashchange and reload a note that is already open.
     window.history.replaceState(null, "", `#${encodeURIComponent(to)}`)
     showTitle(titleOf(to))
+    showPath(vaultName(), to)
   }
 
   showTabs(tabs, currentNote)
@@ -395,6 +403,7 @@ async function showNote(path: string) {
   noteOpened(path)
   drawSidebar()
   showTitle(titleOf(path))
+  showPath(vaultName(), path)
   // Focus first: focusing scrolls the caret into view, which would undo a
   // scroll position restored before it.
   view.focus()
@@ -712,12 +721,15 @@ async function refreshIndex() {
   })
 }
 
+/** The vault's own name: the last part of wherever it is. */
+const vaultName = () => vaultRoot.split("/").filter(Boolean).pop() ?? vaultRoot
+
 function drawSidebar() {
   renderSidebar({
     notes: knownNotes,
     folders: knownFolders,
     current: currentNote,
-    vault: vaultRoot.split("/").filter(Boolean).pop() ?? vaultRoot,
+    vault: vaultName(),
     onChangeVault: desktop ? () => void switchVault() : undefined,
     backlinks: backlinksFor(knownLinks, knownNotes, currentNote),
     onOpen: (path, newTab) => {
@@ -960,6 +972,14 @@ async function main() {
   })
 
   mountTitle({ onRename: (title) => void renameCurrent(title) })
+  mountPath({
+    onFolder: (folder) => {
+      revealFolder(folder)
+      // The tree is being pointed at, not moved into: typing carries on
+      // where it left off.
+      view.focus()
+    },
+  })
   mountTabs({ onSelect: (path) => openNote(path), onClose: (path) => void closeTab(path) })
   // Reopen what was open, with the address deciding which is showing. The
   // stored order is kept: tabs do not rearrange themselves on a restart.

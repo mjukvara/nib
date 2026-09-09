@@ -142,6 +142,12 @@ slow one no longer stops the editor from taking a keystroke.
 | `Alt-Left`, `Alt-Right` | back and forward, as do the mouse's side buttons |
 | `Mod-click`, middle click | open a link, a tree row or a result in a new tab |
 
+Under the tabs is where the note sits in the vault -- `notes / folder /
+note`. Clicking a folder there opens the tree at it, expanding whatever it
+is inside and marking the row it landed on; clicking the vault takes the
+tree back to its root. The cursor stays in the note either way: the tree is
+being pointed at, not moved into.
+
 ## Layout
 
 | | |
