@@ -60,11 +60,12 @@ block layout and it needs them before it measures.
       block. Shift-Tab outdents the line, and every Tab is swallowed, so
       focus never leaves the note for the browser
 - [ ] IME / composition testing -- widgets are the usual thing that breaks it
-- [ ] `Mod-B` for bold and `Mod-I` for italic, toggling: applied to a
+- [x] `Mod-B` for bold and `Mod-I` for italic, toggling: applied to a
       selection, and taken off again when the selection already has them.
-      `Mod-B` is the file tree today and both cannot have it -- either the
-      tree moves to something else or bold does, and it is worth deciding
-      before writing either.
+      Bold took `Mod-B` and the file tree moved to `Mod-Shift-B`, this
+      being an editor of text before it is a manager of panels. Taking a
+      mark off goes through the parser rather than the characters, so a
+      cursor merely standing in bold text can unbolden it.
 - [x] Smart paste: already provided by `pasteURLAsLink`
 
 - [x] Tabs. Opening replaces the one showing; `Mod-click` or middle click

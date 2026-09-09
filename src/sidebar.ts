@@ -204,7 +204,7 @@ export function applySidebarLayout() {
   const button = toggleButton()
   button.classList.toggle("is-open", visible)
   button.setAttribute("aria-expanded", String(visible))
-  button.title = `${visible ? "Hide" : "Show"} the file tree (Mod-B)`
+  button.title = `${visible ? "Hide" : "Show"} the file tree (Mod-Shift-B)`
   button.setAttribute("aria-label", button.title)
 }
 

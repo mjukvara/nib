@@ -136,7 +136,8 @@ slow one no longer stops the editor from taking a keystroke.
 | `Mod-O` | open a note; `Mod-Enter` opens it in a new tab |
 | `Mod-N` | a new note, in the folder the one open is in |
 | `Mod-Shift-F` | search the vault; a hit opens its note at its line |
-| `Mod-B` | show or hide the file tree |
+| `Mod-B`, `Mod-I` | bold and italic, on the selection or at the cursor |
+| `Mod-Shift-B` | show or hide the file tree |
 | `Mod-W` | close the tab showing |
 | `Ctrl-Tab`, `Ctrl-PageDown` | the next tab, and `Shift` or `PageUp` for the previous |
 | `Alt-Left`, `Alt-Right` | back and forward, as do the mouse's side buttons |

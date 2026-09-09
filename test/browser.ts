@@ -644,13 +644,13 @@ try {
     () => !document.querySelector(".cm-content")?.contains(document.activeElement),
   )
   check(focusedOutside, "clicking the tree takes focus out of the editor")
-  await page.keyboard.press("Control+b")
+  await page.keyboard.press("Control+Shift+b")
   await page.waitForTimeout(250)
   check(
     !(await page.locator("#sidebar").isVisible()),
-    "mod-b works with the focus outside the editor",
+    "mod-shift-b works with the focus outside the editor",
   )
-  await page.keyboard.press("Control+b")
+  await page.keyboard.press("Control+Shift+b")
   await page.waitForTimeout(250)
   check(await page.locator("#sidebar").isVisible(), "and toggles back")
 
@@ -665,12 +665,12 @@ try {
   await page.keyboard.press("Escape")
   await page.waitForTimeout(200)
 
-  await page.keyboard.press("Control+b")
+  await page.keyboard.press("Control+Shift+b")
   await page.waitForTimeout(200)
-  check(!(await page.locator("#sidebar").isVisible()), "mod-b hides the sidebar")
-  await page.keyboard.press("Control+b")
+  check(!(await page.locator("#sidebar").isVisible()), "mod-shift-b hides the sidebar")
+  await page.keyboard.press("Control+Shift+b")
   await page.waitForTimeout(200)
-  check(await page.locator("#sidebar").isVisible(), "mod-b shows it again")
+  check(await page.locator("#sidebar").isVisible(), "mod-shift-b shows it again")
 
   // The button does the same thing, and stays reachable once it has hidden
   // the thing it lives in.
@@ -1764,7 +1764,7 @@ try {
 
   // Hidden tree, so that clicking a folder has to bring it back as well.
   if (await page.locator("#sidebar").isVisible()) {
-    await page.keyboard.press("Control+b")
+    await page.keyboard.press("Control+Shift+b")
     await page.waitForTimeout(300)
   }
   await page.locator("#note-path .nib-crumb", { hasText: CRUMB_DIR }).first().click()

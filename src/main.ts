@@ -6,6 +6,7 @@ import { languages } from "@codemirror/language-data"
 import { Annotation, EditorState, Prec, Transaction } from "@codemirror/state"
 import { EditorView, keymap } from "@codemirror/view"
 import { followLink, openNoteHandler, openUrlHandler } from "./follow"
+import { toggleBold, toggleItalic } from "./format"
 import { codeHighlighting } from "./highlight"
 import { emptyItemOutdent, indentListItem } from "./indent"
 import { livePreview } from "./livePreview"
@@ -881,6 +882,13 @@ function buildState(doc: string) {
       // a list has to sit above that.
       Prec.highest(keymap.of([emptyItemOutdent])),
       keymap.of([
+        // What these keys mean in every editor of text. The file tree used
+        // to have `Mod-B` and has moved to `Mod-Shift-B`: this is a markdown
+        // editor before it is a panel manager.
+        { key: "Mod-b", run: toggleBold },
+        { key: "Mod-i", run: toggleItalic },
+      ]),
+      keymap.of([
         // Tab nests list items, shifts a selection, and otherwise types an
         // indent at the cursor. It takes every Tab, so focus stays in the
         // note instead of moving to whatever the browser thinks is next.
@@ -916,8 +924,8 @@ async function main() {
   // Handle for driving the editor from a browser test. Dev builds only.
   if (import.meta.env.DEV) Object.assign(window, { __view: view })
   // On the document, not in the editor's keymap. A binding there only fires
-  // while the editor has focus, so clicking the tree and pressing Mod-B gave
-  // you the browser's bookmark bar instead.
+  // while the editor has focus, so clicking the tree and pressing the tree's
+  // own shortcut gave you the browser's bookmark bar instead.
   // Going back and forward through the notes that have been opened. The
   // history is the one the address bar already keeps -- every open pushes a
   // hash -- so this is a way to reach it rather than a record of its own.
@@ -963,7 +971,7 @@ async function main() {
       void closeTab(currentNote)
       return
     }
-    if (key === "b" && !event.shiftKey) {
+    if (key === "b" && event.shiftKey) {
       event.preventDefault()
       toggleSidebar()
     } else if (key === "o" && !event.shiftKey) {

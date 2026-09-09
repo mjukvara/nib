@@ -1,0 +1,113 @@
+import { syntaxTree } from "@codemirror/language"
+import { EditorSelection, type EditorState, type SelectionRange } from "@codemirror/state"
+import type { Command } from "@codemirror/view"
+import type { SyntaxNode } from "@lezer/common"
+
+/**
+ * Inline marks, put on and taken off again.
+ *
+ * Wrapping a selection is the easy half. Taking a mark off is done through
+ * the parser rather than by looking for the characters: `**bold**` inside
+ * `*emphasis*` is two nested nodes over the same text, and only the tree
+ * knows which asterisks belong to which. It also means a cursor merely
+ * standing in bold text can unbolden it, without selecting the whole of it
+ * first.
+ */
+
+export interface Mark {
+  /** What it is written with, on both sides. */
+  marker: string
+  /** The node the parser makes of it. */
+  node: string
+  /** What that node calls the marker children it is made of. */
+  markNode: string
+}
+
+export const BOLD: Mark = { marker: "**", node: "StrongEmphasis", markNode: "EmphasisMark" }
+export const ITALIC: Mark = { marker: "*", node: "Emphasis", markNode: "EmphasisMark" }
+export const STRIKE: Mark = {
+  marker: "~~",
+  node: "Strikethrough",
+  markNode: "StrikethroughMark",
+}
+export const CODE: Mark = { marker: "`", node: "InlineCode", markNode: "CodeMark" }
+
+/** The marks a note can be given, by the name a button asks for them under. */
+export const MARKS = { bold: BOLD, italic: ITALIC, strike: STRIKE, code: CODE }
+export type MarkName = keyof typeof MARKS
+
+/** The node of this mark that covers `range`, if the cursor is inside one. */
+function enclosing(state: EditorState, mark: Mark, range: SelectionRange): SyntaxNode | null {
+  let node: SyntaxNode | null = syntaxTree(state).resolveInner(range.from, 1)
+  while (node) {
+    if (node.name === mark.node && node.from <= range.from && node.to >= range.to) return node
+    node = node.parent
+  }
+  return null
+}
+
+/**
+ * Toggle `mark` over every selection range.
+ *
+ * A range already inside the mark loses it; anything else gains it. An empty
+ * selection puts an empty pair down and leaves the cursor between them,
+ * which is how a mark gets typed before the words it is for.
+ */
+export function toggleMark(mark: Mark): Command {
+  return (view) => {
+    const { state } = view
+
+    const spec = state.changeByRange((range) => {
+      const node = enclosing(state, mark, range)
+
+      if (node) {
+        const marks = node.getChildren(mark.markNode)
+        const open = marks[0]
+        const close = marks[marks.length - 1]
+        // A mark the parser knows but cannot point at both ends of is not
+        // one this can take off cleanly.
+        if (marks.length >= 2 && open && close) {
+          const opened = open.to - open.from
+          const closed = close.to - close.from
+          // Where a position lands once both markers are gone. Inside one of
+          // them there is nowhere to be but where it started.
+          const moved = (pos: number) => {
+            if (pos <= open.from) return pos
+            if (pos <= open.to) return open.from
+            if (pos <= close.from) return pos - opened
+            if (pos <= close.to) return close.from - opened
+            return pos - opened - closed
+          }
+          return {
+            changes: [
+              { from: open.from, to: open.to },
+              { from: close.from, to: close.to },
+            ],
+            range: EditorSelection.range(moved(range.from), moved(range.to)),
+          }
+        }
+      }
+
+      const text = state.sliceDoc(range.from, range.to)
+      const width = mark.marker.length
+      return {
+        changes: { from: range.from, to: range.to, insert: `${mark.marker}${text}${mark.marker}` },
+        range: range.empty
+          ? EditorSelection.cursor(range.from + width)
+          : EditorSelection.range(range.from + width, range.to + width),
+      }
+    })
+
+    if (spec.changes.empty) return false
+    view.dispatch(state.update(spec, { scrollIntoView: true, userEvent: "input.format" }))
+    return true
+  }
+}
+
+/** Whether every range of the selection already carries `mark`. */
+export function marked(state: EditorState, mark: Mark): boolean {
+  return state.selection.ranges.every((range) => enclosing(state, mark, range) !== null)
+}
+
+export const toggleBold = toggleMark(BOLD)
+export const toggleItalic = toggleMark(ITALIC)
