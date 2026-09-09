@@ -272,6 +272,7 @@ export function revealFolder(folder: string) {
   writeStored(expandedKey(), [...expanded])
 
   pendingFolder = folder
+  markFolder(folder)
   if (!visible) {
     visible = true
     writeStored(VISIBLE_KEY, visible)
@@ -281,10 +282,29 @@ export function revealFolder(folder: string) {
   else applySidebarLayout()
 }
 
-/** Say where a row is, briefly, so the eye can find what it was sent to. */
-function markRevealed(row: HTMLElement) {
-  row.classList.add("is-revealed")
-  row.addEventListener("animationend", () => row.classList.remove("is-revealed"), { once: true })
+/**
+ * How long a folder stays marked after the path bar points at it. Matches
+ * the animation in the stylesheet, which is what actually fades.
+ */
+const MARK_MS = 1400
+/**
+ * The folder to mark, held here rather than as a class on the row.
+ *
+ * The tree is rebuilt whenever anything about the vault changes -- a save,
+ * an index refresh, a note appearing under it -- and a class put on a row
+ * goes with that row when it does. What is being said is "this one", which
+ * is about the tree rather than about one button in it.
+ */
+let marked: string | null = null
+let markFades: ReturnType<typeof setTimeout> | undefined
+
+function markFolder(folder: string) {
+  marked = folder
+  clearTimeout(markFades)
+  markFades = setTimeout(() => {
+    marked = null
+    if (latest) renderSidebar(latest)
+  }, MARK_MS)
 }
 
 /**
@@ -343,6 +363,8 @@ export function renderSidebar(options: Options) {
 
   const heading = document.createElement("div")
   heading.className = "nib-tree-heading nib-vault-heading"
+  // The vault's root is the heading rather than a row of its own.
+  if (marked === "") heading.classList.add("is-revealed")
 
   const name = document.createElement("span")
   name.className = "nib-vault-name"
@@ -389,7 +411,6 @@ export function renderSidebar(options: Options) {
     if (row) {
       if (!wanted) tree.scrollTop = 0
       else revealInPane(tree, row)
-      markRevealed(row)
       return
     }
   }
@@ -428,6 +449,7 @@ function item(node: TreeNode, options: Options): HTMLLIElement {
   const row = document.createElement("button")
   row.type = "button"
   row.className = "nib-tree-dir"
+  if (marked === node.path) row.classList.add("is-revealed")
   row.dataset.path = node.path
   row.setAttribute("aria-expanded", String(isOpen))
   // A caret rather than an icon font: it has to survive a missing font.
