@@ -191,12 +191,11 @@ In order, each answering one risk:
       a `Mod-` key, and dragging a note into a folder, which is a mouse
       gesture with no thumb equivalent yet. Playwright at a phone viewport
       checks most of it without a device.
-- [ ] Long press in the tree opens the menu as it should, and selects some
-      text as well. The rows already carry `user-select: none`,
-      `-webkit-touch-callout: none` and `touch-action: manipulation`, so
-      what is being selected is probably not the row -- look at what is
-      under and behind it, and at whether the selection starts before the
-      press is recognised as one.
+- [x] Long press in the tree opens the menu as it should, and selects some
+      text as well. What it caught was "linked from 3", the backlinks
+      heading below the tree: a long press on a row Android cannot select
+      from reaches past it for the nearest text it can. Saying it on the
+      rows was never going to cover that, so the whole panel says it.
 - [ ] Buttons for the palette and for search. Both are behind `Mod-O` and
       `Mod-Shift-F`, which is nothing at all on a phone, and they are the
       two ways to reach a note that the tree does not cover.

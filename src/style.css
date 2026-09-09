@@ -336,6 +336,14 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   font-family: var(--font-ui);
   font-size: 13px;
   z-index: 5;
+  /* The panel is chrome rather than text. Saying so on the rows alone was
+     not enough: a long press on a row Android cannot select from reaches
+     past it for the nearest text it can, which is the backlinks heading
+     underneath -- so a press meant to open a menu also highlighted "linked
+     from 3". Nothing in here is worth selecting, and the note is. */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 /* An id rule setting `display` outranks the browser's `[hidden]`, so the
@@ -361,10 +369,8 @@ body.nib-with-sidebar { padding-left: 15rem; }
 
 .nib-tree-file,
 .nib-tree-dir {
-  /* Held rather than selected: no browser callout, no text selection, and
-     no waiting to see whether a tap is the first of two. */
-  -webkit-touch-callout: none;
-  user-select: none;
+  /* Held rather than tapped twice: no waiting to see whether this tap is
+     the first of a pair. What is selectable is decided for the panel. */
   touch-action: manipulation;
   display: block;
   width: 100%;
