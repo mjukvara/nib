@@ -131,11 +131,31 @@ feels right.
 - [ ] Sidebar: New directory when right-clicking on directory (or free area if root).
 - [ ] Maybe: Fancier Ctrl-Tab. Works the same, but shows miniature windows -- over more than one row when there are enough of them -- and arrow keys pick one too. Unsure about this one: it might just be annoying.
 - [ ] Editor freezes for a while at times.
+- [ ] Sidebar: New directory when right-clicking on directory (or free area if root).
+- [ ] Maybe: Fancier Ctrl-Tab. Works the same, but shows miniature windows -- over more than one row when there are enough of them -- and arrow keys pick one too. Unsure about this one: it might just be annoying.
+- [ ] Editor freezes for a while at times. Not found yet, and now
+      instrumented rather than guessed at: the status line reports a freeze
+      as it happens, `__stalls()` keeps the last twenty, and the shell
+      prints vault operations slower than 100ms to stderr. Measured and
+      ruled out in a browser: ordinary notes cost 2-4ms a keystroke and a
+      6000-line one 8ms, with no task over 104ms across typing, scrolling,
+      the palette, search and the tree; `savePosition` is 0.05ms of that;
+      there is no listener leak. The one reproducible stall is a note whose
+      paragraph is one very long line -- 216KB unbroken is 50ms a keystroke,
+      all of it `@lezer/markdown` reparsing the paragraph -- which is not
+      the shape of note this happens on. What did change: every vault
+      command was a blocking one, which Tauri runs on the thread the window
+      is drawn from, so any read or write that waited on the disk stopped
+      the editor. They run on a thread pool now.
 
 ## Known issues
 
 - [x] Autosave refuses to write over a note that changed on disk since it
       was opened, and asks which side to keep
+- [ ] The Rust vault walks `node_modules` and the TypeScript one does not,
+      so a vault opened on a project directory is a much bigger walk in the
+      app than in a browser -- on every save, since that is when the index
+      is read again.
 - [ ] Every save is itself a change the watcher reports, so the index and
       the backlinks are read again after each one. Cheap on a vault this
       size; it wants an answer before a large one.

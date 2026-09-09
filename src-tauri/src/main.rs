@@ -4,12 +4,18 @@
 //!
 //! Every operation is `nib_vault`'s; this file decides which vault they run
 //! against, remembers that choice, and hands the results to the front end.
+//!
+//! Everything that touches the disk is `#[tauri::command(async)]`, which
+//! runs it on a thread pool. A plain command runs on the thread the window
+//! is drawn from, so a read that waits on the disk is a window that does not
+//! repaint or take a keystroke until it comes back -- and a vault lives on
+//! whatever disk the user keeps it on.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::sync::Mutex;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use nib_vault::{Error as VaultError, Vault};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
@@ -41,15 +47,36 @@ fn fail(err: VaultError) -> String {
     err.to_string()
 }
 
+/// Anything slower than this was long enough to be felt.
+const SLOW: Duration = Duration::from_millis(100);
+
+/// Time a vault operation, and say so on stderr when it was slow.
+///
+/// A freeze is only ever noticed after it has let go, by which time there is
+/// nothing left to ask. This is the half of the answer the front end cannot
+/// measure: how much of a wait was the vault's own work on the disk, rather
+/// than time the call spent queued behind a window that was already busy.
+/// `nib` started from a terminal prints these; started from a desktop entry
+/// it costs an `Instant::now`.
+fn timed<T>(what: &str, run: impl FnOnce() -> T) -> T {
+    let started = Instant::now();
+    let done = run();
+    let took = started.elapsed();
+    if took >= SLOW {
+        eprintln!("nib: {what} took {}ms", took.as_millis());
+    }
+    done
+}
+
 /// A poisoned lock means a command panicked while holding it. Nothing here
 /// leaves the vault half-written, so recovering the value is safe.
 fn vault(notes: &Notes) -> std::sync::MutexGuard<'_, Vault> {
     notes.vault.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_notes(notes: State<'_, Notes>) -> Result<Vec<String>, String> {
-    vault(&notes).list().map_err(fail)
+    timed("list_notes", || vault(&notes).list()).map_err(fail)
 }
 
 #[derive(Serialize)]
@@ -61,11 +88,11 @@ struct Note {
     stamp: Option<String>,
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn read_note(path: String, notes: State<'_, Notes>) -> Result<Note, String> {
     let held = vault(&notes);
     let stamp = held.stamp(&path).map_err(fail)?;
-    match held.read(&path) {
+    match timed("read_note", || held.read(&path)) {
         Ok(text) => Ok(Note { text: Some(text), stamp }),
         Err(VaultError::NotFound(_)) => Ok(Note { text: None, stamp: None }),
         Err(err) => Err(fail(err)),
@@ -78,7 +105,7 @@ fn read_note(path: String, notes: State<'_, Notes>) -> Result<Note, String> {
 /// believed there was no such note -- and a note that moved on since is
 /// refused rather than written over. Without it the write is unconditional,
 /// which is what copying a note or rewriting its links wants.
-#[tauri::command]
+#[tauri::command(async)]
 fn write_note(
     path: String,
     text: String,
@@ -87,11 +114,14 @@ fn write_note(
     notes: State<'_, Notes>,
 ) -> Result<String, String> {
     let held = vault(&notes);
-    if check {
-        held.write_if_unchanged(&path, &text, expected.as_deref()).map_err(fail)
-    } else {
-        held.write(&path, &text).map_err(fail)
-    }
+    timed("write_note", || {
+        if check {
+            held.write_if_unchanged(&path, &text, expected.as_deref())
+        } else {
+            held.write(&path, &text)
+        }
+    })
+    .map_err(fail)
 }
 
 /// Show the note in the system's file manager, selected.
@@ -104,44 +134,44 @@ fn reveal_note(path: String, notes: State<'_, Notes>) -> Result<(), String> {
     tauri_plugin_opener::reveal_item_in_dir(full).map_err(|err| err.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn delete_note(path: String, notes: State<'_, Notes>) -> Result<(), String> {
     vault(&notes).delete(&path).map_err(fail)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn list_folders(notes: State<'_, Notes>) -> Result<Vec<String>, String> {
-    vault(&notes).folders().map_err(fail)
+    timed("list_folders", || vault(&notes).folders()).map_err(fail)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn create_folder(path: String, notes: State<'_, Notes>) -> Result<(), String> {
     vault(&notes).create_folder(&path).map_err(fail)
 }
 
 /// Removes what is in it too. Asking first is the front end's job.
-#[tauri::command]
+#[tauri::command(async)]
 fn delete_folder(path: String, notes: State<'_, Notes>) -> Result<(), String> {
     vault(&notes).delete_folder(&path).map_err(fail)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn rename_note(from: String, to: String, notes: State<'_, Notes>) -> Result<(), String> {
     vault(&notes).rename(&from, &to).map_err(fail)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn search_notes(query: String, notes: State<'_, Notes>) -> Result<Vec<Hit>, String> {
-    let found = vault(&notes).search(&query, SEARCH_LIMIT).map_err(fail)?;
+    let found = timed("search_notes", || vault(&notes).search(&query, SEARCH_LIMIT)).map_err(fail)?;
     Ok(found
         .into_iter()
         .map(|hit| Hit { path: hit.path, line: hit.line, text: hit.text })
         .collect())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn note_links(notes: State<'_, Notes>) -> Result<BTreeMap<String, Vec<String>>, String> {
-    vault(&notes).links().map_err(fail)
+    timed("note_links", || vault(&notes).links()).map_err(fail)
 }
 
 #[tauri::command]
@@ -150,7 +180,7 @@ fn current_vault(notes: State<'_, Notes>) -> String {
 }
 
 /// Point the app at another directory, and remember it for next time.
-#[tauri::command]
+#[tauri::command(async)]
 fn set_vault(path: String, app: AppHandle, notes: State<'_, Notes>) -> Result<String, String> {
     let root = PathBuf::from(&path);
     if !root.is_dir() {
