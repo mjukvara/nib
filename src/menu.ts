@@ -20,11 +20,36 @@ export function menuIsOpen(): boolean {
   return dismissMenu !== null
 }
 
+/**
+ * How long a menu ignores a press outside itself.
+ *
+ * A long press opens the menu under the finger, and if the menu had to be
+ * moved to stay on screen, lifting that finger lands outside it -- which
+ * would dismiss the menu the same gesture just opened. Nobody dismisses a
+ * menu deliberately this fast.
+ */
+const SETTLE_MS = 150
+
 export function openMenu(x: number, y: number, items: MenuItem[]) {
   dismissMenu?.()
+  const opened = performance.now()
+  const settling = () => performance.now() - opened < SETTLE_MS
+  /**
+   * Whether anything has been pressed inside the menu since it opened.
+   *
+   * This is what tells a chosen item from the tap that opened the menu: a
+   * real click presses and releases on the item, while the tap ending a long
+   * press came down on the row behind and only comes up here, because this
+   * is what is under the finger by then. Timing cannot tell them apart --
+   * a deliberate click can be quicker than a finger lifting.
+   */
+  let pressedInside = false
 
   const menu = document.createElement("div")
   menu.className = "nib-menu"
+  menu.addEventListener("pointerdown", () => {
+    pressedInside = true
+  })
   menu.style.left = `${x}px`
   menu.style.top = `${y}px`
 
@@ -33,7 +58,10 @@ export function openMenu(x: number, y: number, items: MenuItem[]) {
     button.type = "button"
     button.className = `nib-menu-item${item.destructive ? " is-destructive" : ""}`
     button.textContent = item.label
-    button.addEventListener("click", () => {
+    button.addEventListener("click", (event) => {
+      // `detail` is 0 for a click the keyboard made, which has no press of
+      // its own and is not the gesture this is guarding against.
+      if (event.detail > 0 && !pressedInside) return
       close()
       item.run()
     })
@@ -49,6 +77,7 @@ export function openMenu(x: number, y: number, items: MenuItem[]) {
   }
 
   function onOutside(event: MouseEvent) {
+    if (settling()) return
     if (!menu.contains(event.target as Node)) close()
   }
   function onKey(event: KeyboardEvent) {

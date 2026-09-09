@@ -25,6 +25,8 @@ import { positionRenamed, restorePosition, savePosition } from "./position"
 import { openSearch } from "./search"
 import {
   applySidebarLayout,
+  closeDrawer,
+  narrowScreen,
   reloadSidebarState,
   renderSidebar,
   revealFolder,
@@ -895,6 +897,9 @@ async function main() {
   const page = document.querySelector<HTMLElement>("#app")!
   view = new EditorView({ state: buildState(""), parent: page })
   clickPlacesCursor(view, page)
+  // Touching the note is the end of whatever the tree was opened for, and
+  // on a phone the tree is over the note being touched.
+  view.contentDOM.addEventListener("focus", () => closeDrawer())
   // Before a note is opened, so that a freeze while one is opening is caught
   // too. The status line is where it is said, since the app is built without
   // devtools and a freeze nobody can read about is a freeze nobody can fix.
@@ -976,8 +981,9 @@ async function main() {
     onFolder: (folder) => {
       revealFolder(folder)
       // The tree is being pointed at, not moved into: typing carries on
-      // where it left off.
-      view.focus()
+      // where it left off. Except on a phone, where the tree is over the
+      // note and focusing it would raise the keyboard over that.
+      if (!narrowScreen()) view.focus()
     },
   })
   mountTabs({ onSelect: (path) => openNote(path), onClose: (path) => void closeTab(path) })

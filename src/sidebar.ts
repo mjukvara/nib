@@ -74,6 +74,77 @@ const expandedKey = () => vaultKey("sidebar:expanded")
 const NARROW_PX = 700
 const narrow = () => window.innerWidth <= NARROW_PX
 
+/** Whether the tree is a drawer over the note rather than a panel beside it. */
+export const narrowScreen = narrow
+
+/** How long a finger has to stay put for a press to be a menu and not a tap. */
+const LONG_PRESS_MS = 500
+/** How far it may drift in that time before it is a scroll instead. */
+const PRESS_SLOP_PX = 10
+/** When a long press last opened a menu, so the tap it ends on is ignored. */
+let pressedAt = 0
+const endingALongPress = () => performance.now() - pressedAt < 700
+
+/**
+ * Put the keyboard away and drop the selection.
+ *
+ * On a phone the soft keyboard is half the screen and the tree is a drawer
+ * over the note, so opening the tree with the editor still focused means
+ * looking at a drawer through the gap above the keyboard. Blurring closes
+ * it, and clearing the selection with it takes away the highlight and the
+ * handles that would otherwise sit there while you are somewhere else.
+ */
+function putTheKeyboardAway() {
+  document.querySelector<HTMLElement>(".cm-content")?.blur()
+  window.getSelection()?.removeAllRanges()
+}
+
+/**
+ * Open `element`'s menu on a right click, and on a long press.
+ *
+ * A phone has no second button. Holding still for half a second is what it
+ * has instead, and it has to be told apart from the two gestures that start
+ * the same way: a tap, which is over before the timer, and a scroll, which
+ * moves. The tap the finger ends on is swallowed, or lifting it would open
+ * the note the menu is about.
+ */
+function menuOn(element: HTMLElement, open: (x: number, y: number) => void) {
+  element.addEventListener("contextmenu", (event) => {
+    event.preventDefault()
+    // Or it reaches whatever is behind, whose menu would open second and
+    // replace this one.
+    event.stopPropagation()
+    open(event.clientX, event.clientY)
+  })
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let from: { x: number; y: number } | null = null
+  const forget = () => {
+    clearTimeout(timer)
+    timer = undefined
+    from = null
+  }
+
+  element.addEventListener("pointerdown", (event) => {
+    if (event.pointerType !== "touch") return
+    // This row's press, not the pane's behind it.
+    event.stopPropagation()
+    const { clientX: x, clientY: y } = event
+    from = { x, y }
+    timer = setTimeout(() => {
+      forget()
+      pressedAt = performance.now()
+      open(x, y)
+    }, LONG_PRESS_MS)
+  })
+  element.addEventListener("pointermove", (event) => {
+    if (!from) return
+    if (Math.hypot(event.clientX - from.x, event.clientY - from.y) > PRESS_SLOP_PX) forget()
+  })
+  element.addEventListener("pointerup", forget)
+  element.addEventListener("pointercancel", forget)
+}
+
 let expanded = new Set<string>(readStored<string[]>(expandedKey(), []))
 // Open by default, except where it would cover the note it is next to.
 let visible = readStored<boolean>(VISIBLE_KEY, !narrow())
@@ -109,7 +180,10 @@ function toggleButton(): HTMLButtonElement {
     ' fill="currentColor"/></svg>'
   button.addEventListener("click", () => {
     toggleSidebar()
-    document.querySelector<HTMLElement>(".cm-content")?.focus()
+    // Not on a phone, either way: opening the tree there is a reason to put
+    // the keyboard away, and closing it is not a reason to bring it back --
+    // tapping the note is how typing starts again.
+    if (!narrow()) document.querySelector<HTMLElement>(".cm-content")?.focus()
   })
   document.body.appendChild(button)
   return button
@@ -201,6 +275,7 @@ export function revealFolder(folder: string) {
   if (!visible) {
     visible = true
     writeStored(VISIBLE_KEY, visible)
+    if (narrow()) putTheKeyboardAway()
   }
   if (latest) renderSidebar(latest)
   else applySidebarLayout()
@@ -212,9 +287,26 @@ function markRevealed(row: HTMLElement) {
   row.addEventListener("animationend", () => row.classList.remove("is-revealed"), { once: true })
 }
 
+/**
+ * Close the drawer, if it is one and it is open.
+ *
+ * Putting the cursor in the note is also the gesture for "I am done with
+ * the tree": on a phone the tree is over the note, so leaving it open would
+ * mean typing underneath it. On a wide screen the tree is beside the note
+ * and in nobody's way, so nothing happens there.
+ */
+export function closeDrawer() {
+  if (!visible || !narrow()) return
+  visible = false
+  writeStored(VISIBLE_KEY, visible)
+  if (latest) renderSidebar(latest)
+  else applySidebarLayout()
+}
+
 export function toggleSidebar(): boolean {
   visible = !visible
   writeStored(VISIBLE_KEY, visible)
+  if (visible && narrow()) putTheKeyboardAway()
   if (latest) renderSidebar(latest)
   else applySidebarLayout()
   return visible
@@ -275,10 +367,7 @@ export function renderSidebar(options: Options) {
   tree.append(heading, list)
   // The empty space below the tree is the vault's own root, which is how a
   // folder gets made when there is no folder to make it in.
-  tree.addEventListener("contextmenu", (event) => {
-    event.preventDefault()
-    options.onFolderMenu("", event.clientX, event.clientY)
-  })
+  menuOn(tree, (x, y) => options.onFolderMenu("", x, y))
   // Dropping on the space below the tree moves a note to the vault's root,
   // which is otherwise somewhere a note can be dragged out of but not into.
   acceptDrops(tree, "", options)
@@ -344,16 +433,13 @@ function item(node: TreeNode, options: Options): HTMLLIElement {
   // A caret rather than an icon font: it has to survive a missing font.
   row.textContent = `${isOpen ? "▾" : "▸"} ${node.name}`
   row.addEventListener("click", () => {
+    if (endingALongPress()) return
     if (isOpen) expanded.delete(node.path)
     else expanded.add(node.path)
     writeStored(expandedKey(), [...expanded])
     if (latest) renderSidebar(latest)
   })
-  row.addEventListener("contextmenu", (event) => {
-    event.preventDefault()
-    event.stopPropagation()
-    options.onFolderMenu(node.path, event.clientX, event.clientY)
-  })
+  menuOn(row, (x, y) => options.onFolderMenu(node.path, x, y))
   li.appendChild(row)
 
   if (isOpen) {
@@ -417,6 +503,9 @@ function backlinkSection(options: Options): HTMLElement {
  */
 function openOn(row: HTMLElement, path: string, options: Options) {
   const open = (event: MouseEvent) => {
+    // The tap that ends a long press: its menu is already open, and this
+    // would open the note underneath it.
+    if (endingALongPress()) return
     options.onOpen(path, event.metaKey || event.ctrlKey || event.button === 1)
     // On a narrow screen the tree is over the note rather than beside it,
     // so leaving it open would mean opening a note you cannot see.
@@ -435,13 +524,7 @@ function openOn(row: HTMLElement, path: string, options: Options) {
     event.preventDefault()
     open(event)
   })
-  row.addEventListener("contextmenu", (event) => {
-    event.preventDefault()
-    // Or it reaches the pane behind, whose menu is the folder's and would
-    // open second, replacing this one.
-    event.stopPropagation()
-    options.onMenu(path, event.clientX, event.clientY)
-  })
+  menuOn(row, (x, y) => options.onMenu(path, x, y))
 }
 
 /**

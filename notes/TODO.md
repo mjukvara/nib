@@ -181,12 +181,15 @@ In order, each answering one risk:
       `reveal_note` stop meaning anything there -- no file manager to point
       at, and no directory picker worth the name -- so the tree's "show in
       file manager" and the sidebar's "change" want hiding.
-- [ ] Touch layout, the rest of it. The drawer and the insets are done;
-      what is left is long press for the tree's menus, which are on
-      `contextmenu` and so unreachable with a thumb, a way to the palette
-      and to search without a `Mod-` key, and dragging a note to a folder,
-      which is a mouse gesture. Playwright at a phone viewport with touch
-      emulation checks most of it without a device.
+- [ ] Touch layout, the rest of it. The drawer, the insets and long press
+      are done. What is left is a way to the palette and to search without
+      a `Mod-` key, and dragging a note into a folder, which is a mouse
+      gesture with no thumb equivalent yet. Playwright at a phone viewport
+      checks most of it without a device.
+- [ ] Nothing advertises the long press. It is the convention everywhere
+      else on a phone, so it is discoverable by habit, but a row that shows
+      it -- a trailing dots button, say -- is a different design and worth
+      deciding rather than drifting into.
 - [ ] Sync, if it is on a real path: install Syncthing, point it at the
       folder, build nothing.
 - [ ] A keystore, `tauri android build`, sideload the APK.

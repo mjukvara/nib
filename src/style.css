@@ -361,6 +361,11 @@ body.nib-with-sidebar { padding-left: 15rem; }
 
 .nib-tree-file,
 .nib-tree-dir {
+  /* Held rather than selected: no browser callout, no text selection, and
+     no waiting to see whether a tap is the first of two. */
+  -webkit-touch-callout: none;
+  user-select: none;
+  touch-action: manipulation;
   display: block;
   width: 100%;
   box-sizing: border-box;

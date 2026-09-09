@@ -1879,6 +1879,54 @@ try {
     await page.evaluate(() => getComputedStyle(document.body).paddingLeft),
   )
 
+  // Opening the tree over the note is a reason to put the keyboard away,
+  // and to stop showing a selection in something you are looking away from.
+  check(
+    !(await page.evaluate(() => document.activeElement?.className.includes("cm-content"))),
+    "opening it takes the focus off the note, which closes the keyboard",
+  )
+  check(
+    (await page.evaluate(() => window.getSelection()?.rangeCount ?? -1)) === 0,
+    "and drops the selection, so no handles are left behind it",
+    String(await page.evaluate(() => window.getSelection()?.rangeCount ?? -1)),
+  )
+
+  // A long press is the second button a phone does not have. Dispatched
+  // rather than performed: what is being checked is the rule, not the
+  // browser's own idea of what a held finger means.
+  const row = page.locator(".nib-tree-file", { hasText: "Other ideas" }).first()
+  const rowBox = await row.boundingBox()
+  const at = { pointerType: "touch", clientX: Math.round((rowBox?.x ?? 0) + 20), clientY: Math.round((rowBox?.y ?? 0) + 10), isPrimary: true }
+  await row.dispatchEvent("pointerdown", at)
+  await page.waitForTimeout(620)
+  await row.dispatchEvent("pointerup", at)
+  check(await page.locator(".nib-menu").isVisible(), "a long press on a note opens its menu")
+  check(
+    decodeURIComponent(page.url().split("#")[1] ?? "") === "TODO.md",
+    "without opening the note under it",
+    page.url().split("#")[1] ?? "",
+  )
+
+  // The tap the finger ends on lands where the menu now is. `detail: 1` is
+  // what makes it that tap rather than a keyboard's activation, which has no
+  // press of its own and is allowed through.
+  await page.locator(".nib-menu-item").first().dispatchEvent("click", { detail: 1 })
+  await page.waitForTimeout(150)
+  check(
+    await page.locator(".nib-menu").isVisible(),
+    "and the tap that opened it does not choose from it",
+  )
+  await page.keyboard.press("Escape")
+  await page.waitForTimeout(200)
+
+  // A finger that moves is scrolling the tree.
+  await row.dispatchEvent("pointerdown", at)
+  await page.waitForTimeout(200)
+  await row.dispatchEvent("pointermove", { ...at, clientY: at.clientY + 40 })
+  await page.waitForTimeout(500)
+  check(!(await page.locator(".nib-menu").isVisible()), "a finger that moves is a scroll, not a menu")
+  await row.dispatchEvent("pointerup", { ...at, clientY: at.clientY + 40 })
+
   await page.locator(".nib-tree-file", { hasText: "Abc" }).first().click()
   await page.waitForTimeout(700)
   check(
@@ -1889,6 +1937,19 @@ try {
     decodeURIComponent(page.url().split("#")[1] ?? "") === "Abc.md",
     "having opened it",
     page.url().split("#")[1] ?? "",
+  )
+
+  // Touching the note is the end of whatever the tree was opened for.
+  await page.locator("#sidebar-toggle").click()
+  await page.waitForTimeout(400)
+  const opened = await page.locator("#sidebar").isVisible()
+  // A click rather than a tap: the suite's browser has no touch, and what
+  // is being checked is the rule -- the note taking focus -- not the finger.
+  await page.mouse.click(360, 500)
+  await page.waitForTimeout(600)
+  check(
+    opened && !(await page.locator("#sidebar").isVisible()),
+    "touching the note closes the drawer over it",
   )
 }
 
