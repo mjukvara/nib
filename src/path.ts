@@ -1,3 +1,6 @@
+import { android } from "./backend"
+import type { MarkName } from "./format"
+
 /**
  * Where the note showing sits in the vault, along the top.
  *
@@ -7,19 +10,103 @@
  *
  * The note itself is the last crumb and is not a button: it is where you
  * already are, and the title under it is the thing that edits its name.
+ *
+ * On a phone the row carries buttons as well, for the things that are
+ * otherwise only a keyboard shortcut and so not there at all: the palette,
+ * search, and the inline marks. The marks appear only while something is
+ * selected, since that is the only time they mean anything.
  */
 
 interface Options {
   /** A folder was clicked. The vault's own root is "". */
   onFolder: (path: string) => void
+  /** Open the note palette, which is `Mod-O` where there are keys. */
+  onPalette: () => void
+  /** Search the vault, which is `Mod-Shift-F` where there are keys. */
+  onSearch: () => void
+  /** Put a mark on the selection, or take it off again. */
+  onFormat: (mark: MarkName) => void
 }
 
 let bar: HTMLElement | null = null
+let crumbs: HTMLElement | null = null
+let marks: HTMLElement | null = null
 let onFolder: ((path: string) => void) | null = null
+
+/** Drawn rather than an icon font, so they take the text colour and cannot go missing. */
+const ICONS: Record<string, string> = {
+  palette:
+    '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">' +
+    '<rect x="2.2" y="2.6" width="11.6" height="10.8" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/>' +
+    '<path d="M5 6.4h6M5 9.4h4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  search:
+    '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">' +
+    '<circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" stroke-width="1.4"/>' +
+    '<path d="M10.2 10.2 13.6 13.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+}
+
+function iconButton(icon: string, title: string, run: () => void): HTMLButtonElement {
+  const button = document.createElement("button")
+  button.type = "button"
+  button.className = "nib-path-button"
+  button.innerHTML = ICONS[icon] ?? ""
+  button.title = title
+  button.setAttribute("aria-label", title)
+  button.addEventListener("click", run)
+  return button
+}
+
+function markButton(mark: MarkName, label: string, title: string, run: () => void) {
+  const button = document.createElement("button")
+  button.type = "button"
+  button.className = `nib-path-button is-${mark}`
+  button.textContent = label
+  button.title = title
+  button.setAttribute("aria-label", title)
+  // The note keeps the selection: a button that took the focus would have
+  // nothing left to put a mark on.
+  button.addEventListener("mousedown", (event) => event.preventDefault())
+  button.addEventListener("click", run)
+  return button
+}
 
 export function mountPath(options: Options) {
   bar = document.querySelector<HTMLElement>("#note-path")
   onFolder = options.onFolder
+  if (!bar) return
+
+  crumbs = document.createElement("div")
+  crumbs.className = "nib-crumbs"
+  bar.replaceChildren(crumbs)
+
+  // Only where there is no key to press instead. On a desktop these would
+  // be three more things on screen that the keyboard already does better.
+  if (!android) return
+
+  const actions = document.createElement("div")
+  actions.className = "nib-path-actions"
+
+  marks = document.createElement("div")
+  marks.className = "nib-path-marks"
+  marks.hidden = true
+  marks.append(
+    markButton("bold", "B", "Bold", () => options.onFormat("bold")),
+    markButton("italic", "I", "Italic", () => options.onFormat("italic")),
+    markButton("strike", "S", "Strikethrough", () => options.onFormat("strike")),
+    markButton("code", "‹›", "Code", () => options.onFormat("code")),
+  )
+
+  actions.append(
+    marks,
+    iconButton("palette", "Open a note", options.onPalette),
+    iconButton("search", "Search the vault", options.onSearch),
+  )
+  bar.append(actions)
+}
+
+/** Show the mark buttons, which are only worth having while there is a selection. */
+export function showFormatting(anySelection: boolean) {
+  if (marks) marks.hidden = !anySelection
 }
 
 function crumb(label: string, folder: string | null): HTMLElement {
@@ -55,18 +142,18 @@ function separator(): HTMLElement {
  * point at too, and so the path says which vault it is a path in.
  */
 export function showPath(vault: string, note: string) {
-  if (!bar) return
+  if (!bar || !crumbs) return
 
   const parts = note.split("/").filter(Boolean)
   const name = parts.pop() ?? note
 
-  const crumbs: HTMLElement[] = [crumb(vault, "")]
+  const row: HTMLElement[] = [crumb(vault, "")]
   parts.forEach((part, index) => {
-    crumbs.push(separator(), crumb(part, parts.slice(0, index + 1).join("/")))
+    row.push(separator(), crumb(part, parts.slice(0, index + 1).join("/")))
   })
-  crumbs.push(separator(), crumb(name.replace(/\.md$/, ""), null))
+  row.push(separator(), crumb(name.replace(/\.md$/, ""), null))
 
-  bar.replaceChildren(...crumbs)
+  crumbs.replaceChildren(...row)
   bar.hidden = false
   // The bar is fixed, so the page has to leave room for it.
   document.body.classList.add("nib-with-path")

@@ -6,7 +6,7 @@ import { languages } from "@codemirror/language-data"
 import { Annotation, EditorState, Prec, Transaction } from "@codemirror/state"
 import { EditorView, keymap } from "@codemirror/view"
 import { followLink, openNoteHandler, openUrlHandler } from "./follow"
-import { toggleBold, toggleItalic } from "./format"
+import { MARKS, toggleBold, toggleItalic, toggleMark, type MarkName } from "./format"
 import { codeHighlighting } from "./highlight"
 import { emptyItemOutdent, indentListItem } from "./indent"
 import { livePreview } from "./livePreview"
@@ -39,7 +39,7 @@ import { describeStall, watchForStalls } from "./stall"
 import { askText, chooseAction, confirmAction, openMenu } from "./menu"
 import { rewriteWikiLinks } from "./rewrite"
 import { mountTabs, openTabs, showTabs } from "./tabs"
-import { mountPath, showPath } from "./path"
+import { mountPath, showFormatting, showPath } from "./path"
 import { focusTitle, mountTitle, showTitle } from "./title"
 import { openSwitcher } from "./switcher"
 import {
@@ -877,6 +877,11 @@ function buildState(doc: string) {
         const typed = !update.transactions.some((tr) => tr.annotation(fromDisk))
         if (update.docChanged && typed) scheduleSave(currentNote, update.state.doc.toString())
         if (update.selectionSet && loadedNote !== null) savePosition(loadedNote, update.view)
+        // The mark buttons are worth having only while there is something
+        // to mark. On a desktop there are no buttons and this does nothing.
+        if (update.selectionSet || update.docChanged) {
+          showFormatting(update.state.selection.ranges.some((range) => !range.empty))
+        }
       }),
       // markdown() installs its Enter binding at high precedence, so leaving
       // a list has to sit above that.
@@ -997,6 +1002,14 @@ async function main() {
       // where it left off. Except on a phone, where the tree is over the
       // note and focusing it would raise the keyboard over that.
       if (!narrowScreen()) view.focus()
+    },
+    onPalette: () => void showSwitcher(),
+    onSearch: () => openSearch({ onOpen: openAt, onClose: () => view.focus() }),
+    onFormat: (mark: MarkName) => {
+      toggleMark(MARKS[mark])(view)
+      // The selection is still there and still the point: typing carries on
+      // inside what was just marked.
+      view.focus()
     },
   })
   mountTabs({ onSelect: (path) => openNote(path), onClose: (path) => void closeTab(path) })

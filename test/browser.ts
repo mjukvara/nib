@@ -1953,6 +1953,88 @@ try {
   )
 }
 
+// Android, where there is no modifier to hold and no key to press: opening
+// a note keeps the one before it, and what was a shortcut is a button.
+const FORMAT = "browser-check-format"
+const formatFile = `${VAULT}/${FORMAT}.md`
+writeFileSync(formatFile, "plain words here\n")
+try {
+  const phone = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    userAgent:
+      "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
+  })
+  const app = await phone.newPage()
+  app.on("pageerror", (e) => pageErrors.push(`android: ${e}`))
+  await app.goto(`${APP_URL}#${encodeURIComponent(`${FORMAT}.md`)}`)
+  await app.waitForSelector(".cm-content")
+  await app.waitForTimeout(900)
+
+  check(
+    (await app.locator(".nib-path-button").evaluateAll((els) =>
+      els.map((el) => el.getAttribute("aria-label")),
+    )).join(", ") === "Bold, Italic, Strikethrough, Code, Open a note, Search the vault",
+    "the path carries the keys a phone does not have",
+    (await app.locator(".nib-path-button").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")))).join(", "),
+  )
+  check(
+    await app.locator(".nib-path-marks").isHidden(),
+    "with the marks put away until something is selected",
+  )
+
+  await app.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({ selection: { anchor: 6, head: 11 } })
+    view.focus()
+  })
+  await app.waitForTimeout(300)
+  check(await app.locator(".nib-path-marks").isVisible(), "and out again when something is")
+
+  await app.locator(".nib-path-button.is-bold").click()
+  await app.waitForTimeout(400)
+  check(
+    (await app.evaluate(() => (window as any).__view.state.doc.line(1).text)) ===
+      "plain **words** here",
+    "the bold button marks the selection",
+    await app.evaluate(() => (window as any).__view.state.doc.line(1).text),
+  )
+  await app.locator(".nib-path-button.is-bold").click()
+  await app.waitForTimeout(400)
+  check(
+    (await app.evaluate(() => (window as any).__view.state.doc.line(1).text)) === "plain words here",
+    "and takes it off again",
+    await app.evaluate(() => (window as any).__view.state.doc.line(1).text),
+  )
+
+  await app.locator('.nib-path-button[aria-label="Open a note"]').click()
+  await app.waitForTimeout(400)
+  check(await app.locator(".nib-switcher").isVisible(), "the palette has a button")
+  await app.keyboard.press("Escape")
+  await app.waitForTimeout(300)
+  await app.locator('.nib-path-button[aria-label="Search the vault"]').click()
+  await app.waitForTimeout(400)
+  check(await app.locator(".nib-search").isVisible(), "and so does search")
+  await app.keyboard.press("Escape")
+  await app.waitForTimeout(300)
+
+  // Opening a note keeps the one before it, since nothing here can ask for
+  // a new tab and a phone would otherwise never have two.
+  await app.locator("#sidebar-toggle").click()
+  await app.waitForTimeout(400)
+  await app.locator(".nib-tree-file", { hasText: "TODO" }).first().click()
+  await app.waitForTimeout(800)
+  check(
+    (await app.locator(".nib-tab-label").allTextContents()).join(", ") === `${FORMAT}, TODO`,
+    "opening a note keeps the one it was opened from",
+    (await app.locator(".nib-tab-label").allTextContents()).join(", "),
+  )
+  await phone.close()
+} finally {
+  if (existsSync(formatFile)) unlinkSync(formatFile)
+}
+
 await browser.close()
 console.log(failures.length ? `\n${failures.length} failing` : "\nall checks passed")
 process.exit(failures.length ? 1 : 0)

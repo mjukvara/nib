@@ -562,6 +562,56 @@ body.nib-with-tabs #note-path { top: calc(2.3rem + var(--inset-top)); padding-le
 body.nib-with-path { padding-top: calc(1.9rem + var(--inset-top)); }
 body.nib-with-path.nib-with-tabs { padding-top: calc(4.2rem + var(--inset-top)); }
 
+.nib-crumbs {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+/* The keys a phone does not have, as buttons. */
+.nib-path-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.1rem;
+  flex: none;
+  margin-left: auto;
+  padding-left: 0.4rem;
+}
+.nib-path-marks {
+  display: flex;
+  align-items: center;
+  gap: 0.1rem;
+  margin-right: 0.35rem;
+  border-right: 1px solid var(--rule);
+  padding-right: 0.35rem;
+}
+.nib-path-marks[hidden] { display: none; }
+.nib-path-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.75rem;
+  height: 1.55rem;
+  padding: 0 0.25rem;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.nib-path-button:active { background: var(--code-bg); color: var(--fg); }
+.nib-path-button.is-bold { font-weight: 700; }
+.nib-path-button.is-italic { font-style: italic; }
+.nib-path-button.is-strike { text-decoration: line-through; }
+.nib-path-button.is-code { font-family: var(--font-mono); font-size: 11px; }
+
 .nib-crumb {
   padding: 0;
   border: 0;

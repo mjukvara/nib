@@ -197,13 +197,13 @@ In order, each answering one risk:
       heading below the tree: a long press on a row Android cannot select
       from reaches past it for the nearest text it can. Saying it on the
       rows was never going to cover that, so the whole panel says it.
-- [ ] Buttons for the palette and for search. Both are behind `Mod-O` and
-      `Mod-Shift-F`, which is nothing at all on a phone, and they are the
-      two ways to reach a note that the tree does not cover.
-- [ ] Bold, italic and the rest on a selection, with a way to turn them off
-      again. On a phone there is no shortcut to type, so this needs
-      somewhere to live -- above the keyboard, or beside the selection.
-      The desktop half of the same thing is under Editor core.
+- [x] Buttons for the palette and for search, at the right of the path bar
+      and only on Android, where a keyboard shortcut is nothing at all.
+- [x] Bold, italic and the rest on a selection, with a way to turn them off
+      again. Four buttons in the path bar, out only while something is
+      selected. The bar is at the top and the keyboard is at the bottom,
+      which is a reach; a row that sits above the keyboard would be better,
+      and wants `visualViewport` to know where the keyboard is.
 - [ ] Nothing advertises the long press. It is the convention everywhere
       else on a phone, so it is discoverable by habit, but a row that shows
       it -- a trailing dots button, say -- is a different design and worth
