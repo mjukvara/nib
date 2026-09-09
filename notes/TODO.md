@@ -104,6 +104,96 @@ feels right.
 - [ ] One conformance check run against both vault implementations, or
       drop the TypeScript one
 
+## Android
+
+Tauri v2 targets Android, so the route is `tauri android init` over the
+vault and the front end that are already here. `nib-vault` is `std::fs`
+with no dependencies and cross-compiles as it stands, `notify` watches with
+inotify there too, search is Rust rather than ripgrep so there is no binary
+to ship, and `backend.ts` is already the one seam every vault call goes
+through -- Android sets `__TAURI_INTERNALS__` like the desktop does, so
+`desktop` there means "has a Rust backend" and wants renaming.
+
+Capacitor would mean a second vault in TypeScript, which is what this repo
+already has one too many of. Native Kotlin would mean a second editor,
+which is the product.
+
+Where the notes live is the fork, and Android's scoped storage is what
+makes it one. App-private storage works untouched, and nothing else on the
+phone can see the notes, so syncing them is ours to solve. A real path like
+`/sdcard/nib/notes` keeps the vault and the watcher exactly as they are and
+lets Syncthing hold it level with the desktop, at the cost of
+`MANAGE_EXTERNAL_STORAGE` -- fine sideloaded, refused by Play. SAF is what
+Play wants and would mean a vault over `content://` URIs through JNI, a
+rewrite of the part kept deliberately plain. Sideloaded, on a real path,
+unless the store ever matters.
+
+The toolchain is installed under `~/Android`, all of it without root: a
+Temurin JDK 17, the SDK with platform 35, build-tools 35, NDK 27.3 and
+platform-tools, plus the four Android Rust targets. `tauri android init`
+has generated `src-tauri/gen/android`. The shell is a library with a thin
+`main.rs` over it, because Android has no `main` to call.
+
+The emulator does not run here and is not worth more time: it segfaults
+about 25 seconds in on every configuration tried -- `-gpu off`, `guest` and
+`swiftshader`, WiFi and Bluetooth off, less memory, fewer cores, stable and
+canary builds -- while every host library it wants is present. This machine
+is itself a KVM guest, so an emulator on it is nested virtualisation, which
+is what Google's QEMU falls over on. `-accel off` survives and emulates the
+CPU in software, far too slowly to say anything about typing.
+
+Two ways round that if a phone ever stops being enough. Waydroid is a
+container rather than a virtual machine, so it needs no nesting at all --
+`waydroid` and a headless `weston`, and it wants root to install. The
+Windows machine is bare metal and can run the emulator on WHPX, with `adb`
+reaching it over the network while the build stays here. Neither is a
+phone's input stack, which is the thing the first step below is about.
+
+A build wants three variables pointing into that: `JAVA_HOME` at the
+Temurin JDK, `ANDROID_HOME` at `~/Android/Sdk`, and `NDK_HOME` at
+`~/Android/Sdk/ndk/27.3.13750724`. `tauri android build --apk --target
+aarch64` leaves an unsigned APK under
+`src-tauri/gen/android/app/build/outputs/apk/`; `zipalign` and `apksigner`
+with `~/.android/debug.keystore` make it installable. Release rather than
+debug, since a debug build of the Rust says nothing useful about how the
+app feels, and `RUSTFLAGS="-C strip=symbols"` is the difference between a
+10MB APK and a 131MB one. Signing keys are not interchangeable: an APK
+signed with a real keystore later will not install over this one without
+uninstalling it first.
+
+In order, each answering one risk:
+
+- [x] Type in a note on a device. Answered on a phone, and the answer is
+      that the editor is fine: typing, `[[` and its completions, code
+      fences and the soft keyboard all behave. Tables went untested,
+      because a vault that starts empty has no table in it to try. The
+      shape of everything below it is unchanged, which is the good case.
+- [ ] The layout is what a phone breaks, not the editor. The tree takes
+      over half the screen, since it is a fixed 15rem panel that pushes the
+      note aside rather than a drawer over it. The path along the top sits
+      under the system status bar: the window is drawn edge to edge --
+      `targetSdk` 36 means Android insists on it -- and the page says
+      nothing about safe area insets, so the first row of the app is behind
+      the clock.
+- [ ] Storage. `startup_root` grows an Android branch; `set_vault` and
+      `reveal_note` stop meaning anything there -- no file manager to point
+      at, and no directory picker worth the name -- so the tree's "show in
+      file manager" and the sidebar's "change" want hiding.
+- [ ] Touch layout. The stylesheet has no breakpoints at all: a fixed 15rem
+      sidebar, a 44rem column, three fixed bars, hover states, right-click
+      menus, and every way in behind a `Mod-` key. A drawer instead of a
+      pinned tree, long press for the tree's menus, a button for the
+      palette, and the soft keyboard's insets. Playwright at a phone
+      viewport with touch emulation checks most of it without a device.
+- [ ] Sync, if it is on a real path: install Syncthing, point it at the
+      folder, build nothing.
+- [ ] A keystore, `tauri android build`, sideload the APK.
+      `src-tauri/gen/android` is a Gradle project Tauri generates, and
+      `src-tauri/.gitignore` ignores all of `gen/` today. It can stay
+      ignored while nothing in it is edited by hand; the moment the
+      manifest wants a permission or an icon, it has to be committed or
+      that edit is lost the next time it is generated.
+
 # Misc
 - [x] Show path to current note. And make each component of path clickable.
       A row under the tabs: the vault, the folders and the note. A folder
@@ -113,7 +203,7 @@ feels right.
 - [ ] Keep the web GUI as an option.
 - [ ] Is it realistic to create a terminal interface that works similarly?
 - [ ] Maybe: Thin client or SSH client. E.g. talk to API/vault hosted remotely (such as on VPN).
-- [ ] Android client
+- [ ] Android client -- the route is the section above
 - [ ] Remove highlight on selected line
 - [ ] If possible, force save before refresh (ctrl-r)
 - [ ] The app should include a demo markdown page when first launched (perhaps not saved in vault). Demos ctrl-o, etc. Essentially shows off features and acts as docs.

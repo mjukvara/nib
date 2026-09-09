@@ -262,5 +262,11 @@ export async function chooseVault(): Promise<string | null> {
  */
 export async function nameWindow(title: string): Promise<void> {
   document.title = title
-  if (desktop) await getCurrentWindow().setTitle(title)
+  if (!desktop) return
+  try {
+    await getCurrentWindow().setTitle(title)
+  } catch {
+    // A phone's window has no title bar to put this in, and asking for one
+    // there fails rather than doing nothing.
+  }
 }

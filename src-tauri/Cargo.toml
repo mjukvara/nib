@@ -4,6 +4,13 @@ version = "0.1.0"
 edition = "2021"
 description = "A slim markdown editor"
 
+# Android loads a native library rather than running a binary, so the shell
+# has to be buildable as one. The name differs from the binary's because a
+# library and an executable cannot share it.
+[lib]
+name = "nib_lib"
+crate-type = ["lib", "cdylib", "staticlib"]
+
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
