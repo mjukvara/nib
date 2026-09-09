@@ -66,8 +66,17 @@ export function buildTree(notes: string[], folders: string[] = []): TreeNode[] {
 const VISIBLE_KEY = "md:sidebar:visible"
 const expandedKey = () => vaultKey("sidebar:expanded")
 
+/**
+ * Where the tree stops being a panel beside the note and becomes a drawer
+ * over it. Kept in step with the same width in `style.css`: a phone cannot
+ * give a third of its screen to a file tree and still be an editor.
+ */
+const NARROW_PX = 700
+const narrow = () => window.innerWidth <= NARROW_PX
+
 let expanded = new Set<string>(readStored<string[]>(expandedKey(), []))
-let visible = readStored<boolean>(VISIBLE_KEY, true)
+// Open by default, except where it would cover the note it is next to.
+let visible = readStored<boolean>(VISIBLE_KEY, !narrow())
 
 /** Reload the per-vault state after the vault has changed. */
 export function reloadSidebarState() {
@@ -407,8 +416,15 @@ function backlinkSection(options: Options): HTMLElement {
  * would otherwise start the pointer's autoscroll.
  */
 function openOn(row: HTMLElement, path: string, options: Options) {
-  const open = (event: MouseEvent) =>
+  const open = (event: MouseEvent) => {
     options.onOpen(path, event.metaKey || event.ctrlKey || event.button === 1)
+    // On a narrow screen the tree is over the note rather than beside it,
+    // so leaving it open would mean opening a note you cannot see.
+    if (!narrow()) return
+    visible = false
+    writeStored(VISIBLE_KEY, visible)
+    if (latest) renderSidebar(latest)
+  }
 
   row.addEventListener("click", open)
   row.addEventListener("mousedown", (event) => {

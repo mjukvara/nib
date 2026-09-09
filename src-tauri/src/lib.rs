@@ -46,6 +46,28 @@ struct Hit {
 /// matching most of the vault cannot cost a window's worth of rendering.
 const SEARCH_LIMIT: usize = 200;
 
+/// A note for a vault that has nothing in it.
+///
+/// A first run otherwise lands on a note that does not exist yet: a blank
+/// page, with nothing on it to say what the editor does or to try it on.
+/// This is an ordinary note -- edit it, rename it, delete it -- and what
+/// brings it back is the vault being empty again, not the app remembering
+/// whether it has been seen.
+const DEMO: &str = include_str!("../demo.md");
+const DEMO_NAME: &str = "Welcome to nib.md";
+
+fn seed(vault: &Vault) {
+    match vault.list() {
+        Ok(notes) if notes.is_empty() => {
+            // A vault that cannot be written to is a problem the editor will
+            // report the moment anything is typed; it is not this function's
+            // to announce.
+            let _ = vault.write(DEMO_NAME, DEMO);
+        }
+        _ => {}
+    }
+}
+
 fn fail(err: VaultError) -> String {
     err.to_string()
 }
@@ -338,8 +360,10 @@ pub fn run() {
             // A vault that does not exist yet is an empty one, not an error.
             std::fs::create_dir_all(&root)?;
             let watcher = watch(app.handle(), &root);
+            let vault = Vault::new(root);
+            seed(&vault);
             app.manage(Notes {
-                vault: Mutex::new(Vault::new(root)),
+                vault: Mutex::new(vault),
                 settings,
                 watcher: Mutex::new(watcher),
             });

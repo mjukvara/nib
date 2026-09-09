@@ -1,6 +1,9 @@
 <!doctype html>
 <meta charset="utf-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1" />
+<!-- `viewport-fit=cover` is what makes the safe area insets real: without
+     it they are zero, and a window drawn edge to edge puts the first row of
+     the app behind the status bar. -->
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
 <title>nib</title>
 <link rel="stylesheet" href="/src/style.css" />
 <nav id="tabs" hidden></nav>

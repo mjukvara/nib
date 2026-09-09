@@ -1844,6 +1844,54 @@ try {
   await page.waitForTimeout(900)
 }
 
+// A phone-shaped window. The tree cannot take a third of the screen there,
+// so it stops pushing the note aside and slides over it instead.
+{
+  await page.setViewportSize({ width: 390, height: 844 })
+  // The default only applies where nothing has been stored, and the checks
+  // above have been opening and closing it. Reloaded rather than navigated
+  // to: the page is already at this note, so a `goto` would change the hash
+  // and never re-read what was just cleared.
+  await page.evaluate(() => localStorage.removeItem("md:sidebar:visible"))
+  await page.reload()
+  await page.waitForSelector(".cm-content")
+  await page.waitForTimeout(900)
+
+  check(!(await page.locator("#sidebar").isVisible()), "the tree starts closed on a narrow screen")
+  check(
+    (await page.evaluate(() => getComputedStyle(document.body).paddingLeft)) === "0px",
+    "and the note has the whole width",
+    await page.evaluate(() => getComputedStyle(document.body).paddingLeft),
+  )
+
+  await page.locator("#sidebar-toggle").click()
+  await page.waitForTimeout(400)
+  const drawer = await page.locator("#sidebar").boundingBox()
+  check(await page.locator("#sidebar").isVisible(), "the button still opens it")
+  check(
+    !!drawer && drawer.width <= 390 * 0.8 + 1,
+    "as a drawer no wider than the screen it is over",
+    `${Math.round(drawer?.width ?? 0)}px of 390`,
+  )
+  check(
+    (await page.evaluate(() => getComputedStyle(document.body).paddingLeft)) === "0px",
+    "which is over the note rather than beside it",
+    await page.evaluate(() => getComputedStyle(document.body).paddingLeft),
+  )
+
+  await page.locator(".nib-tree-file", { hasText: "Abc" }).first().click()
+  await page.waitForTimeout(700)
+  check(
+    !(await page.locator("#sidebar").isVisible()),
+    "and picking a note closes it, since it was covering the note",
+  )
+  check(
+    decodeURIComponent(page.url().split("#")[1] ?? "") === "Abc.md",
+    "having opened it",
+    page.url().split("#")[1] ?? "",
+  )
+}
+
 await browser.close()
 console.log(failures.length ? `\n${failures.length} failing` : "\nall checks passed")
 process.exit(failures.length ? 1 : 0)

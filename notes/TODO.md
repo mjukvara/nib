@@ -168,23 +168,25 @@ In order, each answering one risk:
       fences and the soft keyboard all behave. Tables went untested,
       because a vault that starts empty has no table in it to try. The
       shape of everything below it is unchanged, which is the good case.
-- [ ] The layout is what a phone breaks, not the editor. The tree takes
-      over half the screen, since it is a fixed 15rem panel that pushes the
-      note aside rather than a drawer over it. The path along the top sits
-      under the system status bar: the window is drawn edge to edge --
-      `targetSdk` 36 means Android insists on it -- and the page says
-      nothing about safe area insets, so the first row of the app is behind
-      the clock.
+- [x] The layout is what a phone breaks, not the editor. The tree was a
+      fixed 15rem panel pushing the note aside, which on a phone is over
+      half the screen; under 700px it is a drawer over the note instead,
+      starts closed, and closes itself once a note is picked. The path
+      along the top sat behind the system status bar, because the window is
+      drawn edge to edge -- `targetSdk` 36 leaves no choice -- and the page
+      said nothing about safe area insets; `viewport-fit=cover` and an
+      inset on everything fixed puts it back. Checked at 390x844 in the
+      browser suite, which is most of what a phone layout needs.
 - [ ] Storage. `startup_root` grows an Android branch; `set_vault` and
       `reveal_note` stop meaning anything there -- no file manager to point
       at, and no directory picker worth the name -- so the tree's "show in
       file manager" and the sidebar's "change" want hiding.
-- [ ] Touch layout. The stylesheet has no breakpoints at all: a fixed 15rem
-      sidebar, a 44rem column, three fixed bars, hover states, right-click
-      menus, and every way in behind a `Mod-` key. A drawer instead of a
-      pinned tree, long press for the tree's menus, a button for the
-      palette, and the soft keyboard's insets. Playwright at a phone
-      viewport with touch emulation checks most of it without a device.
+- [ ] Touch layout, the rest of it. The drawer and the insets are done;
+      what is left is long press for the tree's menus, which are on
+      `contextmenu` and so unreachable with a thumb, a way to the palette
+      and to search without a `Mod-` key, and dragging a note to a folder,
+      which is a mouse gesture. Playwright at a phone viewport with touch
+      emulation checks most of it without a device.
 - [ ] Sync, if it is on a real path: install Syncthing, point it at the
       folder, build nothing.
 - [ ] A keystore, `tauri android build`, sideload the APK.
@@ -206,7 +208,11 @@ In order, each answering one risk:
 - [ ] Android client -- the route is the section above
 - [ ] Remove highlight on selected line
 - [ ] If possible, force save before refresh (ctrl-r)
-- [ ] The app should include a demo markdown page when first launched (perhaps not saved in vault). Demos ctrl-o, etc. Essentially shows off features and acts as docs.
+- [x] The app should include a demo markdown page when first launched (perhaps not saved in vault). Demos ctrl-o, etc. Essentially shows off features and acts as docs.
+      `src-tauri/demo.md`, written into a vault that has nothing in it. It
+      is saved rather than held apart: a note you cannot edit is a poor
+      demonstration of an editor, and deleting every note brings it back,
+      so nothing has to remember whether it has been seen.
 - [ ] Animate collapsing file tree.
 - [ ] Tabs. But do not reopen multiple tabs if one already exists for a given document. Maybe web version should just use browser tabs.
 - [ ] Tags
@@ -241,6 +247,12 @@ In order, each answering one risk:
       command was a blocking one, which Tauri runs on the thread the window
       is drawn from, so any read or write that waited on the disk stopped
       the editor. They run on a thread pool now.
+
+## Desktop app
+- [ ] Add Ctrl-F
+
+## Android
+- [ ] button that flicks open ctrl-o search
 
 ## Known issues
 

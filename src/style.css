@@ -48,6 +48,14 @@
   }
 }
 
+/* A phone draws the window edge to edge, so the top of the page is behind
+   the status bar and the bottom behind the gesture bar unless they are asked
+   about. Zero everywhere else. */
+:root {
+  --inset-top: env(safe-area-inset-top, 0px);
+  --inset-bottom: env(safe-area-inset-bottom, 0px);
+}
+
 html, body { margin: 0; height: 100%; background: var(--bg); }
 
 #app { max-width: 44rem; margin: 0 auto; padding: 4rem 2rem; }
@@ -124,7 +132,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 #status {
   position: fixed;
   right: 1rem;
-  bottom: 0.9rem;
+  bottom: calc(0.9rem + var(--inset-bottom));
   font-family: var(--font-mono);
   font-size: 11px;
   color: var(--muted);
@@ -322,7 +330,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  padding: 1.4rem 0.6rem 1rem;
+  padding: calc(1.4rem + var(--inset-top)) 0.6rem calc(1rem + var(--inset-bottom));
   border-right: 1px solid var(--rule);
   background: var(--bg);
   font-family: var(--font-ui);
@@ -381,7 +389,7 @@ body.nib-with-sidebar { padding-left: 15rem; }
 
 #sidebar-toggle {
   position: fixed;
-  top: 0.55rem;
+  top: calc(0.55rem + var(--inset-top));
   left: 0.55rem;
   z-index: 6;
   display: flex;
@@ -405,7 +413,7 @@ body.nib-with-sidebar { padding-left: 15rem; }
 #sidebar-toggle.is-open .nib-toggle-fill { display: inline; }
 
 body.nib-with-sidebar #sidebar-toggle { left: calc(15rem - 2.45rem); }
-body.nib-with-sidebar #sidebar { padding-top: 2.6rem; }
+body.nib-with-sidebar #sidebar { padding-top: calc(2.6rem + var(--inset-top)); }
 
 /* --- search -------------------------------------------------------------- */
 
@@ -515,7 +523,7 @@ body.nib-with-sidebar #sidebar { padding-top: 2.6rem; }
 
 #note-path {
   position: fixed;
-  top: 0;
+  top: var(--inset-top);
   left: 0;
   right: 0;
   z-index: 3;
@@ -537,11 +545,11 @@ body.nib-with-sidebar #sidebar { padding-top: 2.6rem; }
 }
 #note-path[hidden] { display: none; }
 body.nib-with-sidebar #note-path { left: 15rem; padding-left: 0.9rem; }
-body.nib-with-tabs #note-path { top: 2.3rem; padding-left: 0.9rem; }
+body.nib-with-tabs #note-path { top: calc(2.3rem + var(--inset-top)); padding-left: 0.9rem; }
 
 /* The bar is fixed, so the note has to start below it. */
-body.nib-with-path { padding-top: 1.9rem; }
-body.nib-with-path.nib-with-tabs { padding-top: 4.2rem; }
+body.nib-with-path { padding-top: calc(1.9rem + var(--inset-top)); }
+body.nib-with-path.nib-with-tabs { padding-top: calc(4.2rem + var(--inset-top)); }
 
 .nib-crumb {
   padding: 0;
@@ -564,7 +572,7 @@ body.nib-with-path.nib-with-tabs { padding-top: 4.2rem; }
 
 #tabs {
   position: fixed;
-  top: 0;
+  top: var(--inset-top);
   left: 0;
   right: 0;
   z-index: 4;
@@ -582,7 +590,7 @@ body.nib-with-path.nib-with-tabs { padding-top: 4.2rem; }
 }
 #tabs[hidden] { display: none; }
 
-body.nib-with-tabs { padding-top: 2.3rem; }
+body.nib-with-tabs { padding-top: calc(2.3rem + var(--inset-top)); }
 body.nib-with-sidebar #tabs { left: 15rem; padding-left: 0.35rem; }
 
 .nib-tab {
@@ -755,4 +763,31 @@ body.nib-with-sidebar #tabs { left: 15rem; padding-left: 0.35rem; }
   outline-offset: -1px;
   border-radius: 4px;
   animation: nib-revealed 1.4s ease-out;
+}
+
+/* --- narrow screens ------------------------------------------------------ */
+
+/* A phone, or a window pulled narrow. A fixed panel taking 15rem of a 20rem
+   screen is not a file tree, it is the whole app, so the tree stops pushing
+   the note aside and slides over it instead -- and closes itself once a note
+   has been picked, which is the only thing it was opened to do. The width
+   here is `NARROW_PX` in `sidebar.ts`, which decides the same thing. */
+@media (max-width: 700px) {
+  #sidebar {
+    width: min(80vw, 17rem);
+    box-shadow: 0 0 2rem rgba(0, 0, 0, 0.28);
+  }
+  body.nib-with-sidebar { padding-left: 0; }
+  body.nib-with-sidebar #tabs { left: 0; padding-left: 2.8rem; }
+  body.nib-with-sidebar #note-path { left: 0; }
+  body.nib-with-sidebar #sidebar-toggle { left: calc(min(80vw, 17rem) - 2.45rem); }
+
+  /* The column is the screen now, and its desktop margins are most of it. */
+  #app { padding: 2.2rem 1.1rem 4rem; }
+  #note-title { font-size: 1.8em; }
+
+  /* Rows a thumb can hit rather than a pointer. */
+  .nib-tree-file,
+  .nib-tree-dir { padding-top: 0.42rem; padding-bottom: 0.42rem; }
+  .nib-crumb, #note-path { font-size: 13px; }
 }
