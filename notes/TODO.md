@@ -60,6 +60,11 @@ block layout and it needs them before it measures.
       block. Shift-Tab outdents the line, and every Tab is swallowed, so
       focus never leaves the note for the browser
 - [ ] IME / composition testing -- widgets are the usual thing that breaks it
+- [ ] `Mod-B` for bold and `Mod-I` for italic, toggling: applied to a
+      selection, and taken off again when the selection already has them.
+      `Mod-B` is the file tree today and both cannot have it -- either the
+      tree moves to something else or bold does, and it is worth deciding
+      before writing either.
 - [x] Smart paste: already provided by `pasteURLAsLink`
 
 - [x] Tabs. Opening replaces the one showing; `Mod-click` or middle click
@@ -186,6 +191,19 @@ In order, each answering one risk:
       a `Mod-` key, and dragging a note into a folder, which is a mouse
       gesture with no thumb equivalent yet. Playwright at a phone viewport
       checks most of it without a device.
+- [ ] Long press in the tree opens the menu as it should, and selects some
+      text as well. The rows already carry `user-select: none`,
+      `-webkit-touch-callout: none` and `touch-action: manipulation`, so
+      what is being selected is probably not the row -- look at what is
+      under and behind it, and at whether the selection starts before the
+      press is recognised as one.
+- [ ] Buttons for the palette and for search. Both are behind `Mod-O` and
+      `Mod-Shift-F`, which is nothing at all on a phone, and they are the
+      two ways to reach a note that the tree does not cover.
+- [ ] Bold, italic and the rest on a selection, with a way to turn them off
+      again. On a phone there is no shortcut to type, so this needs
+      somewhere to live -- above the keyboard, or beside the selection.
+      The desktop half of the same thing is under Editor core.
 - [ ] Nothing advertises the long press. It is the convention everywhere
       else on a phone, so it is discoverable by habit, but a row that shows
       it -- a trailing dots button, say -- is a different design and worth
