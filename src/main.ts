@@ -42,6 +42,7 @@ import { mountPath, showPath } from "./path"
 import { focusTitle, mountTitle, showTitle } from "./title"
 import { openSwitcher } from "./switcher"
 import {
+  android,
   chooseVault,
   Conflict,
   currentVault,
@@ -335,7 +336,11 @@ function openAt(path: string, line: number, newTab = false) {
  * brought forward rather than opened twice.
  */
 function openNote(path: string, newTab = false) {
-  placeTab(path, newTab)
+  // On Android every open takes a new tab. Asking for one means holding a
+  // modifier or clicking a middle button, and a phone has neither, so
+  // without this a second tab could not be opened at all -- and following a
+  // link would be a one-way trip out of the note you were reading.
+  placeTab(path, newTab || android)
 
   const encoded = encodeURIComponent(path)
   if (location.hash.slice(1) === encoded) void showNote(path)

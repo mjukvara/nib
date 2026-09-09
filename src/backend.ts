@@ -26,6 +26,15 @@ export type LinkMap = Record<string, string[]>
 export const desktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window
 
 /**
+ * Android, where there is no modifier to hold and no middle button.
+ *
+ * Read from the user agent rather than asked of the shell: it is known
+ * before anything can be asked, every Android webview says so, and a
+ * browser on a phone is the same place with the same missing gestures.
+ */
+export const android = typeof navigator !== "undefined" && /Android/i.test(navigator.userAgent)
+
+/**
  * Time a call to the vault, under the name the desktop command goes by.
  *
  * Both transports use the same names, so a freeze reported in a browser and
