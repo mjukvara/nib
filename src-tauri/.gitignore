@@ -1,2 +1,7 @@
 target/
-gen/
+# `gen/schemas` is written from the capabilities on every build; the Android
+# project beside it is generated too, but the manifest and the activity in it
+# are edited by hand here, so it is committed. What Gradle writes inside it
+# is ignored by the `.gitignore` files Tauri generated along with it.
+gen/schemas/
+.kotlin/

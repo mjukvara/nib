@@ -1,2 +1,6 @@
 # Store text files with LF and check them out with LF, on every platform.
 * text=auto eol=lf
+
+# The Windows launcher Gradle generates. It is a batch file, and a batch
+# file with LF endings is not one Windows will run.
+*.bat text eol=crlf
