@@ -132,11 +132,12 @@ export async function saveNote(
 /**
  * Show a note in the system's file manager.
  *
- * The desktop app only: a browser has no file manager to point at, and no
- * business knowing where the vault is on disk.
+ * The desktop app only: a browser has no file manager to point at and no
+ * business knowing where the vault is on disk, and a phone has nothing that
+ * answers to being pointed at a file either.
  */
 export async function revealNote(path: string): Promise<void> {
-  if (!desktop) return
+  if (!desktop || android) return
   return invoke("reveal_note", { path })
 }
 
@@ -249,14 +250,33 @@ export function currentVault(): Promise<string> {
 }
 
 /**
+ * Take up the shared vault, if the phone has started letting us have it.
+ *
+ * Android keeps the notes in the app's own storage until it is allowed
+ * outside it, and that permission is given in Settings -- somewhere the app
+ * is not, and long after startup asked for it. So the question is asked
+ * again whenever the window comes back to the front. Returns the new root
+ * when the vault moved, and null when nothing changed.
+ */
+export async function adoptSharedVault(): Promise<string | null> {
+  if (!desktop || !android) return null
+  return invoke<string | null>("adopt_shared_vault")
+}
+
+/**
  * Ask for a directory and open it as the vault.
  *
  * Returns the new root, or null if the picker was dismissed. The choice is
  * remembered by the app, not here: it has to survive being asked for before
  * the front end exists.
+ *
+ * Android has no directory picker worth the name -- what it offers hands
+ * back a `content://` URI rather than a path, which is not a vault this can
+ * open -- so there the vault is where the shell decides and this is not
+ * offered.
  */
 export async function chooseVault(): Promise<string | null> {
-  if (!desktop) return null
+  if (!desktop || android) return null
   const picked = await openDialog({ directory: true, multiple: false, title: "Open vault" })
   if (typeof picked !== "string") return null
   return invoke<string>("set_vault", { path: picked })

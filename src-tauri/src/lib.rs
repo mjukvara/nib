@@ -211,12 +211,48 @@ fn set_vault(path: String, app: AppHandle, notes: State<'_, Notes>) -> Result<St
     if !root.is_dir() {
         return Err(format!("not a directory: {path}"));
     }
-    *vault(&notes) = Vault::new(&root);
+    open_vault(&root, &app, &notes);
+    Ok(root.display().to_string())
+}
+
+/// Take up the shared vault, if the phone has started letting us have it.
+///
+/// All-files access is given in Android's settings, which is somewhere the
+/// app is not: the answer comes back long after startup asked the question,
+/// so the front end asks this again every time the window returns to the
+/// front. The new root is returned when there is one, and nothing when the
+/// app is already there or is still not allowed.
+#[tauri::command(async)]
+fn adopt_shared_vault(app: AppHandle, notes: State<'_, Notes>) -> Result<Option<String>, String> {
+    #[cfg(target_os = "android")]
+    {
+        let Some(root) = shared_vault() else {
+            return Ok(None);
+        };
+        if vault(&notes).root() == root {
+            return Ok(None);
+        }
+        open_vault(&root, &app, &notes);
+        // A vault reached for the first time is a first run of its own: the
+        // demo is what an empty one opens on, here as much as at startup.
+        seed(&vault(&notes));
+        Ok(Some(root.display().to_string()))
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        // Nowhere else has a vault it is kept out of until asked.
+        let _ = (app, notes);
+        Ok(None)
+    }
+}
+
+/// Open `root` as the vault, in place of whatever was open.
+fn open_vault(root: &Path, app: &AppHandle, notes: &Notes) {
+    *vault(notes) = Vault::new(root);
     // The watch belongs to the vault, not to the app: the old one is
     // replaced here rather than left reporting a directory nobody is in.
-    *notes.watcher.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = watch(&app, &root);
-    remember(&notes.settings, &root);
-    Ok(root.display().to_string())
+    *notes.watcher.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = watch(app, root);
+    remember(&notes.settings, root);
 }
 
 // --- the vault changing underneath ----------------------------------------
@@ -300,8 +336,38 @@ fn remembered(settings: &Path) -> Option<PathBuf> {
     path.is_dir().then_some(path)
 }
 
-/// The last vault opened, else the app's own storage on a phone, else
-/// `NIB_VAULT`, else a vault beside the home directory.
+/// Where a phone keeps a vault that is not the app's alone.
+///
+/// `/sdcard` is the current user's external storage on every Android there
+/// is -- a symlink rather than a device, so it stays right on a phone with
+/// more than one user of its own -- and a vault under it is an ordinary
+/// directory: `std::fs` reads it, `notify` watches it, and Syncthing can
+/// hold it level with the desktop. Reaching outside the app's own storage
+/// is what needs all-files access, which the activity asks for on a first
+/// run; until it is given, the app stays where it needs no permission and
+/// nothing else on the phone can see the notes.
+#[cfg(target_os = "android")]
+const SHARED_VAULT: &str = "/sdcard/nib/notes";
+
+/// The shared vault, if it can be had.
+///
+/// Answered by trying rather than by asking Android whether the permission
+/// is held: what matters is whether the directory can be made and written
+/// to, which the permission is only one of the reasons for. The probe is a
+/// dotted name, which neither the vault nor the watch above looks at.
+#[cfg(target_os = "android")]
+fn shared_vault() -> Option<PathBuf> {
+    let root = PathBuf::from(SHARED_VAULT);
+    std::fs::create_dir_all(&root).ok()?;
+    let probe = root.join(".nib-writable");
+    std::fs::write(&probe, b"").ok()?;
+    let _ = std::fs::remove_file(&probe);
+    Some(root)
+}
+
+/// The last vault opened, else shared storage on a phone and the app's own
+/// storage while that is refused, else `NIB_VAULT`, else a vault beside the
+/// home directory.
 ///
 /// `~/md/notes` is looked for as well as `~/nib/notes`: this was called `md`
 /// until recently, and the rename moved the settings file with the bundle
@@ -314,31 +380,34 @@ fn startup_root(app: &tauri::App, settings: &Path) -> PathBuf {
     }
 
     // A phone has no home directory to keep a vault beside and no
-    // environment to name one, and anywhere outside the app's own storage
-    // needs a permission it has not asked for. `app_data_dir` is where it
-    // can write without asking, so that is the vault until it is given a
-    // better one.
-    if cfg!(target_os = "android") {
-        return app
-            .path()
+    // environment to name one. Shared storage is the one place a vault is
+    // both ours and reachable by whatever syncs it; `app_data_dir` is where
+    // the app can write without being allowed to, and is where it waits
+    // while all-files access is refused.
+    #[cfg(target_os = "android")]
+    return shared_vault().unwrap_or_else(|| {
+        app.path()
             .app_data_dir()
             .unwrap_or_else(|_| PathBuf::from("."))
-            .join("notes");
-    }
+            .join("notes")
+    });
 
-    if let Ok(dir) = std::env::var("NIB_VAULT") {
-        return PathBuf::from(dir);
-    }
+    #[cfg(not(target_os = "android"))]
+    {
+        if let Ok(dir) = std::env::var("NIB_VAULT") {
+            return PathBuf::from(dir);
+        }
 
-    let Ok(home) = app.path().home_dir() else {
-        return PathBuf::from("notes");
-    };
-    let preferred = home.join("nib").join("notes");
-    let previous = home.join("md").join("notes");
-    if !preferred.is_dir() && previous.is_dir() {
-        return previous;
+        let Ok(home) = app.path().home_dir() else {
+            return PathBuf::from("notes");
+        };
+        let preferred = home.join("nib").join("notes");
+        let previous = home.join("md").join("notes");
+        if !preferred.is_dir() && previous.is_dir() {
+            return previous;
+        }
+        preferred
     }
-    preferred
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -382,7 +451,8 @@ pub fn run() {
             search_notes,
             note_links,
             current_vault,
-            set_vault
+            set_vault,
+            adopt_shared_vault
         ])
         .run(tauri::generate_context!())
         .expect("md failed to start");

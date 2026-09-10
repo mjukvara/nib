@@ -43,6 +43,7 @@ import { mountPath, showFormatting, showPath } from "./path"
 import { focusTitle, mountTitle, showTitle } from "./title"
 import { openSwitcher } from "./switcher"
 import {
+  adoptSharedVault,
   android,
   chooseVault,
   Conflict,
@@ -449,19 +450,12 @@ async function showSwitcher() {
   })
 }
 
-/**
- * Point the app at another vault and start again in it.
- *
- * The note that was open belongs to the old vault, so the new one opens at
- * whatever it has: the same path if it happens to exist, else its first
- * note, else nothing yet written.
- */
 function noteMenu(path: string, x: number, y: number) {
   openMenu(x, y, [
     { label: "Duplicate", run: () => void duplicateNote(path) },
     { label: "Rename", run: () => void renameFromMenu(path) },
     // Only where there is a file manager to show it in.
-    ...(desktop
+    ...(desktop && !android
       ? [
           {
             label: "Show in file manager",
@@ -682,15 +676,25 @@ async function closeTab(path: string) {
 
 async function switchVault() {
   const chosen = await chooseVault()
-  if (!chosen) return
+  if (chosen) await openVault(chosen)
+}
 
+/**
+ * Point the app at another vault and start again in it.
+ *
+ * Everything keyed by the vault starts again: what is stored under its name,
+ * the tree, the links, and the tabs, which belong to the vault they were
+ * opened in rather than to the window. The note that was open belongs to the
+ * old vault too, so the new one opens at whatever it has: the same path if it
+ * happens to exist, else its first note, else nothing yet written.
+ */
+async function openVault(root: string) {
   await flushSave()
-  vaultRoot = chosen
-  setStorageNamespace(chosen)
+  vaultRoot = root
+  setStorageNamespace(root)
   reloadSidebarState()
   knownLinks = {}
   loadedNote = null
-  // Tabs belong to the vault they were opened in.
   states.clear()
   tabs = []
 
@@ -738,7 +742,8 @@ function drawSidebar() {
     folders: knownFolders,
     current: currentNote,
     vault: vaultName(),
-    onChangeVault: desktop ? () => void switchVault() : undefined,
+    // Absent on a phone, which has no directory picker to change it with.
+    onChangeVault: desktop && !android ? () => void switchVault() : undefined,
     backlinks: backlinksFor(knownLinks, knownNotes, currentNote),
     onOpen: (path, newTab) => {
       openNote(path, newTab)
@@ -1070,6 +1075,31 @@ async function main() {
   // reload. It stays listening for the life of the window: the desktop app
   // points its own watcher at whichever vault is open.
   watchVault(() => void vaultChanged())
+
+  // A phone starts in the app's own storage and moves to the shared one the
+  // moment it is allowed to, which is a permission given in Android's
+  // settings rather than here. Coming back to the front is when that can
+  // have changed, and is the only moment worth asking at.
+  if (android) {
+    const lookForTheVault = () =>
+      void adoptSharedVault().then(async (root) => {
+        if (!root) return
+        await openVault(root)
+        // After it, not before: opening a note in the new vault names that
+        // note in the status line. Both vaults are called `notes`, so the
+        // tree's heading cannot say which one this is, and this is the one
+        // moment where which of them is open is worth a line.
+        status(`vault moved to ${root}`)
+      })
+    // Both events, because what a webview counts as hidden while a settings
+    // screen is over it is not something to lean on. Asking twice costs a
+    // syscall, and the second answer is that nothing changed.
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") lookForTheVault()
+    })
+    window.addEventListener("focus", lookForTheVault)
+  }
+
   const named = noteFromHash()
   if (named) {
     await showNote(named)

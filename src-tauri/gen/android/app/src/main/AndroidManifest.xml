@@ -1,6 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!--
+      The vault is a real directory, /sdcard/nib/notes, so that whatever
+      syncs the phone can reach it and the Rust vault stays the plain
+      std::fs one the desktop uses. Scoped storage is what makes that a
+      permission: this is the one Android has for an app managing files of
+      its own outside its own storage. No dialog can give it, only the
+      settings screen MainActivity opens, and Play will not have it at all.
+      Sideloaded, which this is, it is the whole storage story. Refused, the
+      app keeps its notes in its own storage instead.
+
+      (No double hyphens in here: an XML comment cannot hold one, and the
+      manifest merger says only "Error parsing AndroidManifest.xml".)
+    -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
 
     <!-- AndroidTV support -->
     <uses-feature android:name="android.software.leanback" android:required="false" />

@@ -102,6 +102,45 @@ tree can show it in the file manager, which a browser has no equivalent of.
 
 In a browser the vault is fixed at `notes/`, so there is no picker.
 
+On Android the vault is `/sdcard/nib/notes` -- a real directory, so the
+vault and the watcher are the same ones the desktop has and a sync client
+can hold the two level. Scoped storage is what stands in the way: reaching
+anything outside the app's own files needs all-files access, which the app
+asks for once, on a first run, and which only Android's settings can give.
+Granted, the notes are there; refused, the app keeps them in its own
+storage, where nothing else on the phone can see them and no permission is
+needed. That is not a dead end -- give it the access later, from Android's
+settings, and the vault moves the moment the app comes back to the front,
+saying so in the status line.
+
+There is no picker there either, and no "show in file manager": Android's
+directory picker hands back a `content://` URI rather than a path, which is
+not a vault this can open. What sets the vault is where it is allowed to
+look.
+
+## Running it on a phone
+
+Android is a Tauri target like the others, and the same front end and the
+same Rust vault run there. The Gradle project under `src-tauri/gen/android`
+is generated, but the manifest and the activity in it are edited by hand --
+the permission above is asked for there -- so it is committed rather than
+regenerated.
+
+```sh
+export JAVA_HOME=~/Android/jdk-17.0.20.1+1
+export ANDROID_HOME=~/Android/Sdk
+export NDK_HOME=~/Android/Sdk/ndk/27.3.13750724
+RUSTFLAGS="-C strip=symbols" bun run tauri android build --apk --target aarch64
+```
+
+That leaves an unsigned release APK under
+`src-tauri/gen/android/app/build/outputs/apk/`; `zipalign` and `apksigner`
+from `build-tools` with `~/.android/debug.keystore` make it installable.
+Release rather than debug, because a debug build of the Rust says nothing
+about how the app feels, and stripping symbols is the difference between a
+10MB APK and a 131MB one. Signing keys are not interchangeable: an APK
+signed with another keystore will not install over this one.
+
 ## Files changing underneath
 
 The vault is watched, so a note edited in another program, a file dropped in
@@ -157,6 +196,7 @@ being pointed at, not moved into.
 | `server/vault.ts` | the vault over HTTP, for the browser |
 | `src-tauri/vault/` | the vault in Rust, for the desktop app |
 | `src-tauri/` | the desktop shell |
+| `src-tauri/gen/android` | the phone's Gradle project, generated but committed |
 | `test/browser.ts` | checks that need real layout |
 
 `src-tauri/vault` deliberately has no dependencies and no Tauri: it holds the

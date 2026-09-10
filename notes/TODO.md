@@ -159,6 +159,11 @@ Windows machine is bare metal and can run the emulator on WHPX, with `adb`
 reaching it over the network while the build stays here. Neither is a
 phone's input stack, which is the thing the first step below is about.
 
+So an Android change is tested by building an APK and sideloading it: there
+is nothing here to run one on, and the phone is the only place the answer
+comes from. Build it, sign it, say where the file is and what to look at
+once it is on.
+
 A build wants three variables pointing into that: `JAVA_HOME` at the
 Temurin JDK, `ANDROID_HOME` at `~/Android/Sdk`, and `NDK_HOME` at
 `~/Android/Sdk/ndk/27.3.13750724`. `tauri android build --apk --target
@@ -187,10 +192,27 @@ In order, each answering one risk:
       said nothing about safe area insets; `viewport-fit=cover` and an
       inset on everything fixed puts it back. Checked at 390x844 in the
       browser suite, which is most of what a phone layout needs.
-- [ ] Storage. `startup_root` grows an Android branch; `set_vault` and
-      `reveal_note` stop meaning anything there -- no file manager to point
-      at, and no directory picker worth the name -- so the tree's "show in
-      file manager" and the sidebar's "change" want hiding.
+- [x] Storage. The vault is `/sdcard/nib/notes`, which the activity asks
+      all-files access for once on a first run -- only Android's settings
+      can give it, no dialog can. Until it is given, `startup_root` falls
+      back to the app's own storage, and the answer can arrive long after
+      startup asked: `adopt_shared_vault` looks again every time the window
+      comes back to the front, moves the vault if it can now be reached and
+      says so in the status line. `set_vault` and `reveal_note` stop meaning
+      anything there -- no file manager to point at, and a directory picker
+      that hands back a `content://` URI rather than a path -- so the tree's
+      "show in file manager" and the sidebar's "change" are not offered.
+      Answered on a phone: the vault is where it should be on a first run
+      and on the runs after it, neither of the two hidden things is offered,
+      and a file dropped into the folder from elsewhere turns up in the tree
+      -- inotify does reach emulated storage, which was the part of this
+      least worth betting on. Taking the access away again, from Settings
+      and All files access, leaves the app where it is and every write
+      failing in the status line until it is restarted, which is when
+      `startup_root` looks at the remembered path, cannot stat it, and falls
+      back to the app's own storage. Noisy, and fine: taking it away is
+      deliberate, and the errors say so rather than the notes going quietly
+      somewhere else.
 - [ ] Touch layout, the rest of it. The drawer, the insets and long press
       are done. What is left is a way to the palette and to search without
       a `Mod-` key, and dragging a note into a folder, which is a mouse
@@ -214,12 +236,13 @@ In order, each answering one risk:
       deciding rather than drifting into.
 - [ ] Sync, if it is on a real path: install Syncthing, point it at the
       folder, build nothing.
-- [ ] A keystore, `tauri android build`, sideload the APK.
-      `src-tauri/gen/android` is a Gradle project Tauri generates, and
-      `src-tauri/.gitignore` ignores all of `gen/` today. It can stay
-      ignored while nothing in it is edited by hand; the moment the
-      manifest wants a permission or an icon, it has to be committed or
-      that edit is lost the next time it is generated.
+- [ ] A keystore of its own. The APK is built and sideloaded, signed with
+      `~/.android/debug.keystore`, which is enough for a phone that trusts
+      the person holding it and nothing more. Swapping in a real keystore
+      later means uninstalling first, since the signature will not match.
+      `src-tauri/gen/android` is committed now rather than ignored: the
+      manifest wants a permission and the activity asks for it, and both
+      would be lost the next time Tauri generated the project.
 
 # Misc
 - [x] Show path to current note. And make each component of path clickable.
