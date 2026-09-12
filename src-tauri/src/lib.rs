@@ -16,6 +16,7 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
@@ -30,9 +31,16 @@ struct Notes {
     vault: Mutex<Vault>,
     settings: PathBuf,
     /// Dropped when the vault changes, which stops the old watch and ends
-    /// the thread reporting it. `None` if the system would not give us one:
-    /// a vault that cannot be watched is still a vault to edit.
+    /// the thread reporting it. `None` if the system would not give us one,
+    /// or if the one being set up has not arrived yet: a vault that cannot
+    /// be watched is still a vault to edit.
     watcher: Mutex<Option<RecommendedWatcher>>,
+    /// Which vault is open, counted rather than named.
+    ///
+    /// A watch is set up away from the vault it is for, and can arrive after
+    /// that vault has been closed again. This is what it is checked against
+    /// on the way in.
+    generation: AtomicU64,
 }
 
 #[derive(Serialize)]
@@ -57,8 +65,8 @@ const DEMO: &str = include_str!("../demo.md");
 const DEMO_NAME: &str = "Welcome to nib.md";
 
 fn seed(vault: &Vault) {
-    match vault.list() {
-        Ok(notes) if notes.is_empty() => {
+    match vault.is_empty() {
+        Ok(true) => {
             // A vault that cannot be written to is a problem the editor will
             // report the moment anything is typed; it is not this function's
             // to announce.
@@ -362,10 +370,40 @@ fn adopt_shared_vault(app: AppHandle, notes: State<'_, Notes>) -> Result<Option<
 /// Open `root` as the vault, in place of whatever was open.
 fn open_vault(root: &Path, app: &AppHandle, notes: &Notes) {
     *vault(notes) = Vault::new(root);
-    // The watch belongs to the vault, not to the app: the old one is
-    // replaced here rather than left reporting a directory nobody is in.
-    *notes.watcher.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = watch(app, root);
+    // The watch belongs to the vault, not to the app. The old one stops
+    // here rather than being left reporting a directory nobody is in; the
+    // new one arrives when it has been set up, which is not something to
+    // keep the vault waiting on.
+    let generation = notes.generation.fetch_add(1, Ordering::SeqCst) + 1;
+    *notes.watcher.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+    watch_later(app, root.to_path_buf(), generation);
     remember(&notes.settings, root);
+}
+
+/// Start watching `root`, without anything waiting for it.
+///
+/// Registering a recursive watch is a walk of its own: `notify` adds an
+/// inotify watch for every directory under the vault, which on a large one
+/// is seconds of work and thousands of descriptors. Done where it used to
+/// be, it was seconds nothing else could happen in -- in `setup` that is
+/// before the event loop runs, so the window is up and every command the
+/// front end sends is queued behind a walk of somebody's filesystem, and in
+/// `set_vault` it is the switch itself that hangs.
+///
+/// `generation` is the vault this was asked for. A watch that arrives after
+/// the vault has moved on is dropped rather than installed: the app stays
+/// usable while this is being set up, which is the whole point of it being
+/// here, and what it is usable for includes opening another vault.
+fn watch_later(app: &AppHandle, root: PathBuf, generation: u64) {
+    let app = app.clone();
+    std::thread::spawn(move || {
+        let watcher = watch(&app, &root);
+        let notes = app.state::<Notes>();
+        let mut slot = notes.watcher.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        if notes.generation.load(Ordering::SeqCst) == generation {
+            *slot = watcher;
+        }
+    });
 }
 
 // --- the vault changing underneath ----------------------------------------
@@ -550,14 +588,16 @@ pub fn run() {
             let root = startup_root(app, &settings);
             // A vault that does not exist yet is an empty one, not an error.
             std::fs::create_dir_all(&root)?;
-            let watcher = watch(app.handle(), &root);
-            let vault = Vault::new(root);
+            let vault = Vault::new(&root);
             seed(&vault);
             app.manage(Notes {
                 vault: Mutex::new(vault),
                 settings,
-                watcher: Mutex::new(watcher),
+                watcher: Mutex::new(None),
+                generation: AtomicU64::new(0),
             });
+            // After `manage`, which is what the thread asks for the vault.
+            watch_later(app.handle(), root, 0);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

@@ -234,7 +234,7 @@ In order, each answering one risk:
       else on a phone, so it is discoverable by habit, but a row that shows
       it -- a trailing dots button, say -- is a different design and worth
       deciding rather than drifting into.
-- [ ] A picker of its own, so the vault is not only wherever the app is
+- [x] A picker of its own, so the vault is not only wherever the app is
       allowed to look. There is no system one to ask: Tauri's dialog plugin
       answers `FolderPickerNotImplemented` on mobile, and Android's own
       picker hands back a `content://` tree, which is neither a path
@@ -246,12 +246,31 @@ In order, each answering one risk:
       other half of it is that `adopt_shared_vault` had to stop undoing the
       choice: it moves the vault only while the app is still in its own
       storage, rather than whenever the shared vault is not the open one.
-      Built and compiled for the device, not yet run on one. What to look
-      at: "change" is there and lists `/sdcard`; a folder picked outside
-      `nib/notes` opens, is named in the status line and is still open after
-      a restart and after the window has been away and come back; the same
-      with the permission refused, where the listing should say so rather
-      than draw an empty folder.
+      Answered on a phone: "change" lists `/sdcard`, `/sdcard/Note` opens
+      from it and is still the vault after a restart and after the window
+      has been away and come back.
+
+      What the first build got wrong was everything around it. Opening a
+      vault worked; reopening the app into one took long enough to look
+      like a failure, and the cause was two walks of the vault that ran in
+      `setup`, which is before the event loop -- so the window was up, and
+      every command the front end sent sat behind them. `seed` walked the
+      whole tree to decide whether to write the demo note, and registering
+      the recursive watch walked it again to add an inotify watch per
+      directory. Neither is slow on a desktop disk; both are on a phone,
+      where every `read_dir` goes through FUSE. `Vault::is_empty` answers
+      the first with one `read_dir`, and `watch_later` moves the second to
+      a thread nothing waits on, keyed by a generation so a watch that
+      arrives after the vault has moved on is dropped rather than
+      installed.
+
+      The third thing was latent rather than hit: `walk` forgave only
+      `NotFound`, so a directory it could not read failed the whole
+      listing -- which is what picking `/sdcard` itself would have done,
+      `Android/data` being refused even to an app holding all-files
+      access. Unreadable directories under the vault's root are skipped
+      now; the root itself still fails, since a vault that cannot be read
+      is worth saying so about.
 - [ ] Sync, if it is on a real path: install Syncthing, point it at the
       folder, build nothing.
 - [ ] A keystore of its own. The APK is built and sideloaded, signed with
@@ -331,6 +350,14 @@ In order, each answering one risk:
 - [ ] Every save is itself a change the watcher reports, so the index and
       the backlinks are read again after each one. Cheap on a vault this
       size; it wants an answer before a large one.
+- [ ] Reading the index is three walks -- `list_notes`, `list_folders` and
+      `note_links`, the last of which opens every note -- and a phone's
+      storage is where that is felt: `/sdcard` is FUSE, so a walk costing
+      20ms on a desktop disk costs seconds there. Nothing waits on the
+      window for it any more, and the tree says "reading the vault" while
+      it happens, but a vault the size of a phone's whole storage is still
+      slow to open and slow after every save. One walk feeding all three
+      would be the answer, or an index that is kept rather than re-read.
 - [ ] `502 kB` bundle, mostly the markdown grammar's embedded HTML
       sublanguage. Trim once it matters.
 - [x] Browser checks in `test/browser.ts` for the layout-dependent

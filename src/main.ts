@@ -1129,6 +1129,14 @@ async function main() {
     window.addEventListener("focus", lookForTheVault)
   }
 
+  // Nothing below can say what is in the vault until it has been read, and
+  // reading it is a walk of however big it is. Both of these are so that a
+  // slow vault looks like one, rather than like a window that never
+  // arrives: the tree's heading is where "change" lives, which is the way
+  // out of a vault that turns out to be too big to want open.
+  status("reading the vault…", "pending")
+  drawSidebar()
+
   const named = noteFromHash()
   if (named) {
     await showNote(named)

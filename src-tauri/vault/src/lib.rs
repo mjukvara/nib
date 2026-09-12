@@ -221,6 +221,26 @@ impl Vault {
         Ok(())
     }
 
+    /// Whether the vault's directory has anything in it at all.
+    ///
+    /// Not the same question as `list()?.is_empty()`, and not the same cost:
+    /// one `read_dir` rather than a walk of the tree. What asks is the demo
+    /// note, at every start, and the answer has to come before the window
+    /// can draw -- while the vault itself can be as big as whatever it was
+    /// pointed at, up to the whole of a phone's storage.
+    ///
+    /// The narrower question is also the better one. A directory with things
+    /// in it that are not notes belongs to something else, and is not
+    /// somewhere to be writing a demo note into.
+    pub fn is_empty(&self) -> Result<bool> {
+        match fs::read_dir(&self.root) {
+            Ok(mut entries) => Ok(entries.next().is_none()),
+            // Not there yet, so nothing in it.
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(true),
+            Err(err) => Err(Error::Io(err)),
+        }
+    }
+
     /// Every note in the vault, as vault-relative paths with `/` separators.
     pub fn list(&self) -> Result<Vec<String>> {
         let mut found = Vec::new();
@@ -323,11 +343,31 @@ fn wiki_targets(text: &str) -> Vec<String> {
     targets
 }
 
+/// Read a directory, or say that there is nothing here to read.
+///
+/// A vault is a directory other programs own too: a folder in it can be
+/// gone by the time a walk reaches it, and on a phone it can be one nothing
+/// is let into -- `/sdcard/Android/data` is refused even to an app holding
+/// all-files access. Neither is a reason to abandon the listing of
+/// everything else, so under the vault's own root both read as empty.
+///
+/// The root itself is the exception. A vault that cannot be read at all is
+/// worth failing over, rather than showing as a vault with nothing in it
+/// and inviting notes to be written into somewhere unreadable.
+fn entries(root: &Path, dir: &Path) -> Result<Option<fs::ReadDir>> {
+    match fs::read_dir(dir) {
+        Ok(entries) => Ok(Some(entries)),
+        // A vault directory that is not there yet is an empty one: writing
+        // the first note into it is what makes it.
+        Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(_) if dir != root => Ok(None),
+        Err(err) => Err(Error::Io(err)),
+    }
+}
+
 fn walk_folders(root: &Path, dir: &Path, found: &mut Vec<String>) -> Result<()> {
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(err) => return Err(Error::Io(err)),
+    let Some(entries) = entries(root, dir)? else {
+        return Ok(());
     };
     for entry in entries {
         let entry = entry?;
@@ -348,10 +388,8 @@ fn walk_folders(root: &Path, dir: &Path, found: &mut Vec<String>) -> Result<()> 
 }
 
 fn walk(root: &Path, dir: &Path, found: &mut Vec<String>) -> Result<()> {
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
-        Err(err) => return Err(Error::Io(err)),
+    let Some(entries) = entries(root, dir)? else {
+        return Ok(());
     };
     for entry in entries {
         let entry = entry?;
@@ -706,6 +744,49 @@ mod tests {
         assert!(!writable(&f.vault.root().join("nowhere")));
         // The probe cleans up after itself: a vault is not left with a file
         // in it that nobody wrote.
+        assert!(f.vault.list().unwrap().is_empty());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_folder_that_cannot_be_read_is_not_the_end_of_the_vault() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let f = Fixture::new("unreadable");
+        f.put("top.md", "readable");
+        f.put("deep/note.md", "also readable");
+        let shut = f.vault.root().join("shut");
+        fs::create_dir_all(shut.join("inside")).unwrap();
+        fs::set_permissions(&shut, fs::Permissions::from_mode(0o000)).unwrap();
+
+        // What `/sdcard/Android/data` is on a phone: a directory inside the
+        // vault that nothing is let into. The rest of the vault still lists.
+        let notes = f.vault.list().unwrap();
+        assert_eq!(notes, vec!["deep/note.md".to_string(), "top.md".to_string()]);
+        assert_eq!(f.vault.folders().unwrap(), vec!["deep".to_string(), "shut".to_string()]);
+
+        // Put it back, or the fixture cannot clean up after itself.
+        fs::set_permissions(&shut, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+
+    #[test]
+    fn a_vault_that_cannot_be_read_at_all_says_so() {
+        let f = Fixture::new("gone");
+        let missing = Vault::new(f.vault.root().join("nowhere"));
+        // Not there is not an error: the first note written makes it.
+        assert!(missing.list().unwrap().is_empty());
+        assert!(missing.is_empty().unwrap());
+    }
+
+    #[test]
+    fn is_empty_asks_about_the_directory_rather_than_the_notes() {
+        let f = Fixture::new("empty");
+        assert!(f.vault.is_empty().unwrap());
+
+        // Anything at all counts, note or not: a directory with something
+        // else's files in it is not a vault waiting for a demo note.
+        fs::write(f.vault.root().join("photo.jpg"), b"not a note").unwrap();
+        assert!(!f.vault.is_empty().unwrap());
         assert!(f.vault.list().unwrap().is_empty());
     }
 }
