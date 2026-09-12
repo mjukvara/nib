@@ -105,6 +105,22 @@ feels right.
 - [x] A file tree in a sidebar, on `Mod-b` or the button beside it. Built
       from the note index, so it never disagrees with the palette -- which
       does mean a directory holding no notes does not appear
+- [x] A field above the tree that filters it. The palette's own fuzzy match
+      on the same text -- the note's path without its extension -- so a
+      query that finds a note there finds it here. The answer is a tree
+      rather than a list: every folder on the way down to a match stays and
+      is opened, since a match inside a shut folder is one nobody sees, and
+      what is left still reads as the vault. A folder whose own name matches
+      stays even when it holds nothing that does, being somewhere a note
+      could go. Shutting one by hand while filtering still shuts it, and is
+      forgotten when the filter changes; nothing about a filter is written
+      down, it being what you are doing rather than how you keep the tree.
+      The field is made once and moved between renders rather than rebuilt
+      with them, and the focus and caret are put back afterwards -- a save
+      landing mid-word rebuilds the tree the field is inside. Worth the most
+      on a phone, where `Mod-O` needs a keyboard and the tree is a drawer a
+      thumb already has open, so the way out of it is a `×` beside the field
+      as well as `Escape`.
 - [x] Backlinks, under the tree. Resolved the way following a link
       resolves, so `[[todo]]` counts as a mention of `TODO.md`
 - [x] Search on `Mod-Shift-F`, shelling out to ripgrep. A hit opens its

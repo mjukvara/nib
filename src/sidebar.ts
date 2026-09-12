@@ -8,6 +8,7 @@
  */
 
 import { readStored, vaultKey, writeStored } from "./storage"
+import { fuzzyScore } from "./switcher"
 
 export interface TreeNode {
   name: string
@@ -145,6 +146,27 @@ function menuOn(element: HTMLElement, open: (x: number, y: number) => void) {
   element.addEventListener("pointercancel", forget)
 }
 
+/**
+ * What the tree is filtered to, and the field holding it.
+ *
+ * Not stored: a filter is what you are doing now, not how you keep the
+ * tree. The field is made once and reused across renders -- the tree is
+ * rebuilt on every save and every index refresh, and a field replaced
+ * underneath a hand that is typing into it loses the focus and the caret.
+ */
+let filter = ""
+let field: HTMLInputElement | null = null
+
+/**
+ * Folders shut by hand while a filter is on.
+ *
+ * A filter opens every folder it left standing, because a match inside a
+ * closed folder is not shown at all. Shutting one anyway has to be possible
+ * or its caret is a dead button -- and it is forgotten as soon as the
+ * filter changes, since the tree it applied to is gone.
+ */
+let shutWhileFiltering = new Set<string>()
+
 let expanded = new Set<string>(readStored<string[]>(expandedKey(), []))
 // Open by default, except where it would cover the note it is next to.
 let visible = readStored<boolean>(VISIBLE_KEY, !narrow())
@@ -228,6 +250,68 @@ interface Options {
   onFolderMenu: (path: string, x: number, y: number) => void
   /** A note dragged onto a folder; the vault's root is "". */
   onMove: (note: string, folder: string) => void
+}
+
+/**
+ * The notes and folders a filter leaves showing.
+ *
+ * The same matching the palette does, on the same text -- the note's path
+ * without its extension -- so a query that finds a note there finds it
+ * here. What is different is what comes back: the palette answers with a
+ * list in its own order, and this answers with a tree, so every folder on
+ * the way down to a match is kept and the hierarchy survives the filtering.
+ */
+function filtered(options: Options): { notes: string[]; folders: string[] } {
+  const query = filter.trim()
+  if (!query) return { notes: options.notes, folders: options.folders }
+
+  const notes = options.notes.filter((note) => fuzzyScore(query, stripExtension(note)) !== null)
+  const keep = new Set<string>()
+  for (const note of notes) {
+    const parts = note.split("/").filter(Boolean)
+    parts.pop()
+    for (let depth = 1; depth <= parts.length; depth++) keep.add(parts.slice(0, depth).join("/"))
+  }
+  // A folder whose own name matches stays even when it holds nothing that
+  // does: it is somewhere a note could go, and the menu on it is how.
+  // Anything inside one matches anyway, its path being the note's prefix.
+  for (const folder of options.folders) {
+    if (fuzzyScore(query, folder) !== null) keep.add(folder)
+  }
+  return { notes, folders: [...keep] }
+}
+
+/** The field the filter is typed into, made once and kept. */
+function filterField(): HTMLInputElement {
+  if (field) return field
+  const input = document.createElement("input")
+  input.className = "nib-tree-filter"
+  input.type = "text"
+  input.placeholder = "Filter…"
+  input.spellcheck = false
+  input.autocapitalize = "none"
+  input.autocomplete = "off"
+  input.addEventListener("input", () => {
+    filter = input.value
+    shutWhileFiltering.clear()
+    if (latest) renderSidebar(latest)
+  })
+  input.addEventListener("keydown", (event) => {
+    if (event.key !== "Escape") return
+    event.preventDefault()
+    // Once to clear it, again to leave: the tree is still where you were.
+    if (input.value === "") input.blur()
+    else clearFilter()
+  })
+  field = input
+  return input
+}
+
+function clearFilter() {
+  filter = ""
+  shutWhileFiltering.clear()
+  if (field) field.value = ""
+  if (latest) renderSidebar(latest)
 }
 
 let latest: Options | null = null
@@ -346,6 +430,14 @@ export function renderSidebar(options: Options) {
   // the tree back to the top.
   const scrolled = host.querySelector<HTMLElement>(".nib-tree-pane")?.scrollTop ?? 0
 
+  // The filter field is the same element every time, but moving it into the
+  // tree being built takes it out of the document for a moment, and out of
+  // the document is out of focus. A save landing mid-word is enough to
+  // rebuild the tree, so where the hand was has to be put back.
+  const typing = field !== null && document.activeElement === field
+  const caret: [number, number] | null =
+    typing && field ? [field.selectionStart ?? 0, field.selectionEnd ?? 0] : null
+
   if (options.current !== shown) {
     shown = options.current
     pendingReveal = options.current
@@ -357,9 +449,16 @@ export function renderSidebar(options: Options) {
     writeStored(expandedKey(), [...expanded])
   }
 
+  const showing = filtered(options)
   const list = document.createElement("ul")
   list.className = "nib-tree"
-  for (const node of buildTree(options.notes, options.folders)) list.appendChild(item(node, options))
+  for (const node of buildTree(showing.notes, showing.folders)) list.appendChild(item(node, options))
+  if (filter.trim() && showing.notes.length === 0 && showing.folders.length === 0) {
+    const empty = document.createElement("li")
+    empty.className = "nib-tree-empty"
+    empty.textContent = "nothing matches"
+    list.appendChild(empty)
+  }
 
   const heading = document.createElement("div")
   heading.className = "nib-tree-heading nib-vault-heading"
@@ -384,9 +483,25 @@ export function renderSidebar(options: Options) {
 
   // The tree scrolls; the backlinks stay put at the bottom. Below a long
   // tree they would be off screen, which is the same as not being there.
+  const filterRow = document.createElement("div")
+  filterRow.className = "nib-tree-filter-row"
+  filterRow.appendChild(filterField())
+  if (filter !== "") {
+    const clear = document.createElement("button")
+    clear.type = "button"
+    clear.className = "nib-tree-filter-clear"
+    clear.textContent = "×"
+    clear.title = "Clear the filter"
+    clear.setAttribute("aria-label", clear.title)
+    // A phone has no Escape key, and this is mostly a phone's way around
+    // the tree.
+    clear.addEventListener("click", clearFilter)
+    filterRow.appendChild(clear)
+  }
+
   const tree = document.createElement("div")
   tree.className = "nib-tree-pane"
-  tree.append(heading, list)
+  tree.append(heading, filterRow, list)
   // The empty space below the tree is the vault's own root, which is how a
   // folder gets made when there is no folder to make it in.
   menuOn(tree, (x, y) => options.onFolderMenu("", x, y))
@@ -395,6 +510,11 @@ export function renderSidebar(options: Options) {
   acceptDrops(tree, "", options)
 
   host.replaceChildren(tree, backlinkSection(options))
+
+  if (typing && field) {
+    field.focus()
+    if (caret) field.setSelectionRange(caret[0], caret[1])
+  }
 
   tree.scrollTop = scrolled
 
@@ -445,7 +565,10 @@ function item(node: TreeNode, options: Options): HTMLLIElement {
     return li
   }
 
-  const isOpen = expanded.has(node.path)
+  // A filter opens every folder it left standing: a match inside a closed
+  // one is a match nobody can see. Shutting one by hand still shuts it.
+  const filtering = filter.trim() !== ""
+  const isOpen = filtering ? !shutWhileFiltering.has(node.path) : expanded.has(node.path)
   const row = document.createElement("button")
   row.type = "button"
   row.className = "nib-tree-dir"
@@ -456,9 +579,15 @@ function item(node: TreeNode, options: Options): HTMLLIElement {
   row.textContent = `${isOpen ? "▾" : "▸"} ${node.name}`
   row.addEventListener("click", () => {
     if (endingALongPress()) return
-    if (isOpen) expanded.delete(node.path)
-    else expanded.add(node.path)
-    writeStored(expandedKey(), [...expanded])
+    if (filtering) {
+      // Not written down: it belongs to this filter, not to the tree.
+      if (isOpen) shutWhileFiltering.add(node.path)
+      else shutWhileFiltering.delete(node.path)
+    } else {
+      if (isOpen) expanded.delete(node.path)
+      else expanded.add(node.path)
+      writeStored(expandedKey(), [...expanded])
+    }
     if (latest) renderSidebar(latest)
   })
   menuOn(row, (x, y) => options.onFolderMenu(node.path, x, y))

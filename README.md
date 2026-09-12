@@ -199,6 +199,14 @@ match further down the note is not in the page for a browser to find. It
 matches the way the vault's search does -- a query in lower case ignores
 case, one with a capital in it does not.
 
+Above the tree is a field that filters it. It matches the way the palette
+does -- a fuzzy match on the note's path -- but answers with a tree rather
+than a list: the folders on the way down to a match stay, and are opened,
+so what is left still reads as the vault rather than as search results.
+`Escape` clears it, and so does the `×` beside it, which is what a phone
+has instead. It is worth the most there: `Mod-O` needs a keyboard, and the
+tree is the drawer a thumb already has open.
+
 A tab is dragged along the strip to move it: press and it lifts, a line
 shows where it would land, and letting go puts it there. On a touch screen
 the press has to be held for a moment first, so that a finger flicking

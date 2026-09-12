@@ -827,6 +827,83 @@ try {
   if (existsSync(folderDir)) rmSync(folderDir, { recursive: true })
 }
 
+// Filtering the tree. The same fuzzy match the palette uses, but the answer
+// is a tree rather than a list: what a match is shown inside still counts.
+{
+  if (await page.locator("#sidebar").isHidden()) {
+    await page.keyboard.press("Control+Shift+B")
+    await page.waitForTimeout(200)
+  }
+  // Inside the pane: the backlinks under the tree are drawn as the same
+  // kind of row, and they are not what is being filtered.
+  const rows = () => page.locator(".nib-tree-pane .nib-tree-file").allTextContents()
+  const folders = () => page.locator(".nib-tree-dir").allTextContents()
+  const everything = await rows()
+  check((await page.locator(".nib-tree-filter").count()) === 1, "the tree has a filter field")
+
+  const field = page.locator(".nib-tree-filter")
+  await field.click()
+  // One character at a time: every keystroke rebuilds the tree, and the
+  // field is inside the part being rebuilt.
+  await page.keyboard.type("testy", { delay: 40 })
+  await page.waitForTimeout(250)
+  check(
+    (await field.inputValue()) === "testy",
+    "typing into it keeps every letter",
+    await field.inputValue(),
+  )
+  check(
+    await page.evaluate(() => document.activeElement?.className.includes("nib-tree-filter")),
+    "and the field keeps the focus through the rebuilds",
+  )
+
+  const left = await rows()
+  check(
+    left.length > 0 && left.length < everything.length && left.every((name) => name.includes("testy")),
+    "the tree is filtered to what matches",
+    JSON.stringify(left),
+  )
+  check(
+    (await folders()).some((name) => name.includes("test")),
+    "with the folder the match is in still around it",
+    JSON.stringify(await folders()),
+  )
+  check(
+    (await folders()).every((name) => name.startsWith("▾")),
+    "and opened, since a match in a shut folder is one nobody sees",
+  )
+
+  await field.fill("zzzqqq")
+  await page.waitForTimeout(250)
+  check((await rows()).length === 0, "a query that matches nothing empties the tree")
+  check(
+    (await page.locator(".nib-tree-empty").textContent()) === "nothing matches",
+    "and says so rather than looking like an empty vault",
+  )
+
+  await page.locator(".nib-tree-filter-clear").click()
+  await page.waitForTimeout(250)
+  check((await field.inputValue()) === "", "the clear button empties the field")
+  // Not the list it was, which the vault is free to change underneath --
+  // notes the checks above made are still being cleaned up. What matters is
+  // that the notes the filter was hiding are back.
+  const cleared = await rows()
+  check(
+    cleared.length > left.length && cleared.includes("TODO"),
+    "and the notes it was hiding come back",
+    JSON.stringify(cleared),
+  )
+
+  // Escape is the other way out, for a keyboard that has one.
+  await field.click()
+  await page.keyboard.type("testy")
+  await page.waitForTimeout(200)
+  await page.keyboard.press("Escape")
+  await page.waitForTimeout(200)
+  check((await field.inputValue()) === "", "escape clears the filter")
+  check((await rows()).includes("TODO"), "and the tree is whole again")
+}
+
 // The title is the file name, and editing it renames the file.
 check(
   (await page.inputValue("#note-title")) === "TODO",

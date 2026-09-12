@@ -574,6 +574,58 @@ body.nib-with-sidebar #sidebar { padding-top: calc(2.6rem + var(--inset-top)); }
 }
 .nib-vault-change:hover { text-decoration: underline; }
 
+/* --- filtering the tree -------------------------------------------------- */
+
+.nib-tree-filter-row {
+  display: flex;
+  align-items: center;
+  gap: 0.2rem;
+  padding: 0 0.15rem 0.4rem;
+}
+
+.nib-tree-filter {
+  flex: 1;
+  min-width: 0;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  /* Bigger than the rows it filters: this one is typed into, and on a phone
+     it is typed into with a thumb. 16px, because anything smaller is what
+     makes iOS zoom the page in on focus. */
+  font-size: 16px;
+  padding: 0.35rem 0.5rem;
+  outline: none;
+}
+.nib-tree-filter:focus { border-color: var(--accent); }
+.nib-tree-filter::placeholder { color: var(--muted); }
+
+.nib-tree-filter-clear {
+  flex: none;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font: inherit;
+  font-size: 17px;
+  line-height: 1;
+  padding: 0.2rem 0.35rem;
+  border-radius: 4px;
+  cursor: pointer;
+}
+.nib-tree-filter-clear:hover { background: var(--code-bg); color: var(--fg); }
+
+.nib-tree-empty {
+  padding: 0.3rem 0.4rem;
+  color: var(--muted);
+  font-style: italic;
+}
+
+@media (min-width: 701px) {
+  /* A mouse is not a thumb, and the panel is narrower than a drawer. */
+  .nib-tree-filter { font-size: 13px; padding: 0.25rem 0.4rem; }
+}
+
 /* --- the note's name ----------------------------------------------------- */
 
 #note-title {
