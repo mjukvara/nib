@@ -300,6 +300,72 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   align-self: center;
 }
 
+/* --- choosing a vault ---------------------------------------------------- */
+
+/* Dressed as the palette and the questions are, because it is one of them.
+   What it adds is a path to read and rows big enough for a thumb: this is
+   the one dialog that is only ever used on a phone. */
+.nib-picker {
+  width: min(28rem, 92vw);
+  display: flex;
+  flex-direction: column;
+  /* Rows to tap rather than text to select, the way the tree is: a long
+     press on one otherwise reaches past it for the nearest selectable
+     thing, which here is the path above it. */
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+.nib-picker-path {
+  padding: 0.7rem 1rem;
+  border-bottom: 1px solid var(--rule);
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--muted);
+  /* Paths on a phone are longer than the panel is wide, and the end of one
+     is the part that says where you are. Wrapped rather than cut. */
+  overflow-wrap: anywhere;
+}
+
+.nib-picker-list {
+  list-style: none;
+  margin: 0;
+  padding: 0.3rem;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+.nib-picker[data-state="loading"] .nib-picker-list { opacity: 0.55; }
+
+.nib-picker-item {
+  padding: 0.6rem 0.7rem;
+  touch-action: manipulation;
+  border-radius: 5px;
+  font-size: 15px;
+  color: var(--fg);
+  cursor: pointer;
+}
+.nib-picker-item:hover { background: var(--code-bg); }
+.nib-picker-item.is-up { color: var(--muted); }
+
+.nib-picker-empty {
+  padding: 0.6rem 0.7rem;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.nib-picker-note {
+  padding: 0 1rem 0.6rem;
+  font-size: 12px;
+  color: var(--muted);
+}
+.nib-picker-note.is-warning { color: #c0392b; }
+
+.nib-picker .nib-confirm-buttons {
+  padding: 0.7rem 1rem 0.9rem;
+  border-top: 1px solid var(--rule);
+}
+
 /* The language of a fenced block, in the corner of its first line. */
 .cm-line.cm-md-codeblock { position: relative; }
 .cm-md-codeblock[data-lang]::after {

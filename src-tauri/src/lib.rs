@@ -215,6 +215,114 @@ fn set_vault(path: String, app: AppHandle, notes: State<'_, Notes>) -> Result<St
     Ok(root.display().to_string())
 }
 
+/// A directory, and the directories inside it, for choosing a vault by hand.
+#[derive(Serialize)]
+struct Browse {
+    /// The directory listed.
+    path: String,
+    /// The one above it, or `None` at the top of what is worth browsing.
+    parent: Option<String>,
+    folders: Vec<Folder>,
+    /// Whether a vault opened here could be written to.
+    writable: bool,
+}
+
+#[derive(Serialize)]
+struct Folder {
+    name: String,
+    path: String,
+}
+
+/// List the directories inside `path`, so that a vault can be picked without
+/// a system picker to ask.
+///
+/// The desktop borrows the system's, through `set_vault`'s dialog. A phone
+/// has none to borrow: Tauri's dialog plugin answers
+/// `FolderPickerNotImplemented` on mobile, and what Android itself offers is
+/// `ACTION_OPEN_DOCUMENT_TREE`, which hands back a `content://` tree -- not a
+/// path `std::fs` can read, and not something `notify` can watch, so not a
+/// vault this can open. All-files access, which the app already asks for,
+/// makes the filesystem readable as it stands, so the picker is ours to
+/// draw: this is the one call it needs, and `set_vault` is what it ends in.
+///
+/// `path` absent means "wherever a picker should open", which differs by
+/// platform and is `browse_start`'s to answer.
+#[tauri::command(async)]
+fn browse_folders(path: Option<String>, notes: State<'_, Notes>) -> Result<Browse, String> {
+    let here = match path {
+        Some(path) => PathBuf::from(path),
+        None => browse_start(&notes),
+    };
+    if !here.is_dir() {
+        return Err(format!("not a directory: {}", here.display()));
+    }
+
+    // Named in the failure as well as in the listing: the picker draws the
+    // path from the answer, and a call that has no answer to draw from has
+    // only this to say where it was.
+    let folders = timed("browse_folders", || nib_vault::subdirectories(&here))
+        .map_err(|err| format!("{}: {}", here.display(), unreadable(err)))?;
+    Ok(Browse {
+        parent: parent_of(&here).map(|path| path.display().to_string()),
+        folders: folders
+            .into_iter()
+            .map(|name| Folder { path: here.join(&name).display().to_string(), name })
+            .collect(),
+        writable: nib_vault::writable(&here),
+        path: here.display().to_string(),
+    })
+}
+
+/// Why a directory could not be listed, in terms of what to do about it.
+///
+/// Permission denied is the one worth translating. On a phone it is not a
+/// broken vault but the all-files access the app was refused, and the only
+/// place to give it is a settings screen this message has to name, because
+/// nothing in the app can open it a second time: `MainActivity` asks once
+/// ever, and this is somebody looking for the folder that asking was for.
+fn unreadable(err: VaultError) -> String {
+    #[cfg(target_os = "android")]
+    if matches!(&err, VaultError::Io(io) if io.kind() == std::io::ErrorKind::PermissionDenied) {
+        return "not allowed to look in here -- nib needs all-files access, \
+                which is in Android's settings under Apps"
+            .to_string();
+    }
+    fail(err)
+}
+
+/// The directory above `path`, as far up as there is any point going.
+///
+/// A phone stops at `/sdcard`: above it is `/storage/emulated`, which not
+/// even all-files access lists, so climbing into it would be a dead end
+/// drawn as a folder. Everywhere else the climb ends where `parent` does, at
+/// the root of the filesystem.
+fn parent_of(path: &Path) -> Option<PathBuf> {
+    #[cfg(target_os = "android")]
+    if path == Path::new(SHARED_ROOT) {
+        return None;
+    }
+    path.parent().map(|parent| parent.to_path_buf())
+}
+
+/// Where the picker opens when it is not told.
+///
+/// A phone opens at the top of its shared storage rather than inside the
+/// vault: the vault's own subfolders are the one place a vault is not, and
+/// `/sdcard` is a couple of taps from anywhere a phone keeps notes --
+/// including the app's own storage, which is nowhere near it and which the
+/// climb above cannot reach. Elsewhere the open vault is the nearest thing
+/// to where you already were.
+fn browse_start(notes: &Notes) -> PathBuf {
+    #[cfg(target_os = "android")]
+    {
+        let top = PathBuf::from(SHARED_ROOT);
+        if top.is_dir() {
+            return top;
+        }
+    }
+    vault(notes).root().to_path_buf()
+}
+
 /// Take up the shared vault, if the phone has started letting us have it.
 ///
 /// All-files access is given in Android's settings, which is somewhere the
@@ -229,7 +337,12 @@ fn adopt_shared_vault(app: AppHandle, notes: State<'_, Notes>) -> Result<Option<
         let Some(root) = shared_vault() else {
             return Ok(None);
         };
-        if vault(&notes).root() == root {
+        // Only the vault nobody chose is moved out of. Starting in the app's
+        // own storage and leaving it the moment the phone allows it is what
+        // this is for; a vault the picker was pointed at is a decision, and
+        // the window coming back to the front is not a reason to undo it --
+        // nor is being in the shared vault already a reason to reopen it.
+        if vault(&notes).root() != private_vault(&app) {
             return Ok(None);
         }
         open_vault(&root, &app, &notes);
@@ -349,20 +462,34 @@ fn remembered(settings: &Path) -> Option<PathBuf> {
 #[cfg(target_os = "android")]
 const SHARED_VAULT: &str = "/sdcard/nib/notes";
 
+/// The top of that storage, and of what the picker can browse: a vault is
+/// somewhere under here, wherever else on the phone it might be.
+#[cfg(target_os = "android")]
+const SHARED_ROOT: &str = "/sdcard";
+
 /// The shared vault, if it can be had.
 ///
 /// Answered by trying rather than by asking Android whether the permission
 /// is held: what matters is whether the directory can be made and written
-/// to, which the permission is only one of the reasons for. The probe is a
-/// dotted name, which neither the vault nor the watch above looks at.
+/// to, which the permission is only one of the reasons for. The trying is
+/// `nib_vault::writable`, which is the same question the picker asks of any
+/// directory it offers.
 #[cfg(target_os = "android")]
 fn shared_vault() -> Option<PathBuf> {
     let root = PathBuf::from(SHARED_VAULT);
     std::fs::create_dir_all(&root).ok()?;
-    let probe = root.join(".nib-writable");
-    std::fs::write(&probe, b"").ok()?;
-    let _ = std::fs::remove_file(&probe);
-    Some(root)
+    nib_vault::writable(&root).then_some(root)
+}
+
+/// Where a phone keeps a vault it needs no permission for.
+///
+/// The app's own storage: always writable, invisible to everything else on
+/// the phone, and so where the vault waits while all-files access is
+/// refused. Being the vault nobody chose is also what makes it the only one
+/// `adopt_shared_vault` will move out from under.
+#[cfg(target_os = "android")]
+fn private_vault<R: tauri::Runtime>(app: &impl Manager<R>) -> PathBuf {
+    app.path().app_data_dir().unwrap_or_else(|_| PathBuf::from(".")).join("notes")
 }
 
 /// The last vault opened, else shared storage on a phone and the app's own
@@ -385,12 +512,7 @@ fn startup_root(app: &tauri::App, settings: &Path) -> PathBuf {
     // the app can write without being allowed to, and is where it waits
     // while all-files access is refused.
     #[cfg(target_os = "android")]
-    return shared_vault().unwrap_or_else(|| {
-        app.path()
-            .app_data_dir()
-            .unwrap_or_else(|_| PathBuf::from("."))
-            .join("notes")
-    });
+    return shared_vault().unwrap_or_else(|| private_vault(app));
 
     #[cfg(not(target_os = "android"))]
     {
@@ -451,6 +573,7 @@ pub fn run() {
             search_notes,
             note_links,
             current_vault,
+            browse_folders,
             set_vault,
             adopt_shared_vault
         ])

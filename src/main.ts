@@ -42,6 +42,7 @@ import { mountTabs, openTabs, showTabs } from "./tabs"
 import { mountPath, showFormatting, showPath } from "./path"
 import { focusTitle, mountTitle, showTitle } from "./title"
 import { openSwitcher } from "./switcher"
+import { pickVault } from "./vaultPicker"
 import {
   adoptSharedVault,
   android,
@@ -51,6 +52,7 @@ import {
   desktop,
   loadNote,
   openExternal,
+  openVaultAt,
   renameNote,
   createFolder,
   deleteFolder,
@@ -674,7 +676,34 @@ async function closeTab(path: string) {
   openNote(next)
 }
 
+/**
+ * Ask for another vault, and open what comes back.
+ *
+ * Two pickers, because a phone has no system one to ask: the desktop's
+ * dialog sets the vault itself on the way out, while `pickVault` answers
+ * with a directory and leaves the setting of it here. Either way the vault
+ * is named in the status line afterwards, since a tree headed `notes` cannot
+ * say which `notes` it is.
+ */
 async function switchVault() {
+  if (android) {
+    const chosen = await pickVault()
+    if (!chosen) {
+      // Dismissed: nothing else is going to take the focus back, since what
+      // usually does is a note being opened.
+      view.focus()
+      return
+    }
+    try {
+      const opened = await openVaultAt(chosen)
+      await openVault(opened)
+      status(`vault is now ${opened}`)
+    } catch (err) {
+      status(String(err), "error")
+    }
+    return
+  }
+
   const chosen = await chooseVault()
   if (chosen) await openVault(chosen)
 }
@@ -742,8 +771,8 @@ function drawSidebar() {
     folders: knownFolders,
     current: currentNote,
     vault: vaultName(),
-    // Absent on a phone, which has no directory picker to change it with.
-    onChangeVault: desktop && !android ? () => void switchVault() : undefined,
+    // Absent in a browser, where the vault is the one the dev server serves.
+    onChangeVault: desktop ? () => void switchVault() : undefined,
     backlinks: backlinksFor(knownLinks, knownNotes, currentNote),
     onOpen: (path, newTab) => {
       openNote(path, newTab)

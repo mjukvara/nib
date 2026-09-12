@@ -198,10 +198,10 @@ In order, each answering one risk:
       back to the app's own storage, and the answer can arrive long after
       startup asked: `adopt_shared_vault` looks again every time the window
       comes back to the front, moves the vault if it can now be reached and
-      says so in the status line. `set_vault` and `reveal_note` stop meaning
-      anything there -- no file manager to point at, and a directory picker
-      that hands back a `content://` URI rather than a path -- so the tree's
-      "show in file manager" and the sidebar's "change" are not offered.
+      says so in the status line. `reveal_note` stops meaning anything there,
+      there being no file manager to point at, so the tree's "show in file
+      manager" is not offered. `set_vault` had nothing to call it either
+      until the picker below.
       Answered on a phone: the vault is where it should be on a first run
       and on the runs after it, neither of the two hidden things is offered,
       and a file dropped into the folder from elsewhere turns up in the tree
@@ -234,6 +234,24 @@ In order, each answering one risk:
       else on a phone, so it is discoverable by habit, but a row that shows
       it -- a trailing dots button, say -- is a different design and worth
       deciding rather than drifting into.
+- [ ] A picker of its own, so the vault is not only wherever the app is
+      allowed to look. There is no system one to ask: Tauri's dialog plugin
+      answers `FolderPickerNotImplemented` on mobile, and Android's own
+      picker hands back a `content://` tree, which is neither a path
+      `std::fs` reads nor something `notify` watches. All-files access
+      already makes the filesystem readable, so the picker is ours --
+      `browse_folders` lists one directory at a time, `nib_vault` does the
+      reading, and the sidebar's "change" walks it: `/sdcard` at the top, a
+      tap goes in, and the folder you are in is the one that opens. The
+      other half of it is that `adopt_shared_vault` had to stop undoing the
+      choice: it moves the vault only while the app is still in its own
+      storage, rather than whenever the shared vault is not the open one.
+      Built and compiled for the device, not yet run on one. What to look
+      at: "change" is there and lists `/sdcard`; a folder picked outside
+      `nib/notes` opens, is named in the status line and is still open after
+      a restart and after the window has been away and come back; the same
+      with the permission refused, where the listing should say so rather
+      than draw an empty folder.
 - [ ] Sync, if it is on a real path: install Syncthing, point it at the
       folder, build nothing.
 - [ ] A keystore of its own. The APK is built and sideloaded, signed with

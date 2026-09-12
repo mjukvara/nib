@@ -263,6 +263,37 @@ export async function adoptSharedVault(): Promise<string | null> {
   return invoke<string | null>("adopt_shared_vault")
 }
 
+/** A directory that could become the vault, as the picker sees it. */
+export interface Browse {
+  /** The directory listed. */
+  path: string
+  /** The one above it, or null at the top of what can be browsed. */
+  parent: string | null
+  folders: { name: string; path: string }[]
+  /** Whether notes saved here would land. */
+  writable: boolean
+}
+
+/**
+ * List the directories inside `path`, for picking a vault by hand.
+ *
+ * What a phone has instead of a system picker -- see `vaultPicker.ts` for
+ * why it has none -- and so the app only: a browser cannot see a filesystem,
+ * and has no vault to change.
+ *
+ * `path` absent leaves the starting point to the shell, which knows where a
+ * phone keeps things and where the open vault is.
+ */
+export function browseFolders(path?: string): Promise<Browse> {
+  if (!desktop) return Promise.reject(new Error("no filesystem to browse here"))
+  return invoke<Browse>("browse_folders", { path: path ?? null })
+}
+
+/** Open `path` as the vault and remember it. Returns where it landed. */
+export function openVaultAt(path: string): Promise<string> {
+  return invoke<string>("set_vault", { path })
+}
+
 /**
  * Ask for a directory and open it as the vault.
  *
@@ -270,16 +301,17 @@ export async function adoptSharedVault(): Promise<string | null> {
  * remembered by the app, not here: it has to survive being asked for before
  * the front end exists.
  *
- * Android has no directory picker worth the name -- what it offers hands
- * back a `content://` URI rather than a path, which is not a vault this can
- * open -- so there the vault is where the shell decides and this is not
- * offered.
+ * The system's picker, which a phone does not have: Tauri's dialog plugin
+ * answers `FolderPickerNotImplemented` on mobile, and Android's own picker
+ * hands back a `content://` tree rather than a path. There the app browses
+ * the filesystem itself instead -- `vaultPicker.ts`, ending in the same
+ * `openVaultAt` this does.
  */
 export async function chooseVault(): Promise<string | null> {
   if (!desktop || android) return null
   const picked = await openDialog({ directory: true, multiple: false, title: "Open vault" })
   if (typeof picked !== "string") return null
-  return invoke<string>("set_vault", { path: picked })
+  return openVaultAt(picked)
 }
 
 /**

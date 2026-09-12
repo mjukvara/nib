@@ -371,6 +371,55 @@ fn walk(root: &Path, dir: &Path, found: &mut Vec<String>) -> Result<()> {
     Ok(())
 }
 
+/// The directories directly inside `dir`, by name.
+///
+/// Not a vault operation: nothing about it is vault-relative, and what it is
+/// for is choosing which directory becomes the vault, before there is one to
+/// be relative to. It lives here because it is the same `std::fs` the rest
+/// of this file is made of, and because here it can be tested without
+/// resolving Tauri.
+///
+/// Dotted names are left out, the way the walks above leave them out: a
+/// vault is somewhere notes are kept, and `.git` and `.thumbnails` are not
+/// that. Sorted ignoring case, unlike `list`, because this one is read by
+/// someone looking for a name they already know -- capitals sorted first
+/// would hide it halfway down a phone's storage.
+pub fn subdirectories(dir: &Path) -> Result<Vec<String>> {
+    let mut found = Vec::new();
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') {
+            continue;
+        }
+        // `is_dir` follows symlinks, which is what makes `/sdcard` -- a
+        // symlink on every Android there is -- somewhere to walk into
+        // rather than an entry to skip.
+        if !entry.path().is_dir() {
+            continue;
+        }
+        found.push(name);
+    }
+    found.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()).then_with(|| a.cmp(b)));
+    Ok(found)
+}
+
+/// Whether a vault in `dir` could be written to.
+///
+/// Answered by writing rather than by reading the mode bits: what is being
+/// asked is whether a note saved here would land, and a directory can refuse
+/// that for reasons no mode bit shows -- a read-only mount, or Android's
+/// scoped storage, which refuses the write while the listing above still
+/// works. The probe is a dotted name, which neither walk above looks at.
+pub fn writable(dir: &Path) -> bool {
+    let probe = dir.join(".nib-writable");
+    if fs::write(&probe, b"").is_err() {
+        return false;
+    }
+    let _ = fs::remove_file(&probe);
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -625,5 +674,38 @@ mod tests {
         let links = f.vault.links().unwrap();
         assert_eq!(links.get("a.md").unwrap(), &vec!["Other".to_string(), "Note".to_string()]);
         assert!(!links.contains_key("b.md"), "a note with no links should not appear");
+    }
+
+    #[test]
+    fn subdirectories_are_the_folders_one_level_down() {
+        let f = Fixture::new("browse");
+        let root = f.vault.root().to_path_buf();
+        fs::create_dir_all(root.join("Beta/inside")).unwrap();
+        fs::create_dir_all(root.join("alpha")).unwrap();
+        fs::create_dir_all(root.join(".hidden")).unwrap();
+        fs::write(root.join("note.md"), "a note is not a folder").unwrap();
+
+        // Case-insensitively sorted, one level deep, and nothing dotted.
+        assert_eq!(subdirectories(&root).unwrap(), vec!["alpha".to_string(), "Beta".to_string()]);
+        assert_eq!(subdirectories(&root.join("Beta")).unwrap(), vec!["inside".to_string()]);
+    }
+
+    #[test]
+    fn subdirectories_says_why_it_could_not_look() {
+        let f = Fixture::new("browse-missing");
+        // A directory that is not there is an error rather than an empty
+        // listing: the picker has to say so, not draw an empty folder.
+        let err = subdirectories(&f.vault.root().join("nowhere")).unwrap_err();
+        assert!(matches!(err, Error::Io(_)), "expected the io error, got {err:?}");
+    }
+
+    #[test]
+    fn writable_answers_for_a_directory_that_is_not_there() {
+        let f = Fixture::new("writable");
+        assert!(writable(f.vault.root()));
+        assert!(!writable(&f.vault.root().join("nowhere")));
+        // The probe cleans up after itself: a vault is not left with a file
+        // in it that nobody wrote.
+        assert!(f.vault.list().unwrap().is_empty());
     }
 }

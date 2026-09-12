@@ -113,10 +113,19 @@ needed. That is not a dead end -- give it the access later, from Android's
 settings, and the vault moves the moment the app comes back to the front,
 saying so in the status line.
 
-There is no picker there either, and no "show in file manager": Android's
-directory picker hands back a `content://` URI rather than a path, which is
-not a vault this can open. What sets the vault is where it is allowed to
-look.
+"change" is offered there too, and browses the filesystem itself rather
+than asking the system: Tauri's dialog plugin answers
+`FolderPickerNotImplemented` on mobile, and Android's own picker hands back
+a `content://` tree, which is neither a path `std::fs` can read nor
+something `notify` can watch. All-files access already makes the filesystem
+readable, so the picker is the app's own -- `/sdcard` at the top, a folder a
+tap, and the folder you are in is the one "open this folder" opens. A vault
+picked that way is remembered like any other, and is left alone: coming back
+to the front only ever moves the vault out of the app's own storage, never
+out of one that was chosen.
+
+What is still not offered on a phone is "show in file manager", there being
+nothing to point at.
 
 ## Running it on a phone
 
