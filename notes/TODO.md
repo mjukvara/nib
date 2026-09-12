@@ -86,7 +86,14 @@ feels right.
 - [x] Open arbitrary notes, by hash or by following a link
 - [x] Remember the cursor and scroll position of each note across
       reloads, so following a link out and coming back returns you to
-      where you were
+      where you were. The caret is what is put back, not a scroll offset:
+      the note above it may have changed height. Putting it back is a
+      measure, a move and a measure again, because the first move is
+      against estimated heights for lines never drawn -- and it now repeats
+      until the caret stops moving rather than three times. Three was
+      enough until this file grew: a caret near the end of a long note is
+      scrolled towards a bottom that is still an estimate, so each move is
+      clamped short, and it was landing 80px out.
 - [x] Make and remove folders from the tree's context menu; the empty space
       below the tree is the vault's own root
 - [x] Drag a note onto a folder to move it. Links naming it follow, since

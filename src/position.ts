@@ -102,12 +102,18 @@ export function restorePosition(note: string, view: EditorView) {
         read: () => view.coordsAtPos(head)?.top ?? null,
         write: (top) => {
           if (top === null) return
-          scrollViewportBy(view, top - saved.caretTop!)
-          if (rounds > 1) settle(rounds - 1)
+          const drift = top - saved.caretTop!
+          scrollViewportBy(view, drift)
+          // Stop when it has stopped moving rather than after a set number
+          // of goes. How many it takes depends on how much of the note had
+          // never been drawn: a caret near the end of a long one is scrolled
+          // towards a bottom that is still an estimate, so the move is
+          // clamped short and the next round carries on from there.
+          if (rounds > 1 && Math.abs(drift) >= 1) settle(rounds - 1)
         },
       })
     }
-    settle(3)
+    settle(8)
     return
   }
 
