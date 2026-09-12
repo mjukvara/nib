@@ -217,6 +217,13 @@ function render() {
     ...open.map((path) => {
       const tab = document.createElement("div")
       tab.className = `nib-tab${path === active ? " is-active" : ""}`
+      // A middle click closes the tab, and the press before it is what
+      // pastes the primary selection into the note underneath -- claimed
+      // here, as the tree claims it on its own rows. `auxclick` is too late
+      // for it on its own: by then the paste has happened.
+      tab.addEventListener("mousedown", (event) => {
+        if (event.button === 1) event.preventDefault()
+      })
       tab.addEventListener("pointerdown", (event) => beginDrag(event, tab, path))
       tab.addEventListener("pointermove", dragTo)
       tab.addEventListener("pointerup", () => endDrag(true))

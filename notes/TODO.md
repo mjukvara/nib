@@ -326,6 +326,15 @@ In order, each answering one risk:
       Pointer capture waits for that moment too: a captured pointer
       delivers its click to whatever holds the capture, so capturing every
       press stopped a plain click from opening the tab.
+
+      Two the phone and the desktop both found afterwards. The keys are
+      claimed in the capture phase, ahead of the editor rather than behind
+      it: CodeMirror binds `Alt-Arrow` to moving by syntax node and the
+      shifted pair to selecting by it, so a binding on the way back up ran
+      after the selection had already been dragged along with the tab. And
+      the press under a middle click is claimed on the tab, as the tree
+      claims it on its rows -- `auxclick` alone is too late, and the
+      primary selection was pasted into the note while the tab closed.
 - [ ] Resizeable sidebar.
 - [ ] alt-arrow: back or forward (like mouse buttons)
 - [ ] Show mtime somewhere

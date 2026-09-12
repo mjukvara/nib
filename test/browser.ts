@@ -1135,27 +1135,81 @@ check(
   const active = await page.locator(".nib-tab.is-active .nib-tab-label").textContent()
   check(active === showing, "dragging a tab does not open it", `${showing} -> ${active}`)
 
+  // Middle click closes a tab, and the press under it must not paste the
+  // primary selection into the note the way an unclaimed one does.
+  const docBeforeClose = await page.evaluate(() =>
+    (window as any).__view.state.doc.toString(),
+  )
+  const openNow = await names()
+  const activeNow = await page.locator(".nib-tab.is-active .nib-tab-label").textContent()
+  const spare = openNow.findIndex((name) => name !== activeNow)
+  const victim = (await page.locator(".nib-tab").nth(spare).boundingBox())!
+  await page.mouse.click(victim.x + victim.width / 2, victim.y + victim.height / 2, {
+    button: "middle",
+  })
+  await page.waitForTimeout(300)
+  check(
+    (await names()).length === openNow.length - 1,
+    "middle click closes the tab under it",
+    JSON.stringify(await names()),
+  )
+  check(
+    (await page.evaluate(() => (window as any).__view.state.doc.toString())) === docBeforeClose,
+    "and does not paste into the note",
+  )
+
   // The keys: the history ones, shifted, carry the tab showing with them.
+  // The editor is where these had to be taken from -- it binds `Alt-Arrow`
+  // to moving by syntax node, and the shifted pair to selecting by it, so a
+  // tab moved this way used to drag the selection along with it.
+  await page.evaluate(() => {
+    const view = (window as any).__view
+    view.focus()
+    view.dispatch({ selection: { anchor: 8, head: 8 } })
+  })
+  const selectionWas = await page.evaluate(() => {
+    const range = (window as any).__view.state.selection.main
+    return `${range.anchor}:${range.head}`
+  })
   const activeIndex = () =>
     page.evaluate(() =>
       [...document.querySelectorAll(".nib-tab")].findIndex((tab) =>
         tab.classList.contains("is-active"),
       ),
     )
+  // Against the clamp rather than against a guess at where the tab is: a
+  // tab at either end of the strip stays there, which is the point of
+  // clamping, and a check that assumed otherwise would only pass in the
+  // middle.
+  const strip = (await names()).length
   const was = await activeIndex()
-  await page.keyboard.press("Alt+Shift+ArrowLeft")
-  await page.waitForTimeout(150)
-  const movedLeft = await activeIndex()
-  check(movedLeft === Math.max(0, was - 1), "alt-shift-left moves the tab showing", `${was} -> ${movedLeft}`)
-
   await page.keyboard.press("Alt+Shift+ArrowRight")
   await page.waitForTimeout(150)
-  check((await activeIndex()) === was, "alt-shift-right puts it back", `${was}`)
+  const right = await activeIndex()
+  check(
+    right === Math.min(strip - 1, was + 1),
+    "alt-shift-right moves the tab showing",
+    `${was} -> ${right}`,
+  )
+
+  await page.keyboard.press("Alt+Shift+ArrowLeft")
+  await page.waitForTimeout(150)
+  const left = await activeIndex()
+  check(left === Math.max(0, right - 1), "alt-shift-left moves it back", `${right} -> ${left}`)
 
   // The note in front of you does not change places when its tab does.
   check(
     (await page.locator(".nib-tab.is-active .nib-tab-label").textContent()) === active,
     "and the note showing is still the one showing",
+  )
+  const selectionNow = await page.evaluate(() => {
+    const range = (window as any).__view.state.selection.main
+    return `${range.anchor}:${range.head}`
+  })
+  check(
+    selectionNow === selectionWas,
+    "and the selection in it is untouched",
+    `${selectionWas} -> ${selectionNow}`,
   )
 }
 

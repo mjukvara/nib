@@ -982,18 +982,30 @@ async function main() {
   // Going back and forward through the notes that have been opened. The
   // history is the one the address bar already keeps -- every open pushes a
   // hash -- so this is a way to reach it rather than a record of its own.
-  window.addEventListener("keydown", (event) => {
-    if (event.altKey && !event.ctrlKey && !event.metaKey) {
+  // Going back and forward, and carrying a tab along the strip when shifted.
+  //
+  // In the capture phase, ahead of the editor rather than behind it: the
+  // editor binds `Alt-Arrow` to moving by syntax node and the shifted pair
+  // to selecting by it, and a binding on the way back up runs after that has
+  // already happened -- the tab moved, and the selection went with it.
+  // Claimed outright, so the editor never sees these at all.
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      if (!event.altKey || event.ctrlKey || event.metaKey) return
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
       event.preventDefault()
-      // Shifted, the same keys carry the tab along with you rather than
-      // going anywhere. Not `Mod-Shift-Arrow`, which is the editor's own
-      // select-by-word and worth more than this is.
+      event.stopPropagation()
+      // Not `Mod-Shift-Arrow`, which is the editor's own select-by-word and
+      // worth more than this is.
       if (event.shiftKey) moveTab(event.key === "ArrowLeft" ? -1 : 1)
       else if (event.key === "ArrowLeft") window.history.back()
       else window.history.forward()
-      return
-    }
+    },
+    true,
+  )
+
+  window.addEventListener("keydown", (event) => {
 
     if (!(event.metaKey || event.ctrlKey) || event.altKey) return
     if (event.key === "[" || event.key === "]") {
