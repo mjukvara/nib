@@ -190,6 +190,7 @@ slow one no longer stops the editor from taking a keystroke.
 | `Mod-W` | close the tab showing |
 | `Ctrl-Tab`, `Ctrl-PageDown` | the next tab, and `Shift` or `PageUp` for the previous |
 | `Alt-Left`, `Alt-Right` | back and forward, as do the mouse's side buttons |
+| `Alt-Shift-Left`, `Alt-Shift-Right` | carry the tab showing along the strip |
 | `Mod-click`, middle click | open a link, a tree row or a result in a new tab |
 
 `Mod-F` is the editor's own find rather than the browser's, in a browser
@@ -197,6 +198,11 @@ too: the editor draws the lines around the viewport and nothing else, so a
 match further down the note is not in the page for a browser to find. It
 matches the way the vault's search does -- a query in lower case ignores
 case, one with a capital in it does not.
+
+A tab is dragged along the strip to move it: press and it lifts, a line
+shows where it would land, and letting go puts it there. On a touch screen
+the press has to be held for a moment first, so that a finger flicking
+across a full strip still scrolls it.
 
 Under the tabs is where the note sits in the vault -- `notes / folder /
 note`. Clicking a folder there opens the tree at it, expanding whatever it

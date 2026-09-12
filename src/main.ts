@@ -650,6 +650,25 @@ async function removeNote(path: string) {
   status(`deleted ${path}`)
 }
 
+/**
+ * Move the note showing one place along the strip.
+ *
+ * Clamped rather than wrapped, unlike stepping between tabs: a tab pushed
+ * off one end and back on the other is a tab lost track of, and the end of
+ * the strip is where a hand doing this is aiming anyway.
+ */
+function moveTab(step: number) {
+  const from = tabs.indexOf(currentNote)
+  if (from < 0 || tabs.length < 2) return
+  const to = Math.min(Math.max(from + step, 0), tabs.length - 1)
+  if (to === from) return
+  const next = [...tabs]
+  const [moved] = next.splice(from, 1)
+  if (moved !== undefined) next.splice(to, 0, moved)
+  tabs = next
+  showTabs(tabs, currentNote)
+}
+
 /** Move `step` tabs along, wrapping. */
 function cycleTab(step: number) {
   if (tabs.length < 2) return
@@ -965,13 +984,14 @@ async function main() {
   // hash -- so this is a way to reach it rather than a record of its own.
   window.addEventListener("keydown", (event) => {
     if (event.altKey && !event.ctrlKey && !event.metaKey) {
-      if (event.key === "ArrowLeft") {
-        event.preventDefault()
-        window.history.back()
-      } else if (event.key === "ArrowRight") {
-        event.preventDefault()
-        window.history.forward()
-      }
+      if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
+      event.preventDefault()
+      // Shifted, the same keys carry the tab along with you rather than
+      // going anywhere. Not `Mod-Shift-Arrow`, which is the editor's own
+      // select-by-word and worth more than this is.
+      if (event.shiftKey) moveTab(event.key === "ArrowLeft" ? -1 : 1)
+      else if (event.key === "ArrowLeft") window.history.back()
+      else window.history.forward()
       return
     }
 
@@ -1061,7 +1081,14 @@ async function main() {
       view.focus()
     },
   })
-  mountTabs({ onSelect: (path) => openNote(path), onClose: (path) => void closeTab(path) })
+  mountTabs({
+    onSelect: (path) => openNote(path),
+    onClose: (path) => void closeTab(path),
+    onReorder: (order) => {
+      tabs = order
+      showTabs(tabs, currentNote)
+    },
+  })
   // Reopen what was open, with the address deciding which is showing. The
   // stored order is kept: tabs do not rearrange themselves on a restart.
   const stored = openTabs()

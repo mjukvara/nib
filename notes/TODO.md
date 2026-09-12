@@ -316,7 +316,16 @@ In order, each answering one risk:
 - [ ] Sidebar: Drag and drop notes
 - [ ] Sidebar: Shift + click to select multiple consecutive notes. (Maybe ctrl + click to select multiple non-consecutive notes.)
 - [ ] Make public? Packaging.
-- [ ] Tabs: Reorderable - drag and drop.
+- [x] Tabs: Reorderable - drag and drop. Press a tab and it lifts, a line
+      shows where it would land, and letting go puts it there; `Alt-Shift-
+      Left` and `Alt-Shift-Right` carry the tab showing along without the
+      mouse, the history keys with shift held. Not `Mod-Shift-Arrow`, which
+      is the editor's own select-by-word. On a touch screen the press has
+      to be held for a moment first, because the strip scrolls sideways
+      under the same gesture and a flick across a full one is a scroll.
+      Pointer capture waits for that moment too: a captured pointer
+      delivers its click to whatever holds the capture, so capturing every
+      press stopped a plain click from opening the tab.
 - [ ] Resizeable sidebar.
 - [ ] alt-arrow: back or forward (like mouse buttons)
 - [ ] Show mtime somewhere

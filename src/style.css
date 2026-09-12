@@ -765,6 +765,25 @@ body.nib-with-sidebar #tabs { left: 15rem; padding-left: 0.35rem; }
 .nib-tab.is-active .nib-tab-close { opacity: 1; }
 .nib-tab-close:hover { color: var(--fg); }
 
+/* A tab on its way somewhere else in the strip. It stays where it was and
+   is carried by a transform, so the tabs it passes do not shuffle about
+   underneath the hand moving it. */
+.nib-tab.is-dragging {
+  position: relative;
+  z-index: 1;
+  opacity: 0.75;
+  background: var(--code-bg);
+  cursor: grabbing;
+}
+
+/* Where it would land. A flex child rather than something drawn over the
+   strip, so the gap it would go into is the gap that opens. */
+.nib-tab-drop {
+  flex: 0 0 2px;
+  align-self: stretch;
+  background: var(--accent);
+}
+
 /* --- find in the note ---------------------------------------------------- */
 
 /* CodeMirror draws the panel; everything it looks like is here. Its own

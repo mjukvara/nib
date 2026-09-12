@@ -1092,6 +1092,73 @@ check(
   JSON.stringify(await page.locator(".nib-tab-label").allTextContents()),
 )
 
+// Tabs are rearranged by dragging one along the strip, and by the history
+// keys with shift held. Both are the same move underneath.
+{
+  const names = () => page.locator(".nib-tab-label").allTextContents()
+  const order = await names()
+  check(order.length >= 3, "there are tabs to rearrange", JSON.stringify(order))
+
+  const showing = await page.locator(".nib-tab.is-active .nib-tab-label").textContent()
+  const tabs = page.locator(".nib-tab")
+  const first = (await tabs.nth(0).boundingBox())!
+  const second = (await tabs.nth(1).boundingBox())!
+  await page.mouse.move(first.x + first.width / 2, first.y + first.height / 2)
+  await page.mouse.down()
+  // Past the middle of the next tab, which is what asks for the swap.
+  await page.mouse.move(second.x + second.width * 0.75, second.y + second.height / 2, {
+    steps: 12,
+  })
+  const marked = await page.locator(".nib-tab-drop").count()
+  const lifted = await page.locator(".nib-tab.is-dragging").count()
+  await page.mouse.up()
+  await page.waitForTimeout(200)
+
+  check(marked === 1 && lifted === 1, "a held tab is lifted and shows where it would land")
+  const dragged = await names()
+  check(
+    dragged[0] === order[1] && dragged[1] === order[0],
+    "dropping it past the next one swaps them",
+    JSON.stringify(dragged),
+  )
+  const stored = await page.evaluate(
+    () => JSON.parse(localStorage.getItem("md:notes:tabs") ?? "[]") as string[],
+  )
+  const storedNames = stored.map((path) => path.split("/").pop()!.replace(/\.md$/, ""))
+  check(
+    JSON.stringify(storedNames) === JSON.stringify(dragged),
+    "and the strip is remembered in the new order",
+    JSON.stringify(storedNames),
+  )
+
+  // Dragging a tab is not opening it.
+  const active = await page.locator(".nib-tab.is-active .nib-tab-label").textContent()
+  check(active === showing, "dragging a tab does not open it", `${showing} -> ${active}`)
+
+  // The keys: the history ones, shifted, carry the tab showing with them.
+  const activeIndex = () =>
+    page.evaluate(() =>
+      [...document.querySelectorAll(".nib-tab")].findIndex((tab) =>
+        tab.classList.contains("is-active"),
+      ),
+    )
+  const was = await activeIndex()
+  await page.keyboard.press("Alt+Shift+ArrowLeft")
+  await page.waitForTimeout(150)
+  const movedLeft = await activeIndex()
+  check(movedLeft === Math.max(0, was - 1), "alt-shift-left moves the tab showing", `${was} -> ${movedLeft}`)
+
+  await page.keyboard.press("Alt+Shift+ArrowRight")
+  await page.waitForTimeout(150)
+  check((await activeIndex()) === was, "alt-shift-right puts it back", `${was}`)
+
+  // The note in front of you does not change places when its tab does.
+  check(
+    (await page.locator(".nib-tab.is-active .nib-tab-label").textContent()) === active,
+    "and the note showing is still the one showing",
+  )
+}
+
 // Ctrl-W closes the tab showing.
 const beforeClose = await page.locator(".nib-tab-label").allTextContents()
 const closing = await page.locator(".nib-tab.is-active .nib-tab-label").textContent()

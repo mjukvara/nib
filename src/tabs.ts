@@ -14,11 +14,56 @@ const titleOf = (path: string) => stripExtension(path.split("/").pop() ?? path)
 interface Options {
   onSelect: (path: string) => void
   onClose: (path: string) => void
+  /** The tabs in the order a dragged one has just put them in. */
+  onReorder: (paths: string[]) => void
 }
 
 let options: Options | null = null
 let open: string[] = []
 let active = ""
+
+/** How far a press travels before it is a drag rather than a click. */
+const DRAG_SLOP = 4
+
+/**
+ * How long a finger stays put before it is moving a tab.
+ *
+ * A mouse says which it meant by moving: a press that travels is a drag, and
+ * one that does not is a click. A finger cannot, because the strip scrolls
+ * sideways under the same gesture -- so on a touch screen the drag is the
+ * one that waited, and a finger that moves before this is scrolling.
+ */
+const HOLD_MS = 300
+
+interface Drag {
+  /** The tab being moved, and where it started in the strip. */
+  path: string
+  tab: HTMLElement
+  from: number
+  pointer: number
+  startX: number
+  /** Waiting to see whether this is a drag at all. */
+  hold: ReturnType<typeof setTimeout> | null
+  armed: boolean
+  /** Where the tabs were when the drag armed, so the marker cannot chase
+      the boxes it is moving. */
+  rects: DOMRect[]
+  /** Where it would land, and the line drawn where that is. */
+  target: number
+  marker: HTMLElement | null
+  /** Stops the strip scrolling under a finger that is moving a tab. */
+  stopScroll: ((event: TouchEvent) => void) | null
+}
+
+let drag: Drag | null = null
+
+/**
+ * Whether the press that just ended was a drag.
+ *
+ * A click follows a press that stayed on the same element, and the tab a
+ * drag ends on is not one to open -- it is the one just put there.
+ */
+let dragged = false
 
 export function openTabs(): string[] {
   return readStored<string[]>(vaultKey("tabs"), [])
@@ -33,6 +78,126 @@ export function showTabs(paths: string[], current: string) {
   active = current
   writeStored(vaultKey("tabs"), paths)
   render()
+}
+
+/** Where a tab dropped at `x` would land, against the strip as it was. */
+function dropIndex(rects: DOMRect[], x: number, from: number): number {
+  let index = 0
+  for (const [at, box] of rects.entries()) {
+    if (x > box.left + box.width / 2) index = at + 1
+  }
+  // The tab is lifted out before it is put back, so everything after where
+  // it was has shifted one place towards it.
+  if (index > from) index -= 1
+  return Math.max(0, Math.min(index, rects.length - 1))
+}
+
+function endDrag(commit: boolean) {
+  if (!drag) return
+  const { tab, hold, marker, stopScroll, armed, from, target, pointer } = drag
+  const host = tab.parentElement
+  if (hold) clearTimeout(hold)
+  marker?.remove()
+  if (stopScroll) host?.removeEventListener("touchmove", stopScroll)
+  if (armed && tab.hasPointerCapture(pointer)) tab.releasePointerCapture(pointer)
+  tab.classList.remove("is-dragging")
+  tab.style.transform = ""
+  drag = null
+
+  if (!armed) return
+  // The click that a finished press fires is on its way; the tab it lands
+  // on is not one to open.
+  dragged = true
+  setTimeout(() => {
+    dragged = false
+  }, 0)
+
+  if (!commit || target === from) return
+  const next = [...open]
+  const [moved] = next.splice(from, 1)
+  if (moved !== undefined) next.splice(target, 0, moved)
+  options?.onReorder(next)
+}
+
+function arm() {
+  if (!drag || drag.armed) return
+  const host = drag.tab.parentElement
+  if (!host) return
+  drag.armed = true
+  drag.hold = null
+  // Captured here rather than on the press that started this. A captured
+  // pointer takes the click with it: it is delivered to whatever holds the
+  // capture instead of to what was pressed, so capturing every press meant
+  // the label never heard the click that opens its note.
+  drag.tab.setPointerCapture(drag.pointer)
+  drag.tab.classList.add("is-dragging")
+  drag.rects = [...host.querySelectorAll<HTMLElement>(".nib-tab")].map((tab) =>
+    tab.getBoundingClientRect(),
+  )
+  // A finger moving a tab is not a finger scrolling the strip, and the
+  // browser cannot be told that by `touch-action` without giving up
+  // scrolling the strip at all.
+  drag.stopScroll = (event: TouchEvent) => event.preventDefault()
+  host.addEventListener("touchmove", drag.stopScroll, { passive: false })
+}
+
+function moveDrag(x: number) {
+  if (!drag || !drag.armed) return
+  const host = drag.tab.parentElement
+  if (!host) return
+  drag.tab.style.transform = `translateX(${x - drag.startX}px)`
+
+  const target = dropIndex(drag.rects, x, drag.from)
+  drag.target = target
+  // Where it would land, as a line between the tabs it would land between.
+  // A flex child of its own rather than something drawn over them: the
+  // strip then opens at the gap, which is what is being asked about.
+  if (!drag.marker) {
+    drag.marker = document.createElement("div")
+    drag.marker.className = "nib-tab-drop"
+  }
+  const tabs = [...host.querySelectorAll<HTMLElement>(".nib-tab")]
+  const after = target >= drag.from ? tabs[target]?.nextSibling ?? null : tabs[target] ?? null
+  host.insertBefore(drag.marker, after)
+}
+
+function beginDrag(event: PointerEvent, tab: HTMLElement, path: string) {
+  // The close button is not a handle, and neither is any other button.
+  if (event.button !== 0) return
+  if ((event.target as HTMLElement).closest(".nib-tab-close")) return
+
+  endDrag(false)
+  drag = {
+    path,
+    tab,
+    from: open.indexOf(path),
+    pointer: event.pointerId,
+    startX: event.clientX,
+    hold: null,
+    armed: false,
+    rects: [],
+    target: open.indexOf(path),
+    marker: null,
+    stopScroll: null,
+  }
+  if (event.pointerType !== "mouse") drag.hold = setTimeout(arm, HOLD_MS)
+}
+
+function dragTo(event: PointerEvent) {
+  if (!drag || event.pointerId !== drag.pointer) return
+  if (drag.armed) {
+    moveDrag(event.clientX)
+    return
+  }
+  if (Math.abs(event.clientX - drag.startX) < DRAG_SLOP) return
+  // A mouse that has travelled is dragging. A finger that has travelled
+  // before the hold was up is scrolling the strip, and is left to it.
+  if (event.pointerType === "mouse") {
+    arm()
+    moveDrag(event.clientX)
+  } else {
+    endDrag(false)
+  }
 }
 
 function render() {
@@ -52,13 +217,22 @@ function render() {
     ...open.map((path) => {
       const tab = document.createElement("div")
       tab.className = `nib-tab${path === active ? " is-active" : ""}`
+      tab.addEventListener("pointerdown", (event) => beginDrag(event, tab, path))
+      tab.addEventListener("pointermove", dragTo)
+      tab.addEventListener("pointerup", () => endDrag(true))
+      // A drag the system takes away -- a phone call, a window losing the
+      // pointer -- leaves the tabs where they were rather than half moved.
+      tab.addEventListener("pointercancel", () => endDrag(false))
 
       const label = document.createElement("button")
       label.type = "button"
       label.className = "nib-tab-label"
       label.textContent = titleOf(path)
       label.title = path
-      label.addEventListener("click", () => options?.onSelect(path))
+      label.addEventListener("click", () => {
+        if (dragged) return
+        options?.onSelect(path)
+      })
       // Middle click closes, as it does on a tab anywhere else.
       label.addEventListener("auxclick", (event) => {
         if (event.button !== 1) return
