@@ -341,7 +341,15 @@ In order, each answering one risk:
       the editor. They run on a thread pool now.
 
 ## Desktop app
-- [ ] Add Ctrl-F
+- [x] Add Ctrl-F. Find within the note, which is CodeMirror's search
+      underneath and the app's own panel over it: the matching, the
+      highlight on every hit and the walk between them are the editor's,
+      which knows where the text is without it having been drawn. That is
+      the reason it takes the key in a browser too -- only the viewport is
+      rendered, so the browser's own find cannot see a match forty screens
+      down. Smart case, as the vault's search means it. No replace: that is
+      a second field and a second set of keys, and worth deciding on rather
+      than drifting into.
 
 ## Android
 - [ ] button that flicks open ctrl-o search

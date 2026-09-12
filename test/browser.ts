@@ -1857,6 +1857,80 @@ try {
   await page.waitForTimeout(900)
 }
 
+// Find within the note, on the key every editor uses for it. The editor
+// renders the viewport and nothing else, so the browser's own find is no
+// substitute and this is what there is.
+{
+  await page.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({ selection: { anchor: 0 }, scrollIntoView: true })
+    view.focus()
+  })
+  await page.keyboard.press("Control+f")
+  await page.waitForTimeout(200)
+  check((await page.locator(".nib-find").count()) === 1, "ctrl-f opens the find panel")
+  check(
+    await page.evaluate(() => document.activeElement?.className.includes("nib-find-field")),
+    "with the field ready to type into",
+  )
+
+  await page.keyboard.type("vault")
+  await page.waitForTimeout(250)
+  const hits = await page.locator(".cm-searchMatch").count()
+  check(hits > 0, "typing highlights the matches in view", `${hits} drawn`)
+  check(
+    (await page.locator(".cm-searchMatch-selected").count()) === 1,
+    "and lands on one of them",
+  )
+  const first = (await page.locator(".nib-find-count").textContent()) ?? ""
+  check(/^1 of \d+/.test(first), "the count says which match this is", first)
+
+  const selectedAt = () =>
+    page.evaluate(() => (window as any).__view.state.selection.main.from as number)
+  const wasAt = await selectedAt()
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(200)
+  const second = (await page.locator(".nib-find-count").textContent()) ?? ""
+  check(/^2 of \d+/.test(second) && (await selectedAt()) > wasAt, "enter goes to the next", second)
+
+  await page.keyboard.press("Shift+Enter")
+  await page.waitForTimeout(200)
+  check(
+    (await page.locator(".nib-find-count").textContent()) === first &&
+      (await selectedAt()) === wasAt,
+    "shift-enter comes back",
+  )
+
+  // A word already picked out is what was meant to be searched for, so
+  // opening the panel starts from it rather than asking for it again.
+  await page.keyboard.press("Escape")
+  await page.waitForTimeout(150)
+  await page.evaluate(() => {
+    const view = (window as any).__view
+    const at = view.state.doc.toString().indexOf("roadmap")
+    view.dispatch({ selection: { anchor: at, head: at + "roadmap".length } })
+    view.focus()
+  })
+  await page.keyboard.press("Control+f")
+  await page.waitForTimeout(200)
+  check(
+    (await page.locator(".nib-find-field").inputValue()) === "roadmap",
+    "a selection starts the search",
+  )
+
+  await page.keyboard.press("Escape")
+  await page.waitForTimeout(200)
+  check((await page.locator(".nib-find").count()) === 0, "escape closes the panel")
+  check(
+    await page.evaluate(() => (window as any).__view.hasFocus),
+    "and gives the note back its focus",
+  )
+  check(
+    (await page.locator(".cm-searchMatch").count()) === 0,
+    "with the highlights gone",
+  )
+}
+
 // A phone-shaped window. The tree cannot take a third of the screen there,
 // so it stops pushing the note aside and slides over it instead.
 {

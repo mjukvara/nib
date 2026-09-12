@@ -24,6 +24,7 @@ import {
 } from "./notes"
 import { positionRenamed, restorePosition, savePosition } from "./position"
 import { openSearch } from "./search"
+import { findInNote, openFind } from "./find"
 import {
   applySidebarLayout,
   closeDrawer,
@@ -901,6 +902,7 @@ function buildState(doc: string) {
       syntaxHighlighting(codeHighlighting),
       noteIndex,
       livePreview,
+      findInNote,
       followLink,
       openNoteHandler.of(openNote),
       openUrlHandler.of(openUrl),
@@ -1029,9 +1031,15 @@ async function main() {
       // belongs with the one it is being written next to, and the question
       // names the folder, so where it is going is never a guess.
       void newNoteIn(folderOf(currentNote))
-    } else if (key === "f" && event.shiftKey) {
+    } else if (key === "f") {
       event.preventDefault()
-      openSearch({ onOpen: openAt, onClose: () => view.focus() })
+      // Shifted is the vault, unshifted the note in front of you. The
+      // browser's own find is the one being taken over by the second, and
+      // it is no loss: the editor draws the lines around the viewport and
+      // nothing else, so a match further down the note is not in the page
+      // for the browser to find.
+      if (event.shiftKey) openSearch({ onOpen: openAt, onClose: () => view.focus() })
+      else openFind(view)
     }
   })
 

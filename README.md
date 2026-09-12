@@ -183,6 +183,7 @@ slow one no longer stops the editor from taking a keystroke.
 |---|---|
 | `Mod-O` | open a note; `Mod-Enter` opens it in a new tab |
 | `Mod-N` | a new note, in the folder the one open is in |
+| `Mod-F` | find in the note showing; `Enter` and `Shift-Enter` walk the matches |
 | `Mod-Shift-F` | search the vault; a hit opens its note at its line |
 | `Mod-B`, `Mod-I` | bold and italic, on the selection or at the cursor |
 | `Mod-Shift-B` | show or hide the file tree |
@@ -190,6 +191,12 @@ slow one no longer stops the editor from taking a keystroke.
 | `Ctrl-Tab`, `Ctrl-PageDown` | the next tab, and `Shift` or `PageUp` for the previous |
 | `Alt-Left`, `Alt-Right` | back and forward, as do the mouse's side buttons |
 | `Mod-click`, middle click | open a link, a tree row or a result in a new tab |
+
+`Mod-F` is the editor's own find rather than the browser's, in a browser
+too: the editor draws the lines around the viewport and nothing else, so a
+match further down the note is not in the page for a browser to find. It
+matches the way the vault's search does -- a query in lower case ignores
+case, one with a capital in it does not.
 
 Under the tabs is where the note sits in the vault -- `notes / folder /
 note`. Clicking a folder there opens the tree at it, expanding whatever it
