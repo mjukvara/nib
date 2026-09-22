@@ -448,7 +448,7 @@ async function showSwitcher() {
     // The note already on screen is the least useful thing to offer, and it
     // is always the newest entry, so it would otherwise sit at the top.
     recent: recentNotes().filter((note) => note !== currentNote),
-    onPick: (path, newTab) => (newTab ? openNote(path, true) : void createNote(path)),
+    onPick: (path, newTab) => void createNote(path, newTab),
     onClose: () => view.focus(),
   })
 }
@@ -502,12 +502,16 @@ function folderMenu(path: string, x: number, y: number) {
 }
 
 async function newNoteIn(folder: string) {
-  const name = await askText(
+  // Holding the modifier over Create -- or over the Enter that stands in for
+  // it -- puts the note in a tab of its own, the way it does everywhere a
+  // note is opened. Worth having on the note you are about to write: the one
+  // you are writing next to is usually why you are writing it.
+  const answer = await askText(
     folder ? `New note in "${folder}"` : "New note",
     "Create",
   )
-  if (!name) return
-  await createNote(`${folder ? `${folder}/` : ""}${name}.md`)
+  if (!answer) return
+  await createNote(`${folder ? `${folder}/` : ""}${answer.text}.md`, answer.mod)
 }
 
 /**
@@ -517,7 +521,7 @@ async function newNoteIn(folder: string) {
  * does not is not, which is why that stays lazy: looking at a link should
  * not leave a file behind.
  */
-async function createNote(path: string) {
+async function createNote(path: string, newTab = false) {
   if (!knownNotes.includes(path)) {
     try {
       stamps.set(path, await saveNote(path, "", null))
@@ -527,18 +531,18 @@ async function createNote(path: string) {
       return
     }
   }
-  openNote(path)
+  openNote(path, newTab)
 }
 
 async function newFolderIn(parent: string) {
-  const name = await askText(
+  const answer = await askText(
     parent ? `New folder in "${parent}"` : "New folder",
     "Create",
   )
-  if (!name) return
+  if (!answer) return
 
   try {
-    await createFolder(`${parent ? `${parent}/` : ""}${name}`)
+    await createFolder(`${parent ? `${parent}/` : ""}${answer.text}`)
   } catch (err) {
     status(String(err), "error")
     return
@@ -546,7 +550,7 @@ async function newFolderIn(parent: string) {
   // The folder list is its own walk of the vault, so it has to be asked
   // again: nothing about a new folder reaches the tree otherwise.
   await refreshIndex()
-  status(`made ${parent ? `${parent}/` : ""}${name}`)
+  status(`made ${parent ? `${parent}/` : ""}${answer.text}`)
 }
 
 async function removeFolder(path: string) {

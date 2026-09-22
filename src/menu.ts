@@ -206,13 +206,23 @@ export function confirmAction(message: string, confirmLabel: string): Promise<bo
   })
 }
 
+/** An answer, and whether it was given with the modifier held. */
+export type Answer = {
+  text: string
+  /**
+   * Ctrl or Cmd was down on the Enter or the click that confirmed it, which
+   * means the same here as it does anywhere else: do it aside, in a new tab.
+   */
+  mod: boolean
+}
+
 /**
  * Ask for a line of text. Resolves to null if the question is dismissed.
  *
  * Naming a new note or folder needs this, and needs it to look like the rest
  * of the app rather than like the webview's `prompt`.
  */
-export function askText(message: string, confirmLabel: string, initial = ""): Promise<string | null> {
+export function askText(message: string, confirmLabel: string, initial = ""): Promise<Answer | null> {
   return new Promise((resolve) => {
     const backdrop = document.createElement("div")
     backdrop.className = "nib-switcher-backdrop"
@@ -242,14 +252,14 @@ export function askText(message: string, confirmLabel: string, initial = ""): Pr
     confirm.className = "nib-choice-button"
     confirm.textContent = confirmLabel
 
-    const finish = (answer: string | null) => {
+    const finish = (answer: Answer | null) => {
       backdrop.remove()
       document.removeEventListener("keydown", onKey, true)
       resolve(answer)
     }
-    const submit = () => {
+    const submit = (event: KeyboardEvent | MouseEvent) => {
       const value = field.value.trim()
-      finish(value ? value : null)
+      finish(value ? { text: value, mod: event.metaKey || event.ctrlKey } : null)
     }
     function onKey(event: KeyboardEvent) {
       if (event.key === "Escape") {
@@ -257,7 +267,7 @@ export function askText(message: string, confirmLabel: string, initial = ""): Pr
         finish(null)
       } else if (event.key === "Enter") {
         event.preventDefault()
-        submit()
+        submit(event)
       }
     }
 

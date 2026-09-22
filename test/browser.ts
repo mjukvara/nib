@@ -1858,6 +1858,23 @@ try {
   await page.keyboard.press("Enter")
   await page.waitForTimeout(900)
   check(existsSync(`${madeDir}/second.md`), "and writes the note beside the first")
+
+  // Holding the modifier over the answer keeps the note it was asked from.
+  // A single note shows no strip at all, so the check is what the strip says
+  // rather than how much longer it got.
+  await page.keyboard.press("Control+n")
+  await page.waitForTimeout(300)
+  await page.keyboard.type("third")
+  await page.keyboard.press("Control+Enter")
+  await page.waitForTimeout(900)
+  const afterNew = await page.locator(".nib-tab-label").allTextContents()
+  check(
+    existsSync(`${madeDir}/third.md`) &&
+      afterNew.includes("second") &&
+      (await page.locator(".nib-tab.is-active .nib-tab-label").textContent()) === "third",
+    "Mod-Enter writes the new note into a tab of its own, beside the one it was asked from",
+    JSON.stringify(afterNew),
+  )
 } finally {
   if (existsSync(madeDir)) rmSync(madeDir, { recursive: true })
 }
