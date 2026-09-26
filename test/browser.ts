@@ -7,7 +7,7 @@
  *
  *   bun run test/browser.ts            # CHROME_PATH overrides the binary
  */
-import { existsSync, mkdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
 import { chromium } from "playwright"
 
 const APP_URL = process.env.MD_URL ?? "http://127.0.0.1:5173/"
@@ -1879,6 +1879,77 @@ try {
   if (existsSync(madeDir)) rmSync(madeDir, { recursive: true })
 }
 
+// Mod-D writes today's note and opens it: `Daily/YYYY-MM-DD.md`, named off
+// the local clock rather than off UTC, which names the wrong day either side
+// of midnight.
+const pad = (part: number) => String(part).padStart(2, "0")
+const now = new Date()
+const TODAY = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
+const dailyDir = `${VAULT}/Daily`
+const dailyFile = `${dailyDir}/${TODAY}.md`
+// A real vault may already hold today, and this check writes in it. Put back
+// whatever was there, the way the roadmap is put back.
+const dailyWas = existsSync(dailyFile) ? readFileSync(dailyFile, "utf8") : null
+const dailyDirWas = existsSync(dailyDir)
+if (dailyWas !== null) unlinkSync(dailyFile)
+/** Put the folder back as it was found, whichever check last wrote in it. */
+const restoreDaily = () => {
+  if (dailyWas !== null) {
+    writeFileSync(dailyFile, dailyWas)
+    return
+  }
+  if (existsSync(dailyFile)) unlinkSync(dailyFile)
+  // Only the folder these checks made, and only while nothing else is in it.
+  if (!dailyDirWas && existsSync(dailyDir) && readdirSync(dailyDir).length === 0) {
+    rmSync(dailyDir, { recursive: true })
+  }
+}
+try {
+  await page.keyboard.press("Control+d")
+  await page.waitForTimeout(900)
+  check(existsSync(dailyFile), `Mod-D writes Daily/${TODAY}.md`)
+  check(
+    decodeURIComponent(page.url().split("#")[1] ?? "") === `Daily/${TODAY}.md`,
+    "and opens it",
+    page.url().split("#")[1] ?? "",
+  )
+  check(
+    (await page.locator("#note-title").inputValue()) === TODAY,
+    "under the day as its name",
+    await page.locator("#note-title").inputValue(),
+  )
+  check(
+    (await page.evaluate(() => (window as any).__view.state.doc.toString())) === "",
+    "starting empty: a template would be a setting, and the vault holds none",
+  )
+  check(
+    (await page.locator(".nib-crumb").allTextContents()).join("/") === `notes/Daily/${TODAY}`,
+    "in a folder of its own",
+    (await page.locator(".nib-crumb").allTextContents()).join("/"),
+  )
+
+  // The second press of the day is a way back to the note, not a way to
+  // empty it.
+  await page.keyboard.type("what happened today")
+  await page.waitForTimeout(1300)
+  await page.keyboard.press("Control+o")
+  await page.waitForTimeout(300)
+  await page.keyboard.type("TODO")
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(900)
+  await page.keyboard.press("Control+d")
+  await page.waitForTimeout(900)
+  check(
+    readFileSync(dailyFile, "utf8") === "what happened today" &&
+      (await page.evaluate(() => (window as any).__view.state.doc.toString())) ===
+        "what happened today",
+    "pressing it again opens the same note rather than writing over it",
+    JSON.stringify(readFileSync(dailyFile, "utf8")),
+  )
+} finally {
+  restoreDaily()
+}
+
 // The vault changing underneath the app: another program's save, a file
 // dropped in, a folder made outside. All of it arrives through the watcher,
 // so nothing below reloads the page or touches the app to provoke it.
@@ -2277,7 +2348,8 @@ try {
   check(
     (await app.locator(".nib-path-button").evaluateAll((els) =>
       els.map((el) => el.getAttribute("aria-label")),
-    )).join(", ") === "Bold, Italic, Strikethrough, Code, Open a note, Search the vault",
+    )).join(", ") ===
+      "Bold, Italic, Strikethrough, Code, Today's note, Open a note, Search the vault",
     "the path carries the keys a phone does not have",
     (await app.locator(".nib-path-button").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")))).join(", "),
   )
@@ -2332,9 +2404,19 @@ try {
     "opening a note keeps the one it was opened from",
     (await app.locator(".nib-tab-label").allTextContents()).join(", "),
   )
+
+  // Today's note is the third thing here that is a key everywhere else.
+  await app.locator(`.nib-path-button[aria-label="Today's note"]`).click()
+  await app.waitForTimeout(900)
+  check(
+    decodeURIComponent(app.url().split("#")[1] ?? "") === `Daily/${TODAY}.md`,
+    "and today's note has a button beside the palette's",
+    app.url().split("#")[1] ?? "",
+  )
   await phone.close()
 } finally {
   if (existsSync(formatFile)) unlinkSync(formatFile)
+  restoreDaily()
 }
 
 const roadmapIs = readFileSync(ROADMAP, "utf8")

@@ -41,6 +41,7 @@ import { askText, chooseAction, confirmAction, openMenu } from "./menu"
 import { rewriteWikiLinks } from "./rewrite"
 import { mountTabs, openTabs, showTabs } from "./tabs"
 import { mountPath, showFormatting, showPath } from "./path"
+import { dailyNote } from "./daily"
 import { focusTitle, mountTitle, showTitle } from "./title"
 import { openSwitcher } from "./switcher"
 import { pickVault } from "./vaultPicker"
@@ -532,6 +533,21 @@ async function createNote(path: string, newTab = false) {
     }
   }
   openNote(path, newTab)
+}
+
+/**
+ * Open today's note, writing it if this is the first time today.
+ *
+ * Written rather than left until something is typed, unlike a link followed
+ * to a note that is not there: the key is pressed to go and write today
+ * down, and a day that turns up in the tree and in the palette from the
+ * moment it is opened is what makes the folder a record rather than a
+ * surprise. It starts empty for the same reason nothing else here has a
+ * template -- a template is a setting, and the vault is not where settings
+ * live.
+ */
+async function openDailyNote() {
+  await createNote(dailyNote())
 }
 
 async function newFolderIn(parent: string) {
@@ -1061,6 +1077,12 @@ async function main() {
     } else if (key === "o" && !event.shiftKey) {
       event.preventDefault()
       void showSwitcher()
+    } else if (key === "d" && !event.shiftKey) {
+      // Today's note. Taken from the browser's bookmark dialog the way
+      // `Mod-O` is taken from its file picker: inside an editor, the letter
+      // belongs to the day being written rather than to the page it is in.
+      event.preventDefault()
+      void openDailyNote()
     } else if (key === "n" && !event.shiftKey) {
       event.preventDefault()
       // Beside the note showing rather than at the root: a new note usually
@@ -1088,6 +1110,7 @@ async function main() {
       // note and focusing it would raise the keyboard over that.
       if (!narrowScreen()) view.focus()
     },
+    onDaily: () => void openDailyNote(),
     onPalette: () => void showSwitcher(),
     onSearch: () => openSearch({ onOpen: openAt, onClose: () => view.focus() }),
     onFormat: (mark: MarkName) => {

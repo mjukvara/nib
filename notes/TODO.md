@@ -323,14 +323,26 @@ In order, each answering one risk:
       so nothing has to remember whether it has been seen.
 - [ ] Animate collapsing file tree.
 - [ ] Tabs. But do not reopen multiple tabs if one already exists for a given document. Maybe web version should just use browser tabs.
-- [ ] Daily note. Asked for, and deliberately not specified here: where it
-      lives (a `daily/` folder, or the vault's root), what it is called
-      (`2026-09-26.md` sorts by date and cannot collide), how it is reached
-      (a key of its own, a button beside the palette's, or both), whether
-      opening it writes the file or leaves it until something is typed --
-      the editor already opens notes that are not there yet -- and what it
-      starts with, a template being a file somewhere and a vault being no
-      place for settings. Worth deciding before writing any of it.
+- [x] Daily note. `Daily/2026-09-26.md`, on `Mod-D` and on a button beside
+      the palette's -- which is to say beside it wherever the palette has
+      one, meaning Android, where a key is nothing at all.
+
+      Each question this line was left open on has an answer now. A folder
+      of its own, since a note a day buries the notes written on purpose
+      within a month. `YYYY-MM-DD`, since it sorts as a date wherever it is
+      sorted by name and cannot collide with a note somebody meant to call
+      something. Read off the local clock rather than through
+      `toISOString`, which is UTC and so names the wrong day either side of
+      midnight -- an hour after it east of UTC, an hour before it west of
+      UTC, both of them times somebody is writing in today's note. Written
+      when it is opened rather than left until something is typed, unlike a
+      link followed to a note that is not there: the key is pressed to go
+      and write the day down, and a day that is in the tree and in the
+      palette from the moment it is opened is what makes the folder a
+      record. Empty, and no template: a template is a file somewhere and a
+      setting saying where, and a vault is no place to keep settings. The
+      second press of a day is therefore a way back to the note and not a
+      way to blank it, which is the one thing here worth a check of its own.
 - [ ] Tags
 - [ ] Ctrl-O palette: make directories clickable. when clicking a dir, jump to it in the sidebar (and uncollapse), but search remains open.
       The jumping half is `revealFolder` in `sidebar.ts`, which the path

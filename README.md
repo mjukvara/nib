@@ -183,6 +183,7 @@ slow one no longer stops the editor from taking a keystroke.
 |---|---|
 | `Mod-O` | open a note; `Mod-Enter` opens it in a new tab |
 | `Mod-N` | a new note, in the folder the one open is in |
+| `Mod-D` | today's note, `Daily/2026-09-26.md` |
 | `Mod-F` | find in the note showing; `Enter` and `Shift-Enter` walk the matches |
 | `Mod-Shift-F` | search the vault; a hit opens its note at its line |
 | `Mod-B`, `Mod-I` | bold and italic, on the selection or at the cursor |
@@ -198,6 +199,14 @@ too: the editor draws the lines around the viewport and nothing else, so a
 match further down the note is not in the page for a browser to find. It
 matches the way the vault's search does -- a query in lower case ignores
 case, one with a capital in it does not.
+
+`Mod-D` opens the note for today -- `Daily/2026-09-26.md`, under a folder of
+its own so that a note a day does not bury the notes written on purpose, and
+named off the local clock so the day either side of midnight is the day you
+are in rather than UTC's. It is written the moment it is opened, empty, and
+the second press of a day is a way back to it rather than a way to blank it.
+There is no template: a template is a setting, and a vault is no place to
+keep settings.
 
 Above the tree is a field that filters it. It matches the way the palette
 does -- a fuzzy match on the note's path -- but answers with a tree rather

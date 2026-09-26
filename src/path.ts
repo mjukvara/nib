@@ -12,14 +12,16 @@ import type { MarkName } from "./format"
  * already are, and the title under it is the thing that edits its name.
  *
  * On a phone the row carries buttons as well, for the things that are
- * otherwise only a keyboard shortcut and so not there at all: the palette,
- * search, and the inline marks. The marks appear only while something is
- * selected, since that is the only time they mean anything.
+ * otherwise only a keyboard shortcut and so not there at all: today's note,
+ * the palette, search, and the inline marks. The marks appear only while
+ * something is selected, since that is the only time they mean anything.
  */
 
 interface Options {
   /** A folder was clicked. The vault's own root is "". */
   onFolder: (path: string) => void
+  /** Open today's note, which is `Mod-D` where there are keys. */
+  onDaily: () => void
   /** Open the note palette, which is `Mod-O` where there are keys. */
   onPalette: () => void
   /** Search the vault, which is `Mod-Shift-F` where there are keys. */
@@ -39,6 +41,11 @@ const ICONS: Record<string, string> = {
     '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">' +
     '<rect x="2.2" y="2.6" width="11.6" height="10.8" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/>' +
     '<path d="M5 6.4h6M5 9.4h4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  daily:
+    '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">' +
+    '<rect x="2.2" y="3.4" width="11.6" height="10" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/>' +
+    '<path d="M2.2 6.4h11.6M5.4 2.2v2.2M10.6 2.2v2.2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>' +
+    '<rect x="6.9" y="8.6" width="2.2" height="2.2" rx="0.5" fill="currentColor"/></svg>',
   search:
     '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">' +
     '<circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" stroke-width="1.4"/>' +
@@ -80,7 +87,7 @@ export function mountPath(options: Options) {
   bar.replaceChildren(crumbs)
 
   // Only where there is no key to press instead. On a desktop these would
-  // be three more things on screen that the keyboard already does better.
+  // be more things on screen that the keyboard already does better.
   if (!android) return
 
   const actions = document.createElement("div")
@@ -98,6 +105,9 @@ export function mountPath(options: Options) {
 
   actions.append(
     marks,
+    // Beside the palette's, both being ways to a note rather than ways
+    // around the one open.
+    iconButton("daily", "Today's note", options.onDaily),
     iconButton("palette", "Open a note", options.onPalette),
     iconButton("search", "Search the vault", options.onSearch),
   )
