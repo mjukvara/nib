@@ -323,6 +323,14 @@ In order, each answering one risk:
       so nothing has to remember whether it has been seen.
 - [ ] Animate collapsing file tree.
 - [ ] Tabs. But do not reopen multiple tabs if one already exists for a given document. Maybe web version should just use browser tabs.
+- [ ] Daily note. Asked for, and deliberately not specified here: where it
+      lives (a `daily/` folder, or the vault's root), what it is called
+      (`2026-09-26.md` sorts by date and cannot collide), how it is reached
+      (a key of its own, a button beside the palette's, or both), whether
+      opening it writes the file or leaves it until something is typed --
+      the editor already opens notes that are not there yet -- and what it
+      starts with, a template being a file somewhere and a vault being no
+      place for settings. Worth deciding before writing any of it.
 - [ ] Tags
 - [ ] Ctrl-O palette: make directories clickable. when clicking a dir, jump to it in the sidebar (and uncollapse), but search remains open.
       The jumping half is `revealFolder` in `sidebar.ts`, which the path

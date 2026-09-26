@@ -1,0 +1,106 @@
+# Working on nib
+
+`README.md` explains what the app is and how it is meant to behave.
+`notes/TODO.md` is the roadmap and the record of decisions -- it is also the
+note the browser checks are run against, so anything added to it changes what
+those checks measure.
+
+## Building the Android app
+
+Three variables, then one command. They are not in the environment by
+default:
+
+```sh
+export JAVA_HOME=~/Android/jdk-17.0.20.1+1
+export ANDROID_HOME=~/Android/Sdk
+export NDK_HOME=~/Android/Sdk/ndk/27.3.13750724
+RUSTFLAGS="-C strip=symbols" bun run tauri android build --apk --target aarch64
+```
+
+Release, not debug: a debug build of the Rust says nothing about how the app
+feels, and stripping symbols is the difference between a 10MB APK and a 131MB
+one. It takes three to four minutes, so run it in the background and poll the
+log rather than waiting on it in the foreground.
+
+It leaves an unsigned APK at
+
+```
+src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
+```
+
+which needs aligning and signing before a phone will take it. `java` has to
+be on `PATH` for `apksigner`, not merely in `JAVA_HOME`:
+
+```sh
+export PATH=~/Android/jdk-17.0.20.1+1/bin:$PATH
+BT=~/Android/Sdk/build-tools/35.0.0
+$BT/zipalign -f -p 4 app-universal-release-unsigned.apk aligned.apk
+$BT/apksigner sign --ks ~/.android/debug.keystore --ks-pass pass:android \
+  --ks-key-alias androiddebugkey --key-pass pass:android \
+  --out nib-<what-changed>.apk aligned.apk
+rm -f aligned.apk aligned.apk.idsig
+```
+
+Name the signed file after the change, say where it is, and say what to look
+at once it is installed. Signing keys are not interchangeable: an APK signed
+with a different keystore will not install over one signed with this.
+
+`src-tauri/gen/android` is committed rather than generated. The manifest asks
+for `MANAGE_EXTERNAL_STORAGE` and `MainActivity.kt` opens the settings screen
+for it, and both would be lost the next time Tauri generated the project.
+
+## Testing an Android change
+
+There is no emulator on this machine and no phone attached to it. The
+emulator segfaults about 25 seconds in on every configuration -- this host is
+itself a KVM guest, so an emulator here is nested virtualisation -- and the
+device belongs to the user, on another machine. `adb` is at
+`~/Android/Sdk/platform-tools/adb` and sees nothing locally; if the phone is
+on this LAN (172.16.0.0/16) wireless debugging can reach it, given the
+pairing details.
+
+So an Android change is answered in three parts, in this order:
+
+1. `cargo check --manifest-path src-tauri/Cargo.toml --target aarch64-linux-android`
+   -- the only way to know the `#[cfg(target_os = "android")]` branches even
+   compile. Do this as well as the host `cargo check`; the two cover
+   different code.
+2. The browser suite at a phone viewport, which covers the layout and the
+   touch gestures without a device.
+3. An APK, sideloaded, with a list of what to look at. Anything about
+   storage, permissions, or how the app feels is only answered there.
+
+Say plainly which of the three a claim rests on. "Compiles for the device"
+and "works on the device" are not the same sentence.
+
+## The checks
+
+```sh
+bun run check          # tsc
+bun run check:vault    # cargo test for the Rust vault
+bun run check:browser  # Playwright, needs a dev server already running
+```
+
+`check:browser` drives a real page against `bun run dev` on
+127.0.0.1:5173 -- start that first, in the background -- and takes about four
+minutes, so background it too. It edits `notes/TODO.md` as it goes and
+compares it at the end, so do not edit that file while it runs, and do not
+edit any source file either: the dev server hot-reloads, and a run that
+picked up an edit halfway through is not a result.
+
+Run all three before committing anything that touches the front end. A check
+that fails identically with your work stashed is not yours -- prove it that
+way before chasing it.
+
+## Traps met already
+
+- `pkill -f vite` matches the shell running it, and kills that instead. Kill
+  by pid, and check a port rather than a process name to confirm.
+- The editor binds `Alt-Arrow` and `Mod-Shift-Arrow`. A window listener in
+  the bubble phase runs after CodeMirror has already acted on them; claim
+  such keys in the capture phase.
+- A middle click pastes the primary selection on the press. `auxclick` is too
+  late to stop it -- claim the `mousedown`.
+- Pointer capture delivers the following `click` to whatever holds the
+  capture, not to what was pressed. Capture when a drag begins, not when the
+  press does.
