@@ -1,0 +1,68 @@
+# The three checks from CLAUDE.md, on every pull request and every push to
+# main. Each is a job of its own, so a failure says which one without opening
+# the log, and the slow browser check does not hold up the other two.
+name: checks
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A newer push to the same branch makes the run for the older one moot.
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  types:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      # The Bun the checks are run with locally, so the two cannot drift
+      # apart, and not one released the morning of the run.
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.13
+      - run: bun install --frozen-lockfile
+      - run: bun run check
+
+  # `check:vault` without bun: the vault has no dependencies and no Tauri, so
+  # the runner's own cargo is enough and none of Tauri's system libraries are
+  # needed.
+  vault:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo test --manifest-path src-tauri/vault/Cargo.toml
+
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.13
+      - run: bun install --frozen-lockfile
+      # The dev server searches the vault and finds its links with ripgrep.
+      # The Chromium is the one that matches the locked Playwright, wherever
+      # that puts it: the check's default path names one revision, and this
+      # one moves whenever Playwright does.
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y ripgrep
+          bunx playwright install --with-deps chromium
+          echo "CHROME_PATH=$(bun -e 'import { chromium } from "playwright"; console.log(chromium.executablePath())')" >> "$GITHUB_ENV"
+      - name: bun run check:browser
+        run: |
+          bun run dev > vite.log 2>&1 &
+          for _ in $(seq 60); do
+            curl -sf http://127.0.0.1:5173/ > /dev/null && break
+            sleep 1
+          done
+          bun run check:browser
+      - if: failure()
+        run: cat vite.log

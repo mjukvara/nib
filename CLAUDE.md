@@ -92,6 +92,10 @@ Run all three before committing anything that touches the front end. A check
 that fails identically with your work stashed is not yours -- prove it that
 way before chasing it.
 
+CI runs the same three on every pull request and every push to `main`, from
+`.github/workflows/checks.yml`. It is a second opinion on a clean machine,
+not a replacement for running them here first.
+
 ## Traps met already
 
 - `pkill -f vite` matches the shell running it, and kills that instead. Kill
