@@ -8,6 +8,7 @@
  *   bun run test/browser.ts            # CHROME_PATH overrides the binary
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
+import { basename, dirname } from "node:path"
 import { chromium } from "playwright"
 
 const APP_URL = process.env.MD_URL ?? "http://127.0.0.1:5173/"
@@ -34,6 +35,28 @@ const roadmapWas = readFileSync(ROADMAP, "utf8")
 const PROBE = "browser-check-probe"
 const probeFile = `${VAULT}/${PROBE}.md`
 if (existsSync(probeFile)) unlinkSync(probeFile)
+
+/**
+ * Notes the checks below click and search for by name, beyond the roadmap.
+ * The vault they were written against holds them; a fresh checkout's holds
+ * the roadmap and nothing else, since `notes/` is otherwise ignored. Those
+ * missing are written here and taken away again on the way out, however
+ * that comes, and those already there are left alone.
+ */
+const seeded = ["todo2.md", "test2.md", "Other ideas.md", "Abc.md", "test/testy.md"]
+  .map((name) => `${VAULT}/${name}`)
+  .filter((file) => !existsSync(file))
+const seededDirs = [...new Set(seeded.map((file) => dirname(file)))].filter((dir) => !existsSync(dir))
+for (const dir of seededDirs) mkdirSync(dir, { recursive: true })
+for (const file of seeded) writeFileSync(file, `# ${basename(file, ".md")}\n`)
+process.on("exit", () => {
+  for (const file of seeded) if (existsSync(file)) unlinkSync(file)
+  for (const dir of seededDirs) if (existsSync(dir)) rmSync(dir, { recursive: true })
+})
+// A signal ends the process without "exit", so a Ctrl-C would leave the seeded
+// notes behind for the next run to take for real ones. Exit through it instead.
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const)
+  process.on(signal, () => process.exit(code))
 
 const failures: string[] = []
 const check = (ok: boolean, label: string, detail = "") => {
@@ -1356,6 +1379,10 @@ try {
     "a folder offers a new note, a new folder and deleting it",
     JSON.stringify(await page.locator(".nib-menu-item").allTextContents()),
   )
+  // Shut, or it lies over the rows dragged below whenever the vault is too
+  // small to push them out from under it.
+  await page.keyboard.press("Escape")
+  await page.waitForTimeout(200)
 
   // Dragging a note onto a folder moves it, and the links naming it follow.
   const DRAGGED = "browser-check-dragged"
