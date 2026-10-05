@@ -68,6 +68,16 @@ const browser = await chromium.launch({ executablePath: CHROME })
 const page = await browser.newPage({ viewport: { width: 900, height: 1000 } })
 const pageErrors: string[] = []
 page.on("pageerror", (e) => pageErrors.push(String(e)))
+
+/**
+ * Mod-O, then wait until the switcher's field has the keyboard. A fixed pause
+ * is not enough on a slow machine: whatever is typed before the switcher opens
+ * goes into the note underneath, and autosave keeps it.
+ */
+const openSwitcher = async () => {
+  await page.keyboard.press("Control+o")
+  await page.waitForSelector(".nib-switcher-input:focus")
+}
 page.on("response", (r) => {
   if (r.status() >= 400) pageErrors.push(`${r.status()} ${r.url()}`)
 })
@@ -347,8 +357,7 @@ check((await page.locator(".nib-switcher").count()) === 0, "escape closes the sw
 
 // A name that matches nothing offers to create it, and opening it does not
 // write a file until the note is edited.
-await page.keyboard.press("Control+o")
-await page.waitForTimeout(200)
+await openSwitcher()
 await page.keyboard.type(PROBE)
 await page.waitForTimeout(200)
 const last = await page.locator(".nib-switcher-item").last().textContent()
@@ -618,8 +627,7 @@ try {
 
   await page.waitForTimeout(900) // let the autosave settle before cleanup
 
-  await page.keyboard.press("Control+o")
-  await page.waitForTimeout(300)
+  await openSwitcher()
   await page.keyboard.type("TODO")
   await page.keyboard.press("Enter")
   await page.waitForTimeout(600)
@@ -742,8 +750,7 @@ try {
   await page.waitForTimeout(300)
 
   // A note written into a folder that does not exist yet creates the folder.
-  await page.keyboard.press("Control+o")
-  await page.waitForTimeout(250)
+  await openSwitcher()
   await page.keyboard.type(`${FOLDER}/nested note`)
   await page.keyboard.press("Enter")
   await page.waitForTimeout(400)
@@ -814,8 +821,7 @@ try {
     "the folder is collapsed again",
   )
 
-  await page.keyboard.press("Control+o")
-  await page.waitForTimeout(250)
+  await openSwitcher()
   await page.keyboard.type("nested note")
   await page.keyboard.press("Enter")
   await page.waitForTimeout(700)
@@ -830,8 +836,7 @@ try {
   await page.evaluate(() => {
     ;(document.querySelector(".nib-tree-pane") as HTMLElement).scrollTop = 0
   })
-  await page.keyboard.press("Control+o")
-  await page.waitForTimeout(250)
+  await openSwitcher()
   await page.keyboard.type("TODO")
   await page.keyboard.press("Enter")
   await page.waitForTimeout(700)
@@ -939,8 +944,7 @@ const renamedFile = `${VAULT}/${RENAMED}.md`
 const sourceFile = `${VAULT}/browser-check-title.md`
 for (const f of [renamedFile, sourceFile]) if (existsSync(f)) unlinkSync(f)
 try {
-  await page.keyboard.press("Control+o")
-  await page.waitForTimeout(250)
+  await openSwitcher()
   await page.keyboard.type("browser-check-title")
   await page.keyboard.press("Enter")
   await page.waitForTimeout(400)
@@ -990,8 +994,7 @@ try {
   const referrerFile = `${VAULT}/${REFERRER}.md`
   if (existsSync(referrerFile)) unlinkSync(referrerFile)
   try {
-    await page.keyboard.press("Control+o")
-    await page.waitForTimeout(250)
+    await openSwitcher()
     await page.keyboard.type(REFERRER)
     await page.keyboard.press("Enter")
     await page.waitForTimeout(400)
@@ -999,8 +1002,7 @@ try {
     await page.keyboard.type(`see [[${RENAMED.toLowerCase()}]] and [[${RENAMED}|a label]]`)
     await page.waitForTimeout(1300)
 
-    await page.keyboard.press("Control+o")
-    await page.waitForTimeout(250)
+    await openSwitcher()
     await page.keyboard.type(RENAMED)
     await page.keyboard.press("Enter")
     await page.waitForTimeout(700)
@@ -1039,8 +1041,7 @@ await page.waitForSelector(".cm-content")
 await page.waitForTimeout(700)
 check((await page.locator(".nib-tab").count()) === 0, "one note open shows no tab strip")
 
-await page.keyboard.press("Control+o")
-await page.waitForTimeout(250)
+await openSwitcher()
 await page.keyboard.type(TAB_A)
 await page.keyboard.press("Enter")
 await page.waitForTimeout(700)
@@ -1169,8 +1170,7 @@ check(
 
 // The palette opens in a new tab on ctrl-enter, and replaces on enter.
 const tabsNow = await page.locator(".nib-tab-label").allTextContents()
-await page.keyboard.press("Control+o")
-await page.waitForTimeout(250)
+await openSwitcher()
 await page.keyboard.type("Other ideas")
 await page.keyboard.press("Control+Enter")
 await page.waitForTimeout(700)
@@ -1181,8 +1181,7 @@ check(
 )
 
 const beforePlain = (await page.locator(".nib-tab-label").allTextContents()).length
-await page.keyboard.press("Control+o")
-await page.waitForTimeout(250)
+await openSwitcher()
 await page.keyboard.type("todo2")
 await page.keyboard.press("Enter")
 await page.waitForTimeout(700)
@@ -1363,8 +1362,7 @@ try {
   )
 
   // A folder holds no notes, so it only appears once something is in it.
-  await page.keyboard.press("Control+o")
-  await page.waitForTimeout(250)
+  await openSwitcher()
   await page.keyboard.type(`${SHELF}/inside`)
   await page.keyboard.press("Enter")
   await page.waitForTimeout(400)
@@ -1390,16 +1388,14 @@ try {
   for (const f of [`${VAULT}/${DRAGGED}.md`, `${VAULT}/${POINTER}.md`, `${shelfDir}/${DRAGGED}.md`]) {
     if (existsSync(f)) unlinkSync(f)
   }
-  await page.keyboard.press("Control+o")
-  await page.waitForTimeout(250)
+  await openSwitcher()
   await page.keyboard.type(DRAGGED)
   await page.keyboard.press("Enter")
   await page.waitForTimeout(500)
   await page.keyboard.type("moved about")
   await page.waitForTimeout(1300)
 
-  await page.keyboard.press("Control+o")
-  await page.waitForTimeout(250)
+  await openSwitcher()
   await page.keyboard.type(POINTER)
   await page.keyboard.press("Enter")
   await page.waitForTimeout(500)
@@ -1474,8 +1470,7 @@ const CLASH = "browser-check-clash"
 const clashFile = `${VAULT}/${CLASH}.md`
 if (existsSync(clashFile)) unlinkSync(clashFile)
 try {
-  await page.keyboard.press("Control+o")
-  await page.waitForTimeout(250)
+  await openSwitcher()
   await page.keyboard.type(CLASH)
   await page.keyboard.press("Enter")
   await page.waitForTimeout(400)
@@ -1536,8 +1531,7 @@ const menuFile = `${VAULT}/${MENU}.md`
 const copyFile = `${VAULT}/${MENU} 2.md`
 for (const f of [menuFile, copyFile]) if (existsSync(f)) unlinkSync(f)
 try {
-  await page.keyboard.press("Control+o")
-  await page.waitForTimeout(250)
+  await openSwitcher()
   await page.keyboard.type(MENU)
   await page.keyboard.press("Enter")
   await page.waitForTimeout(400)
@@ -1649,8 +1643,7 @@ const LINKER = "browser-check-linker"
 const linkerFile = `${VAULT}/${LINKER}.md`
 if (existsSync(linkerFile)) unlinkSync(linkerFile)
 try {
-  await page.keyboard.press("Control+o")
-  await page.waitForTimeout(250)
+  await openSwitcher()
   await page.keyboard.type(LINKER)
   await page.keyboard.press("Enter")
   await page.waitForTimeout(400)
@@ -1658,8 +1651,7 @@ try {
   await page.waitForTimeout(1300)
   check(existsSync(linkerFile), "the linking note was written")
 
-  await page.keyboard.press("Control+o")
-  await page.waitForTimeout(300)
+  await openSwitcher()
   await page.keyboard.type("TODO")
   await page.keyboard.press("Enter")
   await page.waitForTimeout(1200)
@@ -1773,8 +1765,7 @@ const MARGIN = "browser-check-margin"
 const marginFile = `${VAULT}/${MARGIN}.md`
 if (existsSync(marginFile)) unlinkSync(marginFile)
 try {
-  await page.keyboard.press("Control+o")
-  await page.waitForTimeout(250)
+  await openSwitcher()
   await page.keyboard.type(MARGIN)
   await page.keyboard.press("Enter")
   await page.waitForTimeout(500)
@@ -1870,8 +1861,7 @@ const MADE_DIR = "browser-check-made-dir"
 const madeDir = `${VAULT}/${MADE_DIR}`
 if (existsSync(madeDir)) rmSync(madeDir, { recursive: true })
 try {
-  await page.keyboard.press("Control+o")
-  await page.waitForTimeout(300)
+  await openSwitcher()
   await page.keyboard.type(`${MADE_DIR}/first`)
   await page.keyboard.press("Enter")
   await page.waitForTimeout(900)
@@ -1959,8 +1949,7 @@ try {
   // empty it.
   await page.keyboard.type("what happened today")
   await page.waitForTimeout(1300)
-  await page.keyboard.press("Control+o")
-  await page.waitForTimeout(300)
+  await openSwitcher()
   await page.keyboard.type("TODO")
   await page.keyboard.press("Enter")
   await page.waitForTimeout(900)
@@ -1986,8 +1975,7 @@ const watchedDir = `${VAULT}/${WATCHED}-dir`
 if (existsSync(watchedFile)) unlinkSync(watchedFile)
 if (existsSync(watchedDir)) rmSync(watchedDir, { recursive: true })
 try {
-  await page.keyboard.press("Control+o")
-  await page.waitForTimeout(300)
+  await openSwitcher()
   await page.keyboard.type(WATCHED)
   await page.keyboard.press("Enter")
   await page.waitForTimeout(900)
