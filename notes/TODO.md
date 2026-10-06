@@ -175,17 +175,18 @@ is itself a KVM guest, so an emulator on it is nested virtualisation, which
 is what Google's QEMU falls over on. `-accel off` survives and emulates the
 CPU in software, far too slowly to say anything about typing.
 
-Two ways round that if a phone ever stops being enough. Waydroid is a
-container rather than a virtual machine, so it needs no nesting at all --
-`waydroid` and a headless `weston`, and it wants root to install. The
-Windows machine is bare metal and can run the emulator on WHPX, with `adb`
-reaching it over the network while the build stays here. Neither is a
-phone's input stack, which is the thing the first step below is about.
+Waydroid runs instead. It is a container rather than a virtual machine,
+so it needs no nesting at all -- `waydroid` and a headless `weston`. It
+wanted root to install, and is installed; starting it does not.
+`check:android` builds for x86_64, which Waydroid is, installs and starts
+the app there, and checks that it gets to the editor without crashing.
+That is not a phone's input stack, which is the thing the first step below
+is about.
 
-So an Android change is tested by building an APK and sideloading it: there
-is nothing here to run one on, and the phone is the only place the answer
-comes from. Build it, sign it, say where the file is and what to look at
-once it is on.
+So an Android change is tested twice: `check:android` here, for whether the
+app starts at all, and then an APK sideloaded on the phone, which is the
+only place the rest of the answer comes from. Build it, sign it, say where
+the file is and what to look at once it is on.
 
 A build wants three variables pointing into that: `JAVA_HOME` at the
 Temurin JDK, `ANDROID_HOME` at `~/Android/Sdk`, and `NDK_HOME` at

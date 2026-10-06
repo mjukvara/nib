@@ -51,15 +51,25 @@ for it, and both would be lost the next time Tauri generated the project.
 
 ## Testing an Android change
 
-There is no emulator on this machine and no phone attached to it. The
-emulator segfaults about 25 seconds in on every configuration -- this host is
-itself a KVM guest, so an emulator here is nested virtualisation -- and the
-device belongs to the user, on another machine. `adb` is at
-`~/Android/Sdk/platform-tools/adb` and sees nothing locally; if the phone is
-on this LAN (172.16.0.0/16) wireless debugging can reach it, given the
-pairing details.
+There is no phone attached to this machine, and the Android emulator does not
+run here: it segfaults about 25 seconds in on every configuration -- this host
+is itself a KVM guest, so an emulator here is nested virtualisation. Waydroid
+does run. It is a container rather than a virtual machine, it is installed
+and initialised (x86_64, Android 13), and it needs no root to start.
 
-So an Android change is answered in three parts, in this order:
+`bun run check:android` builds a release APK for x86_64, which is what
+Waydroid is, signs it, and starts Waydroid on a headless `weston`. It installs
+the app over whatever was there, clears its data, grants it all-files access
+as the owner's phone has it, and launches it. Then it checks that nib is the
+activity in front with its process alive, that the editor has drawn, and that
+the crash log is empty, and leaves a screenshot whose path it prints at the
+end. A Waydroid session it started is stopped again; one already running is
+left running, though the check presses back in it and clears its crash log.
+It takes about a minute and a half when the Rust is already
+built and three to four minutes when it is not, so background it.
+`NIB_APK=<signed apk>` skips the build.
+
+So an Android change is answered in four parts, in this order:
 
 1. `cargo check --manifest-path src-tauri/Cargo.toml --target aarch64-linux-android`
    -- the only way to know the `#[cfg(target_os = "android")]` branches even
@@ -67,11 +77,15 @@ So an Android change is answered in three parts, in this order:
    different code.
 2. The browser suite at a phone viewport, which covers the layout and the
    touch gestures without a device.
-3. An APK, sideloaded, with a list of what to look at. Anything about
-   storage, permissions, or how the app feels is only answered there.
+3. `check:android`, which answers whether the app starts on Android and gets
+   as far as the editor -- on x86_64, with a mouse's input stack, not the
+   phone's.
+4. An APK for the phone, aarch64 and signed as above, with a list of what to
+   look at. Anything about touch, the keyboard, or how the app feels is only
+   answered there.
 
-Say plainly which of the three a claim rests on. "Compiles for the device"
-and "works on the device" are not the same sentence.
+Say plainly which of these a claim rests on. "Compiles for the device",
+"starts on Android" and "works on the phone" are not the same sentence.
 
 ## The checks
 
@@ -79,6 +93,7 @@ and "works on the device" are not the same sentence.
 bun run check          # tsc
 bun run check:vault    # cargo test for the Rust vault
 bun run check:browser  # Playwright, needs a dev server already running
+bun run check:android  # Waydroid, for a change that reaches Android
 ```
 
 `check:browser` drives a real page against `bun run dev` on

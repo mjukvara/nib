@@ -237,6 +237,7 @@ being pointed at, not moved into.
 | `src-tauri/` | the desktop shell |
 | `src-tauri/gen/android` | the phone's Gradle project, generated but committed |
 | `test/browser.ts` | checks that need real layout |
+| `test/android.ts` | the app starting on Android, in Waydroid |
 
 `src-tauri/vault` deliberately has no dependencies and no Tauri: it holds the
 part worth testing, and it can be tested without the system libraries above.
@@ -247,4 +248,5 @@ part worth testing, and it can be tested without the system libraries above.
 bun run check          # types
 bun run check:vault    # the Rust vault
 bun run check:browser  # against a running dev server
+bun run check:android  # starts the app in Waydroid
 ```

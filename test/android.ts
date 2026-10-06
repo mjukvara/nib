@@ -1,0 +1,200 @@
+/**
+ * The Android check: build the app for Waydroid, install it, start it, and
+ * see that it is up and has not crashed.
+ *
+ * Waydroid is a container rather than a virtual machine, so it runs on a
+ * host where the emulator cannot. It is x86_64, so this builds for x86_64,
+ * not for the phone: it answers "starts on Android", and what the app feels
+ * like on a phone is still the phone's to answer.
+ *
+ *   bun run check:android              # NIB_APK=<signed apk> skips the build
+ *
+ * Needs `waydroid` initialised and `weston`; no root. A Waydroid session this
+ * starts is stopped again at the end. One already running is left running,
+ * but not untouched: the check shows its UI, presses back on whatever is in
+ * front, and clears its crash log.
+ * The screenshot it leaves is named at the end of the run.
+ */
+import { mkdtempSync, writeFileSync } from "node:fs"
+import { createConnection } from "node:net"
+import { tmpdir } from "node:os"
+
+const HOME = process.env.HOME
+process.env.JAVA_HOME ??= `${HOME}/Android/jdk-17.0.20.1+1`
+process.env.ANDROID_HOME ??= `${HOME}/Android/Sdk`
+process.env.NDK_HOME ??= `${HOME}/Android/Sdk/ndk/27.3.13750724`
+// apksigner wants `java` on PATH, not merely in JAVA_HOME.
+process.env.PATH = `${process.env.JAVA_HOME}/bin:${HOME}/.cargo/bin:${process.env.PATH}`
+process.env.XDG_RUNTIME_DIR ??= `/run/user/${process.getuid?.()}`
+
+const ADB = `${process.env.ANDROID_HOME}/platform-tools/adb`
+const BUILD_TOOLS = `${process.env.ANDROID_HOME}/build-tools/35.0.0`
+/** Where Waydroid's adb listens. `waydroid status` often says UNKNOWN. */
+const DEVICE = process.env.WAYDROID_ADB ?? "192.168.240.112:5555"
+const PACKAGE = "org.dlon.nib"
+const ACTIVITY = `${PACKAGE}/.MainActivity`
+/** Waydroid shows its UI on this compositor, which no one has to look at. */
+const SOCKET = "wayland-ops"
+const OUT = mkdtempSync(`${tmpdir()}/nib-android-`)
+
+const failures: string[] = []
+const check = (ok: boolean, label: string, detail = "") => {
+  console.log(`${ok ? "ok  " : "FAIL"}  ${label}${detail && `  ${detail}`}`)
+  if (!ok) failures.push(label)
+}
+
+/** Runs a command to the end and hands back its output; throws if it fails. */
+const run = (cmd: string[], env: Record<string, string> = {}) => {
+  const result = Bun.spawnSync(cmd, { env: { ...process.env, ...env }, stderr: "pipe" })
+  const out = result.stdout.toString()
+  if (result.exitCode !== 0)
+    throw new Error(`${cmd.join(" ")} exited ${result.exitCode}\n${out}${result.stderr.toString()}`)
+  return out
+}
+const adb = (...args: string[]) => run([ADB, "-s", DEVICE, ...args])
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+const waitFor = async (what: string, seconds: number, ready: () => boolean | Promise<boolean>) => {
+  for (const until = Date.now() + seconds * 1000; Date.now() < until; await sleep(1000))
+    if (await ready()) return
+  throw new Error(`gave up waiting for ${what} after ${seconds}s`)
+}
+
+/** What this started, to be stopped on the way out, however that comes. */
+const started: { weston?: Bun.Subprocess; ui?: Bun.Subprocess; session?: boolean } = {}
+const stop = () => {
+  started.ui?.kill()
+  if (started.session) Bun.spawnSync(["waydroid", "session", "stop"])
+  // By pid: a pattern for weston would match more than this one.
+  started.weston?.kill()
+}
+process.on("exit", stop)
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const)
+  process.on(signal, () => process.exit(code))
+
+/** The release build, for x86_64, aligned and signed with the debug keystore. */
+const build = () => {
+  console.log("building for x86_64, three to four minutes")
+  const tauri = Bun.spawnSync(["bun", "run", "tauri", "android", "build", "--apk", "--target", "x86_64"], {
+    env: { ...process.env, RUSTFLAGS: "-C strip=symbols" },
+    stdout: "inherit",
+    stderr: "inherit",
+  })
+  if (tauri.exitCode !== 0) throw new Error(`the build exited ${tauri.exitCode}`)
+  const unsigned =
+    "src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk"
+  const aligned = `${OUT}/aligned.apk`
+  const signed = `${OUT}/nib-x86_64.apk`
+  run([`${BUILD_TOOLS}/zipalign`, "-f", "-p", "4", unsigned, aligned])
+  run([
+    `${BUILD_TOOLS}/apksigner`, "sign",
+    "--ks", `${HOME}/.android/debug.keystore`, "--ks-pass", "pass:android",
+    "--ks-key-alias", "androiddebugkey", "--key-pass", "pass:android",
+    "--out", signed, aligned,
+  ])
+  return signed
+}
+
+/**
+ * Whether a compositor answers on the socket. The file alone says nothing:
+ * a weston killed outright leaves it behind, and Waydroid cannot start on it.
+ */
+const westonUp = () =>
+  new Promise<boolean>((resolve) => {
+    const socket = createConnection(`${process.env.XDG_RUNTIME_DIR}/${SOCKET}`)
+    socket.once("connect", () => (socket.destroy(), resolve(true)))
+    socket.once("error", () => resolve(false))
+  })
+
+const sessionRunning = () => /Session:\s*RUNNING/.test(run(["waydroid", "status"]))
+
+/**
+ * A headless weston, a Waydroid session on it, and its UI shown. Without a
+ * window showing, Waydroid freezes the container and adb calls it offline.
+ */
+const startWaydroid = async () => {
+  const display = { WAYLAND_DISPLAY: SOCKET }
+  if (!(await westonUp())) {
+    started.weston = Bun.spawn(
+      ["weston", "--backend=headless", "--width=1080", "--height=2000", `--socket=${SOCKET}`],
+      { stdout: "ignore", stderr: "ignore" },
+    )
+    await waitFor("weston", 20, westonUp)
+  }
+  if (!sessionRunning()) {
+    started.session = true
+    Bun.spawn(["waydroid", "session", "start"], {
+      env: { ...process.env, ...display },
+      stdout: "ignore",
+      stderr: "ignore",
+    })
+    await waitFor("the Waydroid session", 120, sessionRunning)
+  }
+  started.ui = Bun.spawn(["waydroid", "show-full-ui"], {
+    env: { ...process.env, ...display },
+    stdout: "ignore",
+    stderr: "ignore",
+  })
+  await waitFor("Android to boot", 180, () => {
+    Bun.spawnSync([ADB, "connect", DEVICE])
+    const boot = Bun.spawnSync([ADB, "-s", DEVICE, "shell", "getprop", "sys.boot_completed"])
+    return boot.exitCode === 0 && boot.stdout.toString().trim() === "1"
+  })
+  // A "USB debugging" prompt left in front would take the launch's place.
+  adb("shell", "input", "keyevent", "KEYCODE_BACK")
+}
+
+const apk = process.env.NIB_APK ?? build()
+await startWaydroid()
+
+adb("install", "-r", apk)
+// What an earlier run left in the app's data is not the change under test:
+// the app asks for storage once ever and remembers having asked, for one.
+adb("shell", "pm", "clear", PACKAGE)
+// Granted up front, as on the owner's phone: without it the app opens
+// Android's settings for it, and that, not nib, is what is in front.
+adb("shell", "appops", "set", PACKAGE, "MANAGE_EXTERNAL_STORAGE", "allow")
+adb("shell", "am", "force-stop", PACKAGE)
+// The notification shade can be down from an earlier session, and it sits
+// over the app with nib still counted as resumed.
+adb("shell", "cmd", "statusbar", "collapse")
+adb("logcat", "-b", "crash", "-c")
+const launch = adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+check(/Status: ok/.test(launch), "the activity starts", launch.trim().split("\n").join("; "))
+
+// Long enough for the webview to load the front end and the vault to be read,
+// which is where a crash after a clean start would come from.
+await sleep(8000)
+
+const resumed = adb("shell", "dumpsys", "activity", "activities")
+  .split("\n")
+  .find((line) => line.includes("topResumedActivity"))
+  ?.trim() ?? ""
+check(resumed.includes(ACTIVITY), "nib is the resumed activity", resumed)
+const focus = adb("shell", "dumpsys", "window")
+  .split("\n")
+  .find((line) => line.includes("mCurrentFocus"))
+  ?.trim() ?? ""
+check(focus.includes(`${PACKAGE}/`), "and its window is the one in front", focus)
+check(Bun.spawnSync([ADB, "-s", DEVICE, "shell", "pidof", PACKAGE]).exitCode === 0, "and its process is alive")
+
+// The webview hands its page to accessibility, so the front end having drawn
+// shows there: the path bar's button for the switcher, by its label. The
+// webview only builds that tree once something asks for it, so the first
+// dump or two come back with the page empty.
+const UI_DUMP = "/sdcard/nib-check-ui.xml"
+const drawn = await waitFor("the editor in the accessibility tree", 30, () => {
+  Bun.spawnSync([ADB, "-s", DEVICE, "shell", "uiautomator", "dump", UI_DUMP])
+  const ui = Bun.spawnSync([ADB, "-s", DEVICE, "shell", "cat", UI_DUMP]).stdout.toString()
+  return ui.includes('content-desc="Open a note"')
+}).then(() => true, () => false)
+Bun.spawnSync([ADB, "-s", DEVICE, "shell", "rm", "-f", UI_DUMP])
+check(drawn, "the editor has drawn")
+const crashes = adb("logcat", "-d", "-b", "crash").trim()
+check(crashes === "", "nothing in the crash log", crashes.split("\n").slice(0, 5).join("; "))
+
+const shot = `${OUT}/nib.png`
+writeFileSync(shot, Bun.spawnSync([ADB, "-s", DEVICE, "exec-out", "screencap", "-p"]).stdout)
+console.log(`\nscreenshot: ${shot}`)
+
+console.log(failures.length ? `${failures.length} failing` : "all checks passed")
+process.exit(failures.length ? 1 : 0)
