@@ -395,6 +395,16 @@ In order, each answering one risk:
       is drawn from, so any read or write that waited on the disk stopped
       the editor. They run on a thread pool now.
 
+      A cause that grows with the vault rather than the note: the
+      backlinks under the tree resolved every link in the vault by
+      searching the list of notes, twice for a link by name, on every
+      redraw of the tree. A save comes back from the watcher as a change,
+      and that redraws the tree three times. 200 notes with 1000 links was
+      80ms a redraw, 1000 with 5000 was 1.3s, 2000 with 20000 was ten
+      seconds. Links are now resolved through a map built once per index,
+      a few milliseconds at any of those sizes. Whether this is the
+      freeze depends on how big the vault is it happens in.
+
 ## Desktop app
 - [x] Add Ctrl-F. Find within the note, which is CodeMirror's search
       underneath and the app's own panel over it: the matching, the
