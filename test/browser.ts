@@ -241,6 +241,121 @@ check(
   "a fenced block shows its language",
   JSON.stringify(langLabel),
 )
+
+// Tables, rules and fences are rebuilt only where a change can have reached
+// them, so after every change they must still be what building the whole
+// note again makes. First a few changes that reach beyond themselves, then
+// runs of random ones over a note full of such blocks, which is how the ways
+// it can go wrong were found. The states are made here and never shown, so
+// no note is touched.
+const blockDrift = await page.evaluate(async () => {
+  // Through a variable, so that `tsc` leaves alone a path only the dev
+  // server can resolve.
+  const blocksModule = "/src/blocks.ts"
+  const { blockField, buildBlocks } = await import(blocksModule)
+  const view = (window as any).__view
+  const shape = (set: any) => {
+    const out: string[] = []
+    set.between(0, 1e9, (from: number, to: number, deco: any) => {
+      out.push(`${from}-${to} ${deco.spec.widget?.constructor.name ?? "hidden"}`)
+    })
+    return out.join(", ")
+  }
+  const bad: string[] = []
+  const compare = (state: any, label: string) => {
+    const kept = shape(state.field(blockField))
+    const built = shape(buildBlocks(state))
+    if (kept !== built) bad.push(`${label}: ${kept} vs ${built}`)
+  }
+
+  const blocks = [
+    "| a | b |\n|---|---|\n| 1 | 2 |\n| 3 | 4 |\n",
+    "> | q | r |\n> |---|---|\n> | 5 | 6 |\n",
+    "```js\nlet a = 1\n```\n",
+    "---\n",
+    "- item\n\n  ```\n  code\n  ```\n",
+    "| x | y |\n|---|---|\n| 7 | 8 |\n",
+  ].join("\n")
+  // `‸` marks the cursor. At the end of the note it is away from every block,
+  // so they are all rendered; inside one, that one shows as source.
+  const note = (text: string) => {
+    const doc = text.replace("‸", "")
+    return view.state.update({
+      changes: { from: 0, to: view.state.doc.length, insert: doc },
+      selection: { anchor: text.indexOf("‸") },
+    }).state
+  }
+  const cases: [string, string, string, string][] = [
+    // [what, the note with the cursor, text to put a line in front of, the line]
+    ["a fence opened above the rest", `${blocks}‸`, "---\n", "```"],
+    ["dashes under a table", `${blocks}‸`, "\n> | q", "---"],
+    // The half above the cursor is rendered again, touching neither the
+    // change nor the cursor.
+    ["a table split", blocks.replace("| 3 |", "| ‸3 |"), "| 3 | 4 |", ""],
+    // The fence after it now closes, and the table after that is a table.
+    ["a fence closed", `\`\`\`\nopen\n\n${blocks}‸`, "\n| a |", "```"],
+    // The new fence closes on the next one's opening line, so that one's
+    // closing line opens a fence over the tables after it: past the change
+    // and past every block it was in, before and after.
+    ["a fence opened above a closed one", `x\n\n\`\`\`\ncode\n\`\`\`\n\n${blocks}‸`, "x\n", "```"],
+  ]
+  for (const [label, text, before, line] of cases) {
+    const state = note(text)
+    const at = state.doc.toString().indexOf(before)
+    compare(state, `${label}, before`)
+    compare(state.update({ changes: { from: at, insert: `${line}\n` } }).state, label)
+  }
+
+  // Seeded, so a failure comes back the same. The high bits: the low ones of
+  // this generator repeat every few calls.
+  let seed = 1
+  const random = (n: number) => {
+    seed = (seed * 1103515245 + 12345) % 2147483648
+    return Math.floor((seed / 2147483648) * n)
+  }
+  const pieces = ["```", "\n```\n", "|", "| x | y |\n|---|---|\n", "---", "\n", "x", "- ", "> ", "\n\n", "~~~"]
+  const roadmap = view.state.doc.toString().slice(0, 4000)
+  for (let round = 0; round < 10; round++) {
+    let state = note(`${blocks}${roadmap}‸${blocks}`)
+    for (let step = 0; step < 150; step++) {
+      const pos = random(state.doc.length + 1)
+      let spec: any
+      switch (random(5)) {
+        case 0:
+          spec = { changes: { from: pos, insert: pieces[random(pieces.length)] } }
+          break
+        case 4: {
+          // Two changes at once, as a paste or a command can make.
+          const other = random(state.doc.length + 1)
+          const [first, second] = pos < other ? [pos, other] : [other, pos]
+          spec = {
+            changes: [
+              { from: first, insert: pieces[random(pieces.length)] },
+              { from: second, to: Math.min(state.doc.length, second + random(30)) },
+            ],
+          }
+          break
+        }
+        case 1:
+          spec = { changes: { from: pos, to: Math.min(state.doc.length, pos + random(30)) } }
+          break
+        case 2:
+          spec = { selection: { anchor: pos } }
+          break
+        default:
+          spec = { selection: { anchor: pos, head: Math.min(state.doc.length, pos + random(200)) } }
+      }
+      state = state.update(spec).state
+      compare(state, `random change ${round}.${step}`)
+    }
+  }
+  return bad
+})
+check(
+  blockDrift.length === 0,
+  "tables, rules and fences rebuilt in part match a whole build",
+  blockDrift.slice(0, 2).join(" | "),
+)
 // Only rendered lines exist in the DOM, so scroll to a list before looking
 // for one.
 await page.evaluate(() => {

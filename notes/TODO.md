@@ -435,9 +435,15 @@ In order, each answering one risk:
       against a running dev server.
 - [ ] No coverage of the decoration builder itself. It needs an
       `EditorView`, so it would have to be split from the view first.
-- [ ] `blocks.ts` walks the whole syntax tree on every keystroke. A
-      StateField has no viewport to restrict it to, so this needs a real
-      answer before large notes.
+- [x] `blocks.ts` walks the whole syntax tree on every keystroke. A
+      StateField has no viewport to restrict it to, so instead it rebuilds
+      only the blocks a change can have reached: those the edit and the
+      selection touch, before and after, and those after the edit up to
+      the first top-level block both trees agree on, since an opening
+      fence reparses everything below it. On a 6400-line note that took a
+      keystroke from 1.8ms to about 1ms of state update, against 0.7ms with
+      no block preview at all, and a cursor move from 1.1ms to 0.03ms. The
+      browser checks compare it against a whole build after random edits.
 - [ ] Image URLs resolve against the page, not against the note, so images
       break as soon as notes live in subfolders.
 
