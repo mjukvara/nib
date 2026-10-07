@@ -111,6 +111,12 @@ CI runs the same three on every pull request and every push to `main`, from
 `.github/workflows/checks.yml`. It is a second opinion on a clean machine,
 not a replacement for running them here first.
 
+`.github/workflows/apk.yml` builds the phone's APK, release and aarch64 as
+above, on every pull request and every push to `main` and `next`, and keeps
+it as the run's `nib-apk` download. It is signed with the keystore in the
+`ANDROID_KEYSTORE` secret (base64) when that is set, and left unsigned, with
+`-unsigned` in its name, when it is not.
+
 ## Traps met already
 
 - `pkill -f vite` matches the shell running it, and kills that instead. Kill

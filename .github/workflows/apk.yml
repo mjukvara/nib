@@ -1,0 +1,67 @@
+# The phone's APK, built the way CLAUDE.md builds it -- release, aarch64,
+# stripped -- and kept as a download on every run. Signed with the keystore in
+# the ANDROID_KEYSTORE secret, so it installs over the APKs already on the
+# phone; without that secret, as on a pull request from a fork, the APK is left
+# unsigned and named so.
+name: apk
+
+on:
+  pull_request:
+  push:
+    branches: [main, next]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apk-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.13
+      - run: bun install --frozen-lockfile
+      # The runner already has the JDK, NDK and build-tools CLAUDE.md names.
+      # They are named here by version rather than taken as the image's
+      # defaults, so a new image fails the build instead of changing it.
+      - run: |
+          rustup target add aarch64-linux-android
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.3.13750724" >> "$GITHUB_ENV"
+          echo "BUILD_TOOLS=$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_ENV"
+      - run: bun run tauri android build --apk --target aarch64
+        env:
+          RUSTFLAGS: -C strip=symbols
+      - name: sign
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          # On a pull request, github.sha is GitHub's merge commit, which is on
+          # no branch; the PR's own head names the APK instead.
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          unsigned=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
+          name=nib-${SHA::7}
+          mkdir apk
+          if [ -z "$ANDROID_KEYSTORE" ]; then
+            cp "$unsigned" "apk/$name-unsigned.apk"
+            exit 0
+          fi
+          echo "$ANDROID_KEYSTORE" | base64 -d > "$RUNNER_TEMP/debug.keystore"
+          "$BUILD_TOOLS/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/aligned.apk"
+          PATH="$JAVA_HOME/bin:$PATH" "$BUILD_TOOLS/apksigner" sign \
+            --ks "$RUNNER_TEMP/debug.keystore" --ks-pass pass:android \
+            --ks-key-alias androiddebugkey --key-pass pass:android \
+            --out "apk/$name.apk" "$RUNNER_TEMP/aligned.apk"
+          rm -f "$RUNNER_TEMP/debug.keystore" "$RUNNER_TEMP/aligned.apk" apk/*.idsig
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nib-apk
+          path: apk/
+          if-no-files-found: error
