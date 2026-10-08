@@ -224,6 +224,13 @@ function render() {
       tab.addEventListener("mousedown", (event) => {
         if (event.button === 1) event.preventDefault()
       })
+      // Middle click closes, as it does on a tab anywhere else -- on the
+      // whole tab, its `×` included, not only on the name.
+      tab.addEventListener("auxclick", (event) => {
+        if (event.button !== 1) return
+        event.preventDefault()
+        options?.onClose(path)
+      })
       tab.addEventListener("pointerdown", (event) => beginDrag(event, tab, path))
       tab.addEventListener("pointermove", dragTo)
       tab.addEventListener("pointerup", () => endDrag(true))
@@ -239,12 +246,6 @@ function render() {
       label.addEventListener("click", () => {
         if (dragged) return
         options?.onSelect(path)
-      })
-      // Middle click closes, as it does on a tab anywhere else.
-      label.addEventListener("auxclick", (event) => {
-        if (event.button !== 1) return
-        event.preventDefault()
-        options?.onClose(path)
       })
 
       const close = document.createElement("button")

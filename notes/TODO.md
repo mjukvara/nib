@@ -376,7 +376,9 @@ In order, each answering one risk:
 - [ ] alt-arrow: back or forward (like mouse buttons)
 - [ ] Show mtime somewhere
 - [ ] Middle click scroll. (like FF autoscroll)
-- [ ] Tabs: Middle click to close.
+- [x] Tabs: Middle click to close. Anywhere on the tab, its `×` included;
+      it had only been the name. The name already closed on a middle click,
+      in the desktop app's WebKitGTK as well as in a browser.
 - [x] Reload note and new files/dirs if edited elsewhere.
 - [ ] Sidebar: New directory when right-clicking on directory (or free area if root).
 - [ ] Maybe: Fancier Ctrl-Tab. Works the same, but shows miniature windows -- over more than one row when there are enough of them -- and arrow keys pick one too. Unsure about this one: it might just be annoying.

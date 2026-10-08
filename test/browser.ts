@@ -1372,6 +1372,29 @@ check(
     "and does not paste into the note",
   )
 
+  // On its `×` as well as on its name. A tab from the tree to close, so the
+  // strip keeps the tabs the checks after this one rearrange.
+  // Waits on the tab itself rather than a fixed time, which is what made the
+  // rename checks flaky on CI.
+  const spareTab = page.locator(".nib-tab", {
+    has: page.locator(".nib-tab-label", { hasText: "test2" }),
+  })
+  await page.locator(".nib-tree-file", { hasText: "test2" }).first().click({ button: "middle" })
+  await spareTab.waitFor({ timeout: 3000 }).catch(() => null)
+  const withSpare = await names()
+  const spareClose = (await spareTab.locator(".nib-tab-close").boundingBox())!
+  await page.mouse.click(spareClose.x + spareClose.width / 2, spareClose.y + spareClose.height / 2, {
+    button: "middle",
+  })
+  await spareTab.waitFor({ state: "detached", timeout: 3000 }).catch(() => null)
+  check(
+    withSpare.includes("test2") &&
+      (await names()).length === withSpare.length - 1 &&
+      !(await names()).includes("test2"),
+    "middle click on a tab's close button closes it too",
+    `${JSON.stringify(withSpare)} -> ${JSON.stringify(await names())}`,
+  )
+
   // The keys: the history ones, shifted, carry the tab showing with them.
   // The editor is where these had to be taken from -- it binds `Alt-Arrow`
   // to moving by syntax node, and the shifted pair to selecting by it, so a
