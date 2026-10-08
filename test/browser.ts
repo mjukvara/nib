@@ -1209,6 +1209,7 @@ check(
 )
 
 const beforeMiddle = (await page.locator(".nib-tab-label").allTextContents()).length
+const beforeMiddleHash = decodeURIComponent(page.url().split("#")[1] ?? "")
 await page.locator(".nib-tree-file", { hasText: "test2" }).first().click({ button: "middle" })
 await page.waitForTimeout(600)
 check(
@@ -1218,19 +1219,45 @@ check(
 )
 
 // Alt-Left and Alt-Right walk the notes that have been opened, one step at
-// a time -- a browser acts on the side buttons itself, so claiming the event
-// is what keeps a single press from moving two.
+// a time.
 const hashNow = () => decodeURIComponent(page.url().split("#")[1] ?? "")
 const beforeAlt = hashNow()
 await page.locator(".cm-content").click()
 await page.keyboard.press("Alt+ArrowLeft")
 await page.waitForTimeout(600)
 const wentBack = hashNow()
-check(wentBack !== beforeAlt, "alt-left goes back", `${beforeAlt} -> ${wentBack}`)
+check(wentBack === beforeMiddleHash, "alt-left goes back one note", `${beforeAlt} -> ${wentBack}, expected ${beforeMiddleHash}`)
 
 await page.keyboard.press("Alt+ArrowRight")
 await page.waitForTimeout(600)
 check(hashNow() === beforeAlt, "alt-right comes forward again", `${hashNow()} vs ${beforeAlt}`)
+
+// The side buttons, pressed for real: Playwright's mouse has no such
+// buttons, but the protocol under it does, and with them the browser's own
+// going back, which is what claiming the release keeps from adding a step.
+const cdp = await page.context().newCDPSession(page)
+const sideBox = (await page.locator(".cm-content").boundingBox())!
+const sidePress = async (button: "back" | "forward") => {
+  const at = { x: sideBox.x + 40, y: sideBox.y + 40, button, clickCount: 1 }
+  await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", ...at })
+  await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at })
+  await page.waitForTimeout(600)
+}
+// Forward first, from two notes back, so that a second step would have
+// somewhere to go. Each press starts from where the keys put it.
+for (const _ of [1, 2]) {
+  await page.keyboard.press("Alt+ArrowLeft")
+  await page.waitForTimeout(600)
+}
+await sidePress("forward")
+check(hashNow() === beforeMiddleHash, "the forward button comes forward one note", `${hashNow()} vs ${beforeMiddleHash}`)
+await page.keyboard.press("Alt+ArrowRight")
+await page.waitForTimeout(600)
+await sidePress("back")
+check(hashNow() === beforeMiddleHash, "the back button goes back one note", `${beforeAlt} -> ${hashNow()}, expected ${beforeMiddleHash}`)
+await page.keyboard.press("Alt+ArrowRight")
+await page.waitForTimeout(600)
+await cdp.detach()
 
 // Going back reuses the tab showing, or the one already holding the note.
 const beforeBack = await page.locator(".nib-tab-label").allTextContents()

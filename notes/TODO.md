@@ -373,7 +373,10 @@ In order, each answering one risk:
       claims it on its rows -- `auxclick` alone is too late, and the
       primary selection was pasted into the note while the tab closed.
 - [ ] Resizeable sidebar.
-- [ ] alt-arrow: back or forward (like mouse buttons)
+- [x] alt-arrow: back or forward (like mouse buttons). The keys were
+      already there, one note a press. The buttons were not: in a browser a
+      press went three notes, once for the press, once for the `auxclick`
+      and once by the browser itself. Only the release moves now.
 - [ ] Show mtime somewhere
 - [ ] Middle click scroll. (like FF autoscroll)
 - [x] Tabs: Middle click to close. Anywhere on the tab, its `×` included;

@@ -1135,18 +1135,22 @@ async function main() {
   // Going back is navigation like any other: it belongs in the tab that is
   // showing, or in the one already holding that note. Without this it
   // arrived at `showNote` with no tab decided and opened a new one.
-  // The mouse's side buttons. A browser acts on these itself, so the event
-  // has to be claimed or the history moves two steps at once; a webview
-  // does not, which is the case this exists for.
+  // The mouse's side buttons. A browser acts on these itself, on the
+  // release, so the release is claimed or the history moves two steps at
+  // once; a webview does not, which is the case this exists for. One press
+  // is a `mousedown`, a `mouseup` and an `auxclick`, and only the `mouseup`
+  // moves: acting on the other two as well went three notes back.
   const SIDE_BACK = 3
   const SIDE_FORWARD = 4
   const sideButton = (event: MouseEvent) => {
     if (event.button !== SIDE_BACK && event.button !== SIDE_FORWARD) return
     event.preventDefault()
+    if (event.type !== "mouseup") return
     if (event.button === SIDE_BACK) window.history.back()
     else window.history.forward()
   }
   window.addEventListener("mousedown", sideButton)
+  window.addEventListener("mouseup", sideButton)
   window.addEventListener("auxclick", sideButton)
 
   window.addEventListener("hashchange", () => {
