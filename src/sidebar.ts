@@ -212,6 +212,85 @@ function toggleButton(): HTMLButtonElement {
 }
 
 /**
+ * How wide the panel was dragged, in pixels; `null` is the stylesheet's
+ * 15rem. Like whether it is showing, this is about the window, not a vault.
+ */
+const WIDTH_KEY = "md:sidebar:width"
+/** Narrower than this and a tree three folders deep is all ellipses. */
+const MIN_WIDTH_PX = 160
+/** Wider than this and the note is what is beside the tree, not the other way round. */
+const MAX_WIDTH_SHARE = 0.5
+
+const storedWidth = readStored<unknown>(WIDTH_KEY, null)
+// Anything else would make the stylesheet's value invalid, and the panel lose its width.
+let width = typeof storedWidth === "number" && Number.isFinite(storedWidth) ? storedWidth : null
+
+/**
+ * The width as CSS. Capped at half the window there rather than when it is
+ * stored, so a window made smaller later gives up tree before note, and
+ * gets the width back when it grows again.
+ */
+function applyWidth() {
+  const root = document.documentElement.style
+  const value = width === null ? "" : `min(${width}px, ${MAX_WIDTH_SHARE * 100}vw)`
+  // Laid out again on every save otherwise, for a width that has not moved.
+  if (root.getPropertyValue("--sidebar-width") === value) return
+  if (value) root.setProperty("--sidebar-width", value)
+  else root.removeProperty("--sidebar-width")
+}
+
+const RESIZE_ID = "sidebar-resize"
+
+/**
+ * The strip along the panel's edge that drags it wider or narrower, created
+ * once like the button. Outside `#sidebar`, which is rebuilt on every save.
+ * A double click puts the width back to where it started.
+ */
+function resizeHandle(): HTMLElement {
+  const existing = document.querySelector<HTMLElement>(`#${RESIZE_ID}`)
+  if (existing) return existing
+
+  const handle = document.createElement("div")
+  handle.id = RESIZE_ID
+  handle.title = "Drag to resize the file tree, double-click to reset it"
+
+  let from: { x: number; width: number } | null = null
+  handle.addEventListener("pointerdown", (event) => {
+    if (event.button !== 0) return
+    event.preventDefault()
+    const panel = document.querySelector<HTMLElement>("#sidebar")
+    from = { x: event.clientX, width: panel?.getBoundingClientRect().width ?? MIN_WIDTH_PX }
+    // The handle is all there is to press, so there is no click elsewhere
+    // for the capture to misdeliver.
+    handle.setPointerCapture(event.pointerId)
+    handle.classList.add("is-dragging")
+    document.body.classList.add("nib-resizing-sidebar")
+  })
+  handle.addEventListener("pointermove", (event) => {
+    if (!from) return
+    const wanted = from.width + event.clientX - from.x
+    width = Math.round(Math.min(Math.max(wanted, MIN_WIDTH_PX), window.innerWidth * MAX_WIDTH_SHARE))
+    applyWidth()
+  })
+  const end = () => {
+    if (!from) return
+    from = null
+    handle.classList.remove("is-dragging")
+    document.body.classList.remove("nib-resizing-sidebar")
+    writeStored(WIDTH_KEY, width)
+  }
+  handle.addEventListener("pointerup", end)
+  handle.addEventListener("pointercancel", end)
+  handle.addEventListener("dblclick", () => {
+    width = null
+    writeStored(WIDTH_KEY, width)
+    applyWidth()
+  })
+  document.body.appendChild(handle)
+  return handle
+}
+
+/**
  * Reserve the sidebar's space before anything else is laid out.
  *
  * The tree's contents arrive with the note index, which is a fetch away. If
@@ -222,6 +301,8 @@ export function applySidebarLayout() {
   document.body.classList.toggle("nib-with-sidebar", visible)
   const host = document.querySelector<HTMLElement>("#sidebar")
   if (host) host.hidden = !visible
+  applyWidth()
+  resizeHandle()
 
   const button = toggleButton()
   button.classList.toggle("is-open", visible)

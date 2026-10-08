@@ -864,6 +864,96 @@ try {
   await page.locator("#sidebar-toggle").click()
   await page.waitForTimeout(300)
 
+  // Its edge drags it wider and narrower, and the note, the tabs and the
+  // path along the top move with it.
+  const sidebarWidth = async () => Math.round((await page.locator("#sidebar").boundingBox())?.width ?? 0)
+  const dragEdge = async (by: number) => {
+    const edge = (await page.locator("#sidebar-resize").boundingBox())!
+    const x = edge.x + edge.width / 2
+    const y = edge.y + edge.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + by / 2, y)
+    await page.mouse.move(x + by, y)
+    await page.mouse.up()
+    await page.waitForTimeout(150)
+  }
+  const startWidth = await sidebarWidth()
+  const handleBox = await page.locator("#sidebar-resize").boundingBox()
+  check(
+    !!handleBox && Math.abs(handleBox.x + handleBox.width / 2 - startWidth) <= 1,
+    "the sidebar's edge has a handle on it",
+    `handle at ${handleBox?.x}, sidebar ${startWidth}px`,
+  )
+  // A second note in a tab of its own, so the strip is there to follow.
+  await page.locator(".nib-tree-file").filter({ hasText: /^test2$/ }).first().click({ modifiers: ["Control"] })
+  await page.waitForTimeout(600)
+  await dragEdge(100)
+  const widened = await sidebarWidth()
+  // A bar that is hidden has no position to check.
+  const besideIt = await page.evaluate(() => {
+    const left = (id: string) => {
+      const bar = document.querySelector<HTMLElement>(id)
+      return bar && !bar.hidden ? bar.getBoundingClientRect().left : null
+    }
+    return {
+      note: parseFloat(getComputedStyle(document.body).paddingLeft),
+      path: left("#note-path"),
+      tabs: left("#tabs"),
+      toggle: document.querySelector("#sidebar-toggle")!.getBoundingClientRect().right,
+    }
+  })
+  check(Math.abs(widened - startWidth - 100) <= 1, "dragging its edge widens the sidebar", `${startWidth}px -> ${widened}px`)
+  check(
+    Math.round(besideIt.note) === widened &&
+      besideIt.tabs !== null &&
+      [besideIt.path, besideIt.tabs].every((left) => left === null || Math.round(left) === widened) &&
+      besideIt.toggle <= widened,
+    "the note, the tabs and the path move over with it",
+    JSON.stringify({ widened, ...besideIt }),
+  )
+  check(
+    !(await page.evaluate(() => document.body.classList.contains("nib-resizing-sidebar"))),
+    "and letting go ends the drag",
+  )
+  await page.locator(".nib-tab.is-active .nib-tab-close").click()
+  await page.waitForTimeout(400)
+  await page.reload({ waitUntil: "networkidle" })
+  await page.waitForSelector(".cm-content")
+  await page.waitForTimeout(600)
+  // Against a width that moved, or the default would pass for one kept.
+  check(
+    widened !== startWidth && (await sidebarWidth()) === widened,
+    "the width survives a reload",
+    `${await sidebarWidth()}px`,
+  )
+  // Both drags stay inside the window, so they test the limits and not
+  // what a browser does with a pointer that has left it.
+  await dragEdge(20 - widened)
+  check((await sidebarWidth()) === 160, "it goes no narrower than 160px", `${await sidebarWidth()}px`)
+  const windowWidth = await page.evaluate(() => window.innerWidth)
+  await dragEdge(windowWidth - 20 - 160)
+  check(
+    (await sidebarWidth()) === Math.round(windowWidth / 2),
+    "and no wider than half the window",
+    `${await sidebarWidth()}px of ${windowWidth}`,
+  )
+  const beforeReset = await sidebarWidth()
+  await page.locator("#sidebar-resize").dblclick()
+  await page.waitForTimeout(150)
+  check(
+    beforeReset !== startWidth &&
+      (await sidebarWidth()) === startWidth &&
+      (await page.evaluate(() => localStorage.getItem("md:sidebar:width"))) === "null",
+    "a double click on the edge puts the width back",
+    `${await sidebarWidth()}px, was ${beforeReset}px`,
+  )
+  await page.locator("#sidebar-toggle").click()
+  await page.waitForTimeout(250)
+  check(!(await page.locator("#sidebar-resize").isVisible()), "the handle goes with the sidebar")
+  await page.locator("#sidebar-toggle").click()
+  await page.waitForTimeout(250)
+
   // A note written into a folder that does not exist yet creates the folder.
   await openSwitcher()
   await page.keyboard.type(`${FOLDER}/nested note`)
@@ -2467,6 +2557,7 @@ try {
     "which is over the note rather than beside it",
     await page.evaluate(() => getComputedStyle(document.body).paddingLeft),
   )
+  check(!(await page.locator("#sidebar-resize").isVisible()), "and a drawer has no edge to drag")
 
   // Opening the tree over the note is a reason to put the keyboard away,
   // and to stop showing a selection in something you are looking away from.

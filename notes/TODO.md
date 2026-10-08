@@ -372,7 +372,12 @@ In order, each answering one risk:
       the press under a middle click is claimed on the tab, as the tree
       claims it on its rows -- `auxclick` alone is too late, and the
       primary selection was pasted into the note while the tab closed.
-- [ ] Resizeable sidebar.
+- [x] Resizeable sidebar. Its right edge drags it between 160px and half
+      the window, and a double click puts it back to 15rem. The width is
+      the window's rather than the vault's, like whether the tree is
+      showing, and is capped when applied rather than when stored, so a
+      window made smaller gives up tree before note. The drawer on a
+      narrow screen keeps its own width and has no edge to drag.
 - [x] alt-arrow: back or forward (like mouse buttons). The keys were
       already there, one note a press. The buttons were not: in a browser a
       press went three notes, once for the press, once for the `auxclick`

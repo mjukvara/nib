@@ -24,6 +24,8 @@
   --code-property: #3b6ea5;
   --code-punctuation: #6f6a62;
   --code-meta: #a8560a;
+  /* Dragged wider or narrower by hand; `sidebar.ts` sets it. */
+  --sidebar-width: 15rem;
   color-scheme: light dark;
 }
 
@@ -391,7 +393,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   left: 0;
   top: 0;
   bottom: 0;
-  width: 15rem;
+  width: var(--sidebar-width);
   box-sizing: border-box;
   display: flex;
   flex-direction: column;
@@ -416,7 +418,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
    attribute stops hiding anything. */
 #sidebar[hidden] { display: none; }
 
-body.nib-with-sidebar { padding-left: 15rem; }
+body.nib-with-sidebar { padding-left: var(--sidebar-width); }
 
 .nib-tree-heading {
   padding: 0 0.5rem 0.6rem;
@@ -489,8 +491,33 @@ body.nib-with-sidebar { padding-left: 15rem; }
 #sidebar-toggle .nib-toggle-fill { display: none; }
 #sidebar-toggle.is-open .nib-toggle-fill { display: inline; }
 
-body.nib-with-sidebar #sidebar-toggle { left: calc(15rem - 2.45rem); }
+body.nib-with-sidebar #sidebar-toggle { left: calc(var(--sidebar-width) - 2.45rem); }
 body.nib-with-sidebar #sidebar { padding-top: calc(2.6rem + var(--inset-top)); }
+
+/* The sidebar's right edge, held and dragged to make the tree wider. A strip
+   astride the border rather than the border itself, which is a pixel wide
+   and hard to catch. */
+#sidebar-resize {
+  display: none;
+  position: fixed;
+  top: 0;
+  bottom: 0;
+  left: calc(var(--sidebar-width) - 3px);
+  width: 6px;
+  z-index: 6;
+  cursor: col-resize;
+  touch-action: none;
+}
+body.nib-with-sidebar #sidebar-resize { display: block; }
+#sidebar-resize:hover,
+#sidebar-resize.is-dragging { background: var(--rule); }
+/* The cursor stays a resize cursor wherever the pointer gets to, and the
+   drag does not select the note on its way. */
+body.nib-resizing-sidebar,
+body.nib-resizing-sidebar * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
 
 /* --- search -------------------------------------------------------------- */
 
@@ -673,7 +700,7 @@ body.nib-with-sidebar #sidebar { padding-top: calc(2.6rem + var(--inset-top)); }
   font-size: 12px;
 }
 #note-path[hidden] { display: none; }
-body.nib-with-sidebar #note-path { left: 15rem; padding-left: 0.9rem; }
+body.nib-with-sidebar #note-path { left: var(--sidebar-width); padding-left: 0.9rem; }
 body.nib-with-tabs #note-path { top: calc(2.3rem + var(--inset-top)); padding-left: 0.9rem; }
 
 /* The bar is fixed, so the note has to start below it. */
@@ -770,7 +797,7 @@ body.nib-with-path.nib-with-tabs { padding-top: calc(4.2rem + var(--inset-top));
 #tabs[hidden] { display: none; }
 
 body.nib-with-tabs { padding-top: calc(2.3rem + var(--inset-top)); }
-body.nib-with-sidebar #tabs { left: 15rem; padding-left: 0.35rem; }
+body.nib-with-sidebar #tabs { left: var(--sidebar-width); padding-left: 0.35rem; }
 
 .nib-tab {
   display: flex;
@@ -1041,6 +1068,8 @@ body.nib-with-sidebar #tabs { left: 15rem; padding-left: 0.35rem; }
     box-shadow: 0 0 2rem rgba(0, 0, 0, 0.28);
   }
   body.nib-with-sidebar { padding-left: 0; }
+  /* A drawer is as wide as the screen allows, not as wide as it was left. */
+  body.nib-with-sidebar #sidebar-resize { display: none; }
   body.nib-with-sidebar #tabs { left: 0; padding-left: 2.8rem; }
   body.nib-with-sidebar #note-path { left: 0; }
   body.nib-with-sidebar #sidebar-toggle { left: calc(min(80vw, 17rem) - 2.45rem); }
