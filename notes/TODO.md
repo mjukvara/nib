@@ -467,8 +467,10 @@ In order, each answering one risk:
 - [ ] `502 kB` bundle, mostly the markdown grammar's embedded HTML
       sublanguage. Trim once it matters.
 - [x] Browser checks in `test/browser.ts` for the layout-dependent
-      behaviour a DOM stub cannot see. Run with `bun run check:browser`
-      against a running dev server.
+      behaviour a DOM stub cannot see. Run with `bun run check:browser`,
+      which serves a copy of `test/vault` on a dev server of its own. That
+      vault's `TODO.md` is this roadmap as it was on 2026-10-10, frozen, so
+      slimming this file does not change what the checks measure.
 - [ ] No coverage of the decoration builder itself. It needs an
       `EditorView`, so it would have to be split from the view first.
 - [x] `blocks.ts` walks the whole syntax tree on every keystroke. A
