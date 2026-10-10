@@ -38,8 +38,8 @@ point: everything else is kept small and out of its way.
 The pictures are of the demo vault in `docs/vault`, and `bun run
 screenshots` takes them again.
 
-The roadmap is `notes/TODO.md`, which is also the file the browser checks
-are run against. Started without a note named, the editor opens the one last
+The roadmap is `notes/TODO.md`; the browser checks run against a copy of it
+in `test/vault`. Started without a note named, the editor opens the one last
 worked in, as long as the vault still has it; failing that a `TODO.md`, and
 failing that the vault's first note by name. Only an empty vault opens
 `TODO.md` as a note that is not there yet.
@@ -272,6 +272,7 @@ being pointed at, not moved into.
 | `src-tauri/` | the desktop shell |
 | `src-tauri/gen/android` | the phone's Gradle project, generated but committed |
 | `test/browser.ts` | checks that need real layout |
+| `test/vault/` | the vault those checks run against, a copy of the roadmap among it |
 | `test/android.ts` | the app starting on Android, in Waydroid |
 | `docs/` | the pictures above, the demo vault they are of, and `screenshots.ts`, which takes them |
 
@@ -283,6 +284,6 @@ part worth testing, and it can be tested without the system libraries above.
 ```sh
 bun run check          # types
 bun run check:vault    # the Rust vault
-bun run check:browser  # against a running dev server
+bun run check:browser  # on a dev server of its own
 bun run check:android  # starts the app in Waydroid
 ```

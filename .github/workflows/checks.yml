@@ -56,13 +56,4 @@ jobs:
           sudo apt-get install -y ripgrep
           bunx playwright install --with-deps chromium
           echo "CHROME_PATH=$(bun -e 'import { chromium } from "playwright"; console.log(chromium.executablePath())')" >> "$GITHUB_ENV"
-      - name: bun run check:browser
-        run: |
-          bun run dev > vite.log 2>&1 &
-          for _ in $(seq 60); do
-            curl -sf http://127.0.0.1:5173/ > /dev/null && break
-            sleep 1
-          done
-          bun run check:browser
-      - if: failure()
-        run: cat vite.log
+      - run: bun run check:browser

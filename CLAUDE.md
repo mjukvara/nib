@@ -1,9 +1,9 @@
 # Working on nib
 
 `README.md` explains what the app is and how it is meant to behave.
-`notes/TODO.md` is the roadmap and the record of decisions -- it is also the
-note the browser checks are run against, so anything added to it changes what
-those checks measure.
+`notes/TODO.md` is the roadmap and the record of decisions. The browser
+checks run against a copy of it as it was on 2026-10-10, in `test/vault`, so
+the roadmap can change without changing what they measure.
 
 `CHANGELOG.md` says what changed, newest first under the day it was made. A
 change adds its line there in the same commit, so dropping the commit drops
@@ -97,16 +97,16 @@ Say plainly which of these a claim rests on. "Compiles for the device",
 ```sh
 bun run check          # tsc
 bun run check:vault    # cargo test for the Rust vault
-bun run check:browser  # Playwright, needs a dev server already running
+bun run check:browser  # Playwright, on a dev server of its own
 bun run check:android  # Waydroid, for a change that reaches Android
 ```
 
-`check:browser` drives a real page against `bun run dev` on
-127.0.0.1:5173 -- start that first, in the background -- and takes about four
-minutes, so background it too. It edits `notes/TODO.md` as it goes and
-compares it at the end, so do not edit that file while it runs, and do not
-edit any source file either: the dev server hot-reloads, and a run that
-picked up an edit halfway through is not a result.
+`check:browser` starts a dev server of its own on 127.0.0.1:5175, on a
+fresh copy of `test/vault`, and drives a real page against it. It takes about
+four minutes, so background it. `notes/` and a `bun run dev` already running
+are left alone. Do not edit any source file while it runs: its server
+hot-reloads too, and a run that picked up an edit halfway through is not a
+result.
 
 Run all three before committing anything that touches the front end. A check
 that fails identically with your work stashed is not yours -- prove it that
