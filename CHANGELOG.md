@@ -7,6 +7,8 @@ line along.
 
 ## 2026-10-10
 
+- CI checks that the desktop app compiles on Linux, and runs the checks
+  on pushes to `next` as well as `main`.
 - `bun run check:browser` starts its own dev server on a copy of a vault
   kept in `test/vault`, instead of needing `bun run dev` and editing the
   notes in `notes/`.
