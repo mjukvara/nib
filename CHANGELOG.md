@@ -7,6 +7,9 @@ line along.
 
 ## 2026-10-10
 
+- `notes/TODO.md` is a short outline of the direction, with the decisions
+  and the rendering check, instead of the whole roadmap. What was done is
+  in this file.
 - On the desktop, links open and "Show in file manager" works through the
   system's own `xdg-open` and `gdbus` (`explorer` on Windows) rather than
   Tauri's opener plugin, which leaves 44 crates out of the Linux build.

@@ -38,11 +38,12 @@ point: everything else is kept small and out of its way.
 The pictures are of the demo vault in `docs/vault`, and `bun run
 screenshots` takes them again.
 
-The roadmap is `notes/TODO.md`; the browser checks run against a copy of it
-in `test/vault`. Started without a note named, the editor opens the one last
-worked in, as long as the vault still has it; failing that a `TODO.md`, and
-failing that the vault's first note by name. Only an empty vault opens
-`TODO.md` as a note that is not there yet.
+`notes/TODO.md` is a short outline of where nib is going; the browser checks
+run against an older, longer copy of it in `test/vault`. Started without a
+note named, the editor opens the one last worked in, as long as the vault
+still has it; failing that a `TODO.md`, and failing that the vault's first
+note by name. Only an empty vault opens `TODO.md` as a note that is not there
+yet.
 
 ## Installing it on a new machine
 
@@ -107,7 +108,7 @@ which Fedora no longer ships in the version AppImages want.
 
 Bundles built here link against this machine's libraries, so they run on
 this distribution and ones no older. Building somewhere older is what makes
-them portable -- see the note in `notes/TODO.md`.
+them portable.
 
 Tauri links against the system webview, which has to be installed first --
 `./install.sh --deps` does this, or by hand on Fedora:
@@ -272,7 +273,7 @@ being pointed at, not moved into.
 | `src-tauri/` | the desktop shell |
 | `src-tauri/gen/android` | the phone's Gradle project, generated but committed |
 | `test/browser.ts` | checks that need real layout |
-| `test/vault/` | the vault those checks run against, a copy of the roadmap among it |
+| `test/vault/` | the vault those checks run against, an older copy of `notes/TODO.md` among it |
 | `test/android.ts` | the app starting on Android, in Waydroid |
 | `docs/` | the pictures above, the demo vault they are of, and `screenshots.ts`, which takes them |
 

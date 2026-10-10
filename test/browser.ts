@@ -36,8 +36,8 @@ const CHROME =
  *
  * Its `TODO.md` is the roadmap as it was on 2026-10-10, kept here rather than
  * read from `notes/`, because rendering every element it holds is the point
- * of it, and the real roadmap is edited and slimmed as the work goes on. The
- * other notes are the ones the checks below click and search for by name.
+ * of it, and the real one in `notes/` has since been slimmed to an outline.
+ * The other notes are the ones the checks below click and search for by name.
  * The copy is named `notes`, as the vault it stands in for, and goes away
  * on the way out, however that comes.
  */

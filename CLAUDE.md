@@ -1,9 +1,11 @@
 # Working on nib
 
 `README.md` explains what the app is and how it is meant to behave.
-`notes/TODO.md` is the roadmap and the record of decisions. The browser
-checks run against a copy of it as it was on 2026-10-10, in `test/vault`, so
-the roadmap can change without changing what they measure.
+`notes/TODO.md` is a short outline of the direction, the decisions not to
+relitigate, and a rendering check; change it only when the direction does.
+The detailed roadmap is kept outside the repository. The browser checks run
+against a copy of the file as it was on 2026-10-10, in `test/vault`, so it
+can change without changing what they measure.
 
 `CHANGELOG.md` says what changed, newest first under the day it was made. A
 change adds its line there in the same commit, so dropping the commit drops
