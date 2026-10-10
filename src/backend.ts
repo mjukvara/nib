@@ -217,11 +217,13 @@ export function loadLinks(): Promise<LinkMap> {
  *
  * In the app there is nowhere else for it to go: navigating would replace
  * the editor with the website, and a new window would be another webview
- * rather than a browser. In a browser `newTab` decides, as it does for any
- * other link.
+ * rather than a browser. A phone hands it to another app through the opener
+ * plugin; a desktop through the shell's own `open_url`. In a browser `newTab`
+ * decides, as it does for any other link.
  */
 export async function openExternal(url: string, newTab: boolean): Promise<void> {
-  if (desktop) return openUrl(url)
+  if (desktop && android) return openUrl(url)
+  if (desktop) return invoke("open_url", { url })
   if (newTab) window.open(url, "_blank", "noopener,noreferrer")
   else location.href = url
 }

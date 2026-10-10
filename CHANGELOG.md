@@ -7,6 +7,10 @@ line along.
 
 ## 2026-10-10
 
+- On the desktop, links open and "Show in file manager" works through the
+  system's own `xdg-open` and `gdbus` (`explorer` on Windows) rather than
+  Tauri's opener plugin, which leaves 44 crates out of the Linux build.
+  The phone still opens links through the plugin.
 - CI checks that the desktop app compiles on Linux, and runs the checks
   on pushes to `next` as well as `main`.
 - `bun run check:browser` starts its own dev server on a copy of a vault

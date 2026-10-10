@@ -26,6 +26,8 @@ use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
 use tauri::{AppHandle, Emitter, Manager, State};
 
+mod system;
+
 /// The open vault, where to remember it, and the watch on it.
 struct Notes {
     vault: Mutex<Vault>,
@@ -160,11 +162,21 @@ fn write_note(
 /// Show the note in the system's file manager, selected.
 ///
 /// The path is resolved here rather than passed in, so this cannot be used
-/// to point the file manager at anything outside the vault.
-#[tauri::command]
+/// to point the file manager at anything outside the vault. Async because
+/// it waits on D-Bus, which may first have to start a file manager.
+#[tauri::command(async)]
 fn reveal_note(path: String, notes: State<'_, Notes>) -> Result<(), String> {
     let full = vault(&notes).resolve(&path).map_err(fail)?;
-    tauri_plugin_opener::reveal_item_in_dir(full).map_err(|err| err.to_string())
+    system::reveal(&full)
+}
+
+/// Hand a link from a note to the system's browser or mail program.
+///
+/// In the app there is nowhere else for it to go: navigating would replace
+/// the editor with the website.
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    system::open_url(&url)
 }
 
 #[tauri::command(async)]
@@ -572,10 +584,12 @@ fn startup_root(app: &tauri::App, settings: &Path) -> PathBuf {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
-        // Opens a URL in the system browser. Without it an external link
-        // would navigate the webview, replacing the app with the website.
-        .plugin(tauri_plugin_opener::init())
+    let builder = tauri::Builder::default();
+    // How a phone opens a link: Android hands the URL to another app. A
+    // desktop does it with `open_url`, without the plugin's dependencies.
+    #[cfg(target_os = "android")]
+    let builder = builder.plugin(tauri_plugin_opener::init());
+    builder
         // The directory picker for choosing a vault.
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
@@ -607,6 +621,7 @@ pub fn run() {
             rename_note,
             delete_note,
             reveal_note,
+            open_url,
             list_folders,
             create_folder,
             delete_folder,
