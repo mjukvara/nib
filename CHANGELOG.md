@@ -1,0 +1,153 @@
+# Changelog
+
+What changed in nib, newest first, under the day the change was made. A
+change adds its line here in the same commit, so the file on a branch
+describes what is on that branch, and a change dropped from it takes its
+line along.
+
+## 2026-10-10
+
+- The path along the top ends with when the note last changed on disk:
+  "edited 8:20 AM" today, "edited Oct 9" earlier in the year, "edited
+  Mar 7, 2024" before that, with the full date on hover. It is hidden in a
+  window 700px wide or narrower, a phone held upright among them.
+- Enter at the end of a checklist item adds the next item on the next line,
+  not two rows down, and Enter on an empty item ends the list.
+
+## 2026-10-08
+
+- Drag the sidebar's edge to make the file tree wider or narrower, between
+  160px and half the window; a double click on the edge puts it back.
+- The mouse's side buttons go back and forward one note a press, not three.
+- A middle click on a tab's × closes it, as one on its name already did.
+
+## 2026-10-07
+
+- Typing and moving the cursor in a long note rebuild only the tables, rules
+  and code fences they can reach, instead of walking the whole note.
+- The backlinks find notes through a map of their names, instead of
+  searching the notes for every link, which took seconds a redraw in a
+  large vault.
+- CI builds the phone's APK on every pull request, to download from the run.
+
+## 2026-10-06
+
+- `bun run check:android` checks that the app starts on Android, in Waydroid.
+
+## 2026-10-05
+
+- CI runs the checks on every pull request and every push to `main`.
+
+## 2026-09-26
+
+- `Mod-D` opens today's note, `Daily/YYYY-MM-DD.md`, and the phone has a
+  button for it.
+
+## 2026-09-22
+
+- `Mod-Enter` in the new note dialog makes the note in a new tab and keeps
+  the one showing.
+
+## 2026-09-12
+
+- `Mod-F` finds within the note.
+- A field above the tree filters it.
+- Drag a tab along the strip, or press `Alt-Shift-Left`/`Right`, to move
+  it.
+- Closing a tab with a middle click no longer pastes into the note.
+- The phone has a vault picker of its own.
+- Reopening the app into a vault on a phone no longer waits on two walks of
+  the vault before the window answers.
+- Coming back to a note puts the caret where it was more reliably.
+
+## 2026-09-10
+
+- `Mod-B` is bold and `Mod-I` italic; the file tree moved to `Mod-Shift-B`.
+- On the phone, the path bar has buttons for the palette and search, and
+  for bold and the rest while text is selected. Every note opened there
+  takes a tab of its own.
+- The phone's vault is `/sdcard/nib/notes`, where a sync client can reach
+  it.
+- A long press on the tree no longer selects the text under it.
+- The folder the path bar points at stays marked when the tree repaints.
+
+## 2026-09-09
+
+- nib runs on Android, with a layout that fits a phone and a tree a thumb
+  can use.
+- The note's path is shown under the tabs.
+- The vault's reads and writes run off the window's thread, so a slow disk
+  no longer stops the window.
+- A watchdog records what the window was doing when it froze, for
+  `__stalls()`.
+
+## 2026-09-08
+
+- The vault is watched, so notes changed, added or moved outside the app
+  show up.
+- `Mod-N` writes a new note, offered in the folder of the note showing.
+
+## 2026-09-07
+
+- Tab indents ordinary text, at the cursor when nothing is selected.
+- Clicking the page beside or below the note puts the cursor in it.
+- The window is named after the note being edited.
+- `install.sh` builds and installs nib on Linux from a clone.
+
+## 2026-09-06
+
+- Folders can be made and removed, and show in the tree, empty or not.
+- Move a note by dragging it into a folder.
+- A new note is written as soon as it is asked for.
+- The desktop app bundles for Windows, as an installer.
+
+## 2026-09-05
+
+- The project is called nib.
+- nib refuses to write over a note that changed on disk, and asks which
+  version to keep.
+- Go back and forward through the notes opened, in the app as in a browser.
+- No AppImage is built; the README says why.
+
+## 2026-09-04
+
+- A desktop app, through Tauri, with the vault in Rust. It opens a vault
+  from anywhere and remembers it, and opens external links in the system
+  browser.
+- Notes open in tabs: from links, the tree, the palette and search with
+  `Mod-click` or a middle click, and in the palette and search with
+  `Mod-Enter`. `Ctrl-W` closes one, `Ctrl-Tab` and `Ctrl-PageUp`/`PageDown`
+  cycle them, and the open notes are remembered per vault.
+- A file tree down the side, with a button to show and hide it. It keeps its
+  scroll position and reveals the open note.
+- An open-note palette on `Mod-O`, which ranks recently opened notes higher
+  and highlights the row under the pointer as well as the keyboard's.
+- Search across the vault on `Mod-Shift-F`, and the notes linking to the
+  open one, listed under the tree.
+- The note's name is shown above it, and editing it renames the note and
+  repoints the links to it.
+- Right click a note in the tree to duplicate, rename, delete or show it in
+  the file manager.
+- Links follow on a plain click, and open in a new tab on a middle click.
+  Bare URLs are links too.
+- Each note reopens where the caret was left.
+- Tab nests list items by four spaces, and indents plain lines only as part
+  of a selection. Enter on an empty item leaves a list level, and ordered
+  lists renumber when an item changes level.
+- Wiki links show their alias, table cells render inline markup, fenced
+  blocks show their language, and list bullets are muted.
+- The line the cursor is on is no longer painted, and the selection is
+  easier to see.
+- The fonts are Adwaita Sans and Adwaita Mono.
+
+## 2026-09-03
+
+- A markdown editor with live preview: syntax is hidden until the cursor
+  reaches it. It edits notes on disk and saves as you type.
+- Tables, rules, images and code fences render in place, and the arrow keys
+  land on them.
+- Task markers are checkboxes, and a completed task is greyed out on every
+  line.
+- Code in fenced blocks is highlighted.
+- Wiki links resolve, complete after `[[` and open; one to a note not yet
+  written is dimmed.
