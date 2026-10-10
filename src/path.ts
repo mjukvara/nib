@@ -32,6 +32,8 @@ interface Options {
 
 let bar: HTMLElement | null = null
 let crumbs: HTMLElement | null = null
+let modified: HTMLElement | null = null
+let modifiedRedraw: ReturnType<typeof setTimeout> | undefined
 let marks: HTMLElement | null = null
 let onFolder: ((path: string) => void) | null = null
 
@@ -84,7 +86,10 @@ export function mountPath(options: Options) {
 
   crumbs = document.createElement("div")
   crumbs.className = "nib-crumbs"
-  bar.replaceChildren(crumbs)
+  modified = document.createElement("span")
+  modified.className = "nib-modified"
+  modified.hidden = true
+  bar.replaceChildren(crumbs, modified)
 
   // Only where there is no key to press instead. On a desktop these would
   // be more things on screen that the keyboard already does better.
@@ -143,6 +148,37 @@ function separator(): HTMLElement {
   // Read as one path rather than as a list of names.
   slash.setAttribute("aria-hidden", "true")
   return slash
+}
+
+/**
+ * Say when the note showing was last changed on disk, or nothing for one
+ * that is not there yet.
+ *
+ * As short as it can be while still meaning one moment: the time alone for
+ * today, the day for this year, and the year as well beyond that. The full
+ * date and time are under the pointer.
+ */
+export function showModified(when: Date | null) {
+  if (!modified) return
+  clearTimeout(modifiedRedraw)
+  modified.hidden = when === null
+  if (!when) return
+
+  const now = new Date()
+  // What reads as today, or as this year, changes at midnight, and a window
+  // can stay open across it.
+  const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1)
+  modifiedRedraw = setTimeout(() => showModified(when), midnight.getTime() - now.getTime())
+  const today = when.toDateString() === now.toDateString()
+  const short = today
+    ? when.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" })
+    : when.toLocaleDateString(undefined, {
+        day: "numeric",
+        month: "short",
+        year: when.getFullYear() === now.getFullYear() ? undefined : "numeric",
+      })
+  modified.textContent = `edited ${short}`
+  modified.title = `Last changed on disk ${when.toLocaleString()}`
 }
 
 /**
