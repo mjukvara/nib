@@ -1,7 +1,41 @@
 # nib
 
-A slim markdown editor. Live preview: markdown syntax is hidden while the
-cursor is elsewhere and comes back the moment it reaches the text.
+A slim markdown editor for a folder of notes, on the desktop and on an
+Android phone. The notes are plain `.md` files, and the editing is the
+point: everything else is kept small and out of its way.
+
+![A note about raised beds in nib: a checklist, a table and links drawn as they read, with the file tree beside it and two tabs above](docs/desktop.png)
+
+- **Live preview.** Markdown is drawn as it reads -- headings, emphasis,
+  links, checklists with real checkboxes, tables, code and images -- and
+  its syntax comes back only where the cursor is, as around `**winter**`
+  above.
+- **Links between notes.** `[[A note]]` links are completed as they are
+  typed and followed on a click, a renamed note takes the links to it
+  along, and the notes linking to the one open are listed under the tree.
+- **Tabs.** `Mod-click` or `Mod-Enter` opens a note beside the others,
+  and a tab is dragged along the strip to move it.
+- **The palette.** `Mod-O` finds a note by a fuzzy match on its path, and
+  makes it if nothing matches.
+- **Search.** `Mod-Shift-F` searches every note, and a hit opens its note
+  at its line.
+- **The vault tree.** The folder as a tree beside the note, with a field
+  that filters it. A note changed in another program turns up without a
+  reload.
+- **On a phone.** The same editor and the same vault run on Android, with
+  buttons along the top for the keys a phone does not have.
+
+<p>
+  <img src="docs/palette.png" width="49%" alt="The palette, matching three notes under Kitchen and offering to make a new one">
+  <img src="docs/search.png" width="49%" alt="Searching the vault for garlic, with a line from each note it is in">
+</p>
+
+<p align="center">
+  <img src="docs/phone.png" width="300" alt="The same note on a phone, with buttons for today's note, the palette and search along the top">
+</p>
+
+The pictures are of the demo vault in `docs/vault`, and `bun run
+screenshots` takes them again.
 
 The roadmap is `notes/TODO.md`, which is also the file the browser checks
 are run against. Started without a note named, the editor opens the one last
@@ -238,6 +272,7 @@ being pointed at, not moved into.
 | `src-tauri/gen/android` | the phone's Gradle project, generated but committed |
 | `test/browser.ts` | checks that need real layout |
 | `test/android.ts` | the app starting on Android, in Waydroid |
+| `docs/` | the pictures above, the demo vault they are of, and `screenshots.ts`, which takes them |
 
 `src-tauri/vault` deliberately has no dependencies and no Tauri: it holds the
 part worth testing, and it can be tested without the system libraries above.
