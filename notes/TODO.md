@@ -53,6 +53,12 @@ block layout and it needs them before it measures.
 - [x] Audit what `markdownKeymap` already covers. Enter continues a list
       and `pasteURLAsLink` is on by default, both from `markdown()` rather
       than from here, so both are pinned by a browser check
+- [x] Enter in a list adds the next item on the next line. `markdown()`'s
+      Enter put a blank line before every new item once the list's first
+      two items had one between them, and made that happen itself: Enter
+      on an empty second item moved it down rather than ending the list.
+      Now an empty item ends the list, and a blank line between items is
+      only ever typed
 - [x] Tab nests a list item by four, floored at the parent's content
       column so a wide marker like `100.` still contains its child. A
       selection shifts every line in it; a bare cursor types an indent

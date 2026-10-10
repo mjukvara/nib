@@ -1,4 +1,5 @@
-import { ChangeSet, type ChangeSpec, type EditorState, type Line } from "@codemirror/state"
+import { insertNewlineContinueMarkupCommand } from "@codemirror/lang-markdown"
+import { ChangeSet, type ChangeSpec, type EditorState, type Line, type Transaction } from "@codemirror/state"
 import { EditorView } from "@codemirror/view"
 
 /**
@@ -261,6 +262,52 @@ function newlineOutdent(view: EditorView): boolean {
   return true
 }
 
+/**
+ * Enter in a list continues it on the very next line.
+ *
+ * markdown()'s own Enter takes a list whose first two items have a blank line
+ * between them as a loose one, and puts a blank line before every item it
+ * adds to it. It also makes such a list itself: Enter on an empty second item
+ * moves that item down a line instead of ending the list, and an empty
+ * checklist item is not one `newlineOutdent` knows. So one Enter too many on
+ * a new checklist left every later item two rows down. With `nonTightLists`
+ * off, an empty item ends the list; the blank line markdown() still puts
+ * before a new item in a list that is already loose is taken out again here.
+ * A blank line between items is something to type, not something Enter
+ * decides.
+ */
+const continueMarkup = insertNewlineContinueMarkupCommand({ nonTightLists: false })
+
+function continueList(view: EditorView): boolean {
+  const taken: Transaction[] = []
+  if (!continueMarkup({ state: view.state, dispatch: (tr) => taken.push(tr) })) return false
+  const tr = taken[0]!
+
+  // A new item in a loose list is inserted as a line break, a line of only
+  // indentation or quote marks, another line break and the marker. Nothing
+  // else the command inserts spans three lines.
+  const blankLines: ChangeSpec[] = []
+  tr.changes.iterChanges((_fromA, _toA, fromB, _toB, inserted) => {
+    if (inserted.lines !== 3 || inserted.line(1).length) return
+    const blank = inserted.line(2)
+    if (/^[\s>]*$/.test(blank.text)) {
+      blankLines.push({ from: fromB + blank.from, to: fromB + inserted.line(3).from })
+    }
+  })
+  if (!blankLines.length) {
+    view.dispatch(tr)
+    return true
+  }
+  const fix = ChangeSet.of(blankLines, tr.newDoc.length)
+  view.dispatch({
+    changes: tr.changes.compose(fix),
+    selection: tr.newSelection.map(fix),
+    scrollIntoView: true,
+    userEvent: "input",
+  })
+  return true
+}
+
 export const indentListItem = {
   key: "Tab",
   run: (view: EditorView) => reindent(view, true),
@@ -268,3 +315,5 @@ export const indentListItem = {
 }
 
 export const emptyItemOutdent = { key: "Enter", run: newlineOutdent }
+
+export const continueListItem = { key: "Enter", run: continueList }

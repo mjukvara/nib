@@ -592,6 +592,65 @@ try {
     JSON.stringify(steppedOut),
   )
 
+  // lang-markdown's Enter on an empty second item moves it down a line
+  // instead of ending the list, and from then on puts a blank line before
+  // every item it adds. A checklist is where that was met.
+  await page.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: "- [ ] milk" },
+      selection: { anchor: 10 },
+    })
+  })
+  await page.keyboard.press("Enter")
+  await page.keyboard.press("Enter")
+  await page.keyboard.type("after")
+  await page.waitForTimeout(150)
+  const ended = await page.evaluate(() => (window as any).__view.state.doc.toString())
+  check(
+    ended === "- [ ] milk\nafter",
+    "Enter on an empty second checklist item ends the list",
+    JSON.stringify(ended),
+  )
+
+  await page.evaluate(() => {
+    const view = (window as any).__view
+    const text = "- [ ] milk\n\n- [ ] eggs\n- [ ] bread"
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: text },
+      selection: { anchor: text.length },
+    })
+  })
+  await page.keyboard.press("Enter")
+  await page.keyboard.type("butter")
+  await page.waitForTimeout(150)
+  const tight = await page.evaluate(() => (window as any).__view.state.doc.toString())
+  check(
+    tight === "- [ ] milk\n\n- [ ] eggs\n- [ ] bread\n- [ ] butter",
+    "Enter adds the next item on the next line when the first two items have a blank line between them",
+    JSON.stringify(tight),
+  )
+
+  // In an ordered list the blank line comes out of the same change that
+  // renumbers the items below.
+  await page.evaluate(() => {
+    const view = (window as any).__view
+    const text = "1. one\n\n2. two\n3. three"
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: text },
+      selection: { anchor: text.indexOf("\n3.") },
+    })
+  })
+  await page.keyboard.press("Enter")
+  await page.keyboard.type("new")
+  await page.waitForTimeout(150)
+  const ordered = await page.evaluate(() => (window as any).__view.state.doc.toString())
+  check(
+    ordered === "1. one\n\n2. two\n3. new\n4. three",
+    "Enter in a loose ordered list adds the next item on the next line and renumbers the rest",
+    JSON.stringify(ordered),
+  )
+
   await page.evaluate(() => {
     const view = (window as any).__view
     const text = "- first item\n    - second\n    - third"

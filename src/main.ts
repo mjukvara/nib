@@ -8,7 +8,7 @@ import { EditorView, keymap } from "@codemirror/view"
 import { followLink, openNoteHandler, openUrlHandler } from "./follow"
 import { MARKS, toggleBold, toggleItalic, toggleMark, type MarkName } from "./format"
 import { codeHighlighting } from "./highlight"
-import { emptyItemOutdent, indentListItem } from "./indent"
+import { continueListItem, emptyItemOutdent, indentListItem } from "./indent"
 import { livePreview } from "./livePreview"
 import { clickPlacesCursor } from "./margin"
 import {
@@ -930,8 +930,8 @@ function buildState(doc: string) {
       autocompletion(),
       EditorView.lineWrapping,
       // `base` matters: the default is plain CommonMark, without GFM
-      // strikethrough or task lists. This also installs markdownKeymap, which
-      // gives list continuation on Enter for free.
+      // strikethrough or task lists. This also installs markdownKeymap, whose
+      // Enter continues a list, though nib's own Enter below sits in front.
       markdown({
         base: markdownLanguage,
         codeLanguages: languages,
@@ -959,8 +959,8 @@ function buildState(doc: string) {
         }
       }),
       // markdown() installs its Enter binding at high precedence, so leaving
-      // a list has to sit above that.
-      Prec.highest(keymap.of([emptyItemOutdent])),
+      // a list, and continuing one without blank lines, have to sit above that.
+      Prec.highest(keymap.of([emptyItemOutdent, continueListItem])),
       keymap.of([
         // Tab nests list items, shifts a selection, and otherwise types an
         // indent at the cursor. It takes every Tab, so focus stays in the
