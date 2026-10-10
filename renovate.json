@@ -1,13 +1,15 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
   "extends": ["config:recommended"],
-  "baseBranches": ["next"],
+  "enabledManagers": ["cargo", "bun"],
+  "baseBranchPatterns": ["next"],
   "minimumReleaseAge": "7 days",
   "internalChecksFilter": "strict",
   "rangeStrategy": "update-lockfile",
   "rebaseWhen": "behind-base-branch",
   "schedule": ["before 6am on monday"],
   "lockFileMaintenance": { "enabled": true },
+  "vulnerabilityAlerts": { "minimumReleaseAge": "7 days" },
   "packageRules": [
     {
       "matchUpdateTypes": ["minor", "patch"],
