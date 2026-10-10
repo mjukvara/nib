@@ -5,6 +5,11 @@
 note the browser checks are run against, so anything added to it changes what
 those checks measure.
 
+`CHANGELOG.md` says what changed, newest first under the day it was made. A
+change adds its line there in the same commit, so dropping the commit drops
+the line with it. Say what is different for someone using nib, or building
+it, not how the code got there; a fix to a check alone needs no line.
+
 ## Building the Android app
 
 Three variables, then one command. They are not in the environment by
