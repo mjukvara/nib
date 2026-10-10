@@ -87,7 +87,8 @@ try {
   await page.screenshot({ path: `${DOCS}/search.png` })
 
   const phone = await browser.newContext({
-    viewport: { width: 390, height: 844 },
+    // A Pixel 8's, tall enough that the note ends above the path in the corner.
+    viewport: { width: 412, height: 915 },
     deviceScaleFactor: 2,
     hasTouch: true,
     isMobile: true,
