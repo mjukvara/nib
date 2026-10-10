@@ -40,7 +40,7 @@ import { describeStall, watchForStalls } from "./stall"
 import { askText, chooseAction, confirmAction, openMenu } from "./menu"
 import { rewriteWikiLinks } from "./rewrite"
 import { mountTabs, openTabs, showTabs } from "./tabs"
-import { mountPath, showFormatting, showPath } from "./path"
+import { mountPath, showFormatting, showModified, showPath } from "./path"
 import { dailyNote } from "./daily"
 import { focusTitle, mountTitle, showTitle } from "./title"
 import { openSwitcher } from "./switcher"
@@ -62,6 +62,7 @@ import {
   deleteNote,
   revealNote,
   saveNote,
+  stampTime,
   watchVault,
 } from "./backend"
 import { wikiLink } from "./wikilink"
@@ -103,6 +104,7 @@ async function flushSave() {
   try {
     const stamp = await saveNote(job.note, job.text, stamps.get(job.note) ?? null)
     stamps.set(job.note, stamp)
+    showEdited()
     status(`saved ${new Date().toLocaleTimeString()}`)
     // A save can be the moment a note starts existing, and links to it stay
     // marked unresolved until the index knows about it.
@@ -134,6 +136,7 @@ async function resolveConflict(note: string, text: string) {
   try {
     if (answer === "first") {
       stamps.set(note, await saveNote(note, text))
+      showEdited()
       status(`kept your ${note}`)
       // The dialog took the focus; typing should carry on where it left off.
       view.focus()
@@ -142,6 +145,7 @@ async function resolveConflict(note: string, text: string) {
 
     const fresh = await loadNote(note)
     stamps.set(note, fresh.stamp)
+    showEdited()
     if (note === currentNote) {
       states.delete(note)
       loadedNote = null
@@ -321,6 +325,18 @@ const states = new Map<string, EditorState>()
  * refused rather than written over.
  */
 const stamps = new Map<string, string | null>()
+
+/**
+ * Say in the path when the note showing last changed on disk.
+ *
+ * Read from its stamp, so it moves whenever the stamp does: on opening, on
+ * every save, and when the note is changed somewhere else. A rename leaves
+ * the stamp unknown, so it leaves this alone; the watcher reports the
+ * rename and brings the stamp back, which keeps the same time.
+ */
+function showEdited() {
+  showModified(stampTime(stamps.get(currentNote) ?? null))
+}
 let knownNotes: string[] = []
 let knownLinks: LinkMap = {}
 let knownFolders: string[] = []
@@ -417,6 +433,7 @@ async function showNote(path: string) {
   drawSidebar()
   showTitle(titleOf(path))
   showPath(vaultName(), path)
+  showEdited()
   // Focus first: focusing scrolls the caret into view, which would undo a
   // scroll position restored before it.
   view.focus()
@@ -894,6 +911,7 @@ async function rereadOpenNotes() {
     // writes coming back.
     if (fresh.stamp === (stamps.get(path) ?? null)) continue
     stamps.set(path, fresh.stamp)
+    if (path === currentNote) showEdited()
 
     if (fresh.text === null) {
       // Deleted somewhere else. What the editor holds is the only copy left,

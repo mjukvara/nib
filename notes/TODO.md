@@ -393,7 +393,12 @@ In order, each answering one risk:
       already there, one note a press. The buttons were not: in a browser a
       press went three notes, once for the press, once for the `auxclick`
       and once by the browser itself. Only the release moves now.
-- [ ] Show mtime somewhere
+- [x] Show mtime somewhere. At the far end of the path along the top,
+      as "edited" and the time for today, the day for this year, and the
+      year too beyond that, with the full date under the pointer. Read out
+      of the stamp a note already carries for saving, so it costs no extra
+      call, and it moves on every save and on a change made elsewhere. Left
+      out on a narrow screen, where the row is the phone's buttons too.
 - [ ] Middle click scroll. (like FF autoscroll)
 - [x] Tabs: Middle click to close. Anywhere on the tab, its `×` included;
       it had only been the name. The name already closed on a middle click,
