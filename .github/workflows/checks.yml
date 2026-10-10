@@ -41,10 +41,10 @@ jobs:
 
   # The desktop app, which nothing else here compiles: apk.yml builds the
   # Tauri crate for Android only, so the Linux side and the crates only it
-  # pulls in, the D-Bus stack under the opener among them, would break
-  # unnoticed. A check rather than a build, since whether it compiles is the
-  # question; it needs no `dist`. The libraries are the ones install.sh
-  # installs on Debian and Ubuntu.
+  # pulls in, GTK and WebKitGTK's bindings among them, would break
+  # unnoticed. Its tests rather than a build, since whether it compiles and
+  # what it checks itself are the questions; neither needs `dist`. The
+  # libraries are the ones install.sh installs on Debian and Ubuntu.
   desktop:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -54,7 +54,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev \
             libgtk-3-dev librsvg2-dev libssl-dev
-      - run: cargo check --locked --manifest-path src-tauri/Cargo.toml
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
 
   browser:
     runs-on: ubuntu-24.04

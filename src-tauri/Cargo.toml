@@ -16,7 +16,6 @@ tauri-build = { version = "2", features = [] }
 
 [dependencies]
 tauri = { version = "2", features = [] }
-tauri-plugin-opener = "2"
 tauri-plugin-dialog = "2"
 serde_json = "1"
 # Watching the vault, so that a note edited in another program, a file
@@ -24,6 +23,12 @@ serde_json = "1"
 notify = "8"
 serde = { version = "1", features = ["derive"] }
 nib-vault = { path = "vault" }
+
+# Only a phone opens links through the plugin. A desktop hands them to the
+# system's own programs (`src/system.rs`), which on Linux leaves out the
+# async runtime and D-Bus stack the plugin brings.
+[target.'cfg(target_os = "android")'.dependencies]
+tauri-plugin-opener = "2"
 
 # `vault` is a workspace of its own, so that it can be tested without
 # resolving Tauri's dependency graph. Nested inside this one it has to be
