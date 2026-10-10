@@ -7,6 +7,9 @@ line along.
 
 ## 2026-10-10
 
+- `bun run check:browser` starts its own dev server on a copy of a vault
+  kept in `test/vault`, instead of needing `bun run dev` and editing the
+  notes in `notes/`.
 - The README opens with what nib does, with pictures of the desktop and
   the phone. `bun run screenshots` takes them again, from a demo vault in
   `docs/vault`, so they never show anyone's own notes.

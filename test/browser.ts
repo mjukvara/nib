@@ -2,14 +2,17 @@
  * Browser checks for the things a DOM stub cannot see.
  *
  * Widget sizing and coordinate mapping need real layout, and the bugs they
- * produce are silent: clicks land on the wrong line and nothing throws. Run
- * against a running dev server.
+ * produce are silent: clicks land on the wrong line and nothing throws. Runs
+ * against a dev server of its own, on a copy of `test/vault`, so neither
+ * `notes/` nor a dev server already running is touched.
  *
  *   bun run test/browser.ts            # CHROME_PATH overrides the binary
  */
 import {
+  cpSync,
   existsSync,
   mkdirSync,
+  mkdtempSync,
   readdirSync,
   readFileSync,
   rmSync,
@@ -17,25 +20,53 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs"
-import { basename, dirname } from "node:path"
+import { tmpdir } from "node:os"
 import { chromium } from "playwright"
+import { createServer } from "vite"
+import { vault } from "../server/vault.ts"
 
-const APP_URL = process.env.MD_URL ?? "http://127.0.0.1:5173/"
-/** The vault the dev server is serving: `notes/` under the checkout. */
-const VAULT = `${process.cwd()}/notes`
+const PORT = 5175
+const APP_URL = `http://127.0.0.1:${PORT}/`
 const CHROME =
   process.env.CHROME_PATH ??
   `${process.env.HOME}/.cache/ms-playwright/chromium-1208/chrome-linux64/chrome`
 
 /**
+ * The vault the checks run against: `test/vault`, copied afresh each run.
+ *
+ * Its `TODO.md` is the roadmap as it was on 2026-10-10, kept here rather than
+ * read from `notes/`, because rendering every element it holds is the point
+ * of it, and the real roadmap is edited and slimmed as the work goes on. The
+ * other notes are the ones the checks below click and search for by name.
+ * The copy is named `notes`, as the vault it stands in for, and goes away
+ * on the way out, however that comes.
+ */
+const scratch = mkdtempSync(`${tmpdir()}/nib-browser-`)
+const VAULT = `${scratch}/notes`
+cpSync(`${process.cwd()}/test/vault`, VAULT, { recursive: true })
+process.on("exit", () => rmSync(scratch, { recursive: true, force: true }))
+// A signal ends the process without "exit", so a Ctrl-C would leave the copy
+// behind. Exit through it instead.
+for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const)
+  process.on(signal, () => process.exit(code))
+
+const server = await createServer({
+  configFile: false,
+  root: process.cwd(),
+  // Quiet, but not silent: an error in the server is the check's only clue.
+  logLevel: "error",
+  plugins: [vault(VAULT)],
+  server: { host: "127.0.0.1", port: PORT, strictPort: true },
+})
+await server.listen()
+
+/**
  * The roadmap, as it was before any of this ran.
  *
- * The checks drive the real `TODO.md`, because rendering every element it
- * holds is the point of it. That makes it one keystroke away from being
- * edited by a check that meant to press a shortcut -- which has happened:
- * `Mod-B` became bold, and the checks that still pressed it for the file
- * tree typed six sets of asterisks into the middle of it. Compared at the
- * end, and put back.
+ * It is one keystroke away from being edited by a check that meant to press
+ * a shortcut -- which has happened: `Mod-B` became bold, and the checks that
+ * still pressed it for the file tree typed six sets of asterisks into the
+ * middle of it. Compared at the end.
  */
 const ROADMAP = `${VAULT}/TODO.md`
 const roadmapWas = readFileSync(ROADMAP, "utf8")
@@ -43,29 +74,6 @@ const roadmapWas = readFileSync(ROADMAP, "utf8")
 /** A note this check creates. Named so it cannot collide with a real one. */
 const PROBE = "browser-check-probe"
 const probeFile = `${VAULT}/${PROBE}.md`
-if (existsSync(probeFile)) unlinkSync(probeFile)
-
-/**
- * Notes the checks below click and search for by name, beyond the roadmap.
- * The vault they were written against holds them; a fresh checkout's holds
- * the roadmap and nothing else, since `notes/` is otherwise ignored. Those
- * missing are written here and taken away again on the way out, however
- * that comes, and those already there are left alone.
- */
-const seeded = ["todo2.md", "test2.md", "Other ideas.md", "Abc.md", "test/testy.md"]
-  .map((name) => `${VAULT}/${name}`)
-  .filter((file) => !existsSync(file))
-const seededDirs = [...new Set(seeded.map((file) => dirname(file)))].filter((dir) => !existsSync(dir))
-for (const dir of seededDirs) mkdirSync(dir, { recursive: true })
-for (const file of seeded) writeFileSync(file, `# ${basename(file, ".md")}\n`)
-process.on("exit", () => {
-  for (const file of seeded) if (existsSync(file)) unlinkSync(file)
-  for (const dir of seededDirs) if (existsSync(dir)) rmSync(dir, { recursive: true })
-})
-// A signal ends the process without "exit", so a Ctrl-C would leave the seeded
-// notes behind for the next run to take for real ones. Exit through it instead.
-for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const)
-  process.on(signal, () => process.exit(code))
 
 const failures: string[] = []
 const check = (ok: boolean, label: string, detail = "") => {
@@ -2263,8 +2271,8 @@ const now = new Date()
 const TODAY = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
 const dailyDir = `${VAULT}/Daily`
 const dailyFile = `${dailyDir}/${TODAY}.md`
-// A real vault may already hold today, and this check writes in it. Put back
-// whatever was there, the way the roadmap is put back.
+// The checks below write today's note more than once. Put back whatever was
+// there before each, so each starts from the same vault.
 const dailyWas = existsSync(dailyFile) ? readFileSync(dailyFile, "utf8") : null
 const dailyDirWas = existsSync(dailyDir)
 if (dailyWas !== null) unlinkSync(dailyFile)
@@ -2861,7 +2869,6 @@ try {
 }
 
 const roadmapIs = readFileSync(ROADMAP, "utf8")
-if (roadmapIs !== roadmapWas) writeFileSync(ROADMAP, roadmapWas)
 const roadmapDrift = (() => {
   const was = roadmapWas.split("\n")
   const is = roadmapIs.split("\n")
@@ -2871,5 +2878,6 @@ const roadmapDrift = (() => {
 check(roadmapIs === roadmapWas, "the checks left the roadmap as they found it", roadmapDrift)
 
 await browser.close()
+await server.close()
 console.log(failures.length ? `\n${failures.length} failing` : "\nall checks passed")
 process.exit(failures.length ? 1 : 0)
