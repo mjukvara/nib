@@ -8,6 +8,7 @@
     "check": "tsc --noEmit",
     "check:browser": "bun run test/browser.ts",
     "check:android": "bun run test/android.ts",
+    "screenshots": "bun run docs/screenshots.ts",
     "tauri": "tauri",
     "desktop": "tauri dev",
     "desktop:build": "tauri build",

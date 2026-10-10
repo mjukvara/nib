@@ -7,6 +7,9 @@ line along.
 
 ## 2026-10-10
 
+- The README opens with what nib does, with pictures of the desktop and
+  the phone. `bun run screenshots` takes them again, from a demo vault in
+  `docs/vault`, so they never show anyone's own notes.
 - The path along the top ends with when the note last changed on disk:
   "edited 8:20 AM" today, "edited Oct 9" earlier in the year, "edited
   Mar 7, 2024" before that, with the full date on hover. It is hidden in a

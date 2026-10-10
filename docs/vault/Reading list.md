@@ -1,0 +1,3 @@
+- *The Well-Tempered Garden*, Christopher Lloyd
+- *Flour Water Salt Yeast*, Ken Forkish
+- *A Pattern Language*, Christopher Alexander
