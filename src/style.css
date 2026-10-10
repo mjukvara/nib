@@ -774,6 +774,19 @@ body.nib-with-path.nib-with-tabs { padding-top: calc(4.2rem + var(--inset-top));
 .nib-crumb.is-current:hover { text-decoration: none; }
 .nib-crumb-slash { color: var(--rule); }
 
+/* When the note last changed, at the far end and quieter than the path. */
+.nib-modified {
+  flex: none;
+  margin-left: auto;
+  padding-left: 0.8rem;
+  color: var(--muted);
+}
+.nib-modified[hidden] { display: none; }
+/* A phone held sideways has room for it: before its buttons, not amid the gap. */
+@media (min-width: 701px) {
+  .nib-modified:not([hidden]) + .nib-path-actions { margin-left: 0; }
+}
+
 /* --- open notes ---------------------------------------------------------- */
 
 #tabs {
@@ -1082,4 +1095,6 @@ body.nib-with-sidebar #tabs { left: var(--sidebar-width); padding-left: 0.35rem;
   .nib-tree-file,
   .nib-tree-dir { padding-top: 0.42rem; padding-bottom: 0.42rem; }
   .nib-crumb, #note-path { font-size: 13px; }
+  /* The row is the phone's buttons as well, and the path needs what is left. */
+  .nib-modified { display: none; }
 }

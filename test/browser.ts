@@ -7,7 +7,16 @@
  *
  *   bun run test/browser.ts            # CHROME_PATH overrides the binary
  */
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs"
+import {
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  unlinkSync,
+  utimesSync,
+  writeFileSync,
+} from "node:fs"
 import { basename, dirname } from "node:path"
 import { chromium } from "playwright"
 
@@ -2410,6 +2419,9 @@ if (existsSync(crumbDir)) rmSync(crumbDir, { recursive: true })
 try {
   mkdirSync(`${crumbDir}/deeper`, { recursive: true })
   writeFileSync(`${crumbDir}/deeper/nested.md`, "# nested\n\ntwo folders down\n")
+  // Last touched long enough ago that the date has to carry its year.
+  const longAgo = new Date(2024, 2, 7, 9, 30)
+  utimesSync(`${crumbDir}/deeper/nested.md`, longAgo, longAgo)
   await page.goto(`${APP_URL}#${encodeURIComponent(`${CRUMB_DIR}/deeper/nested.md`)}`)
   await page.waitForSelector(".cm-content")
   await page.waitForTimeout(900)
@@ -2424,6 +2436,61 @@ try {
     (await page.locator("#note-path .nib-crumb.is-current").textContent()) === "nested",
     "with the note itself as the last of them, and not a button",
     String(await page.locator("#note-path .nib-crumb.is-current").evaluate((el) => el.tagName)),
+  )
+
+  // When the note last changed: a date with its year for one this old, and
+  // the time alone once it has changed today.
+  const edited = () => page.locator("#note-path .nib-modified").textContent()
+  const editedLongAgo = (await edited()) ?? ""
+  check(
+    (await page.locator("#note-path .nib-modified").isVisible()) &&
+      editedLongAgo.startsWith("edited ") &&
+      editedLongAgo.includes("2024") &&
+      !editedLongAgo.includes(":"),
+    "the path says when the note was last changed, with the year for an old one",
+    editedLongAgo,
+  )
+  check(
+    ((await page.locator("#note-path .nib-modified").getAttribute("title")) ?? "").includes("2024"),
+    "and the full date and time under the pointer",
+    String(await page.locator("#note-path .nib-modified").getAttribute("title")),
+  )
+  // Earlier this year: the day, without the year or the time. On the 1st of
+  // January there is no earlier day this year, so the 2nd stands in.
+  const now = new Date()
+  const newYearsDay = now.getMonth() === 0 && now.getDate() === 1
+  const thisYear = new Date(now.getFullYear(), 0, newYearsDay ? 2 : 1, 9, 30)
+  utimesSync(`${crumbDir}/deeper/nested.md`, thisYear, thisYear)
+  await page
+    .waitForFunction(
+      () => !document.querySelector("#note-path .nib-modified")?.textContent?.includes("2024"),
+      undefined,
+      { timeout: 5000 },
+    )
+    .catch(() => {})
+  const editedThisYear = (await edited()) ?? ""
+  check(
+    editedThisYear.startsWith("edited ") &&
+      !editedThisYear.includes(String(thisYear.getFullYear())) &&
+      !editedThisYear.includes(":") &&
+      /\d/.test(editedThisYear),
+    "and the day alone for one changed earlier this year",
+    editedThisYear,
+  )
+  writeFileSync(`${crumbDir}/deeper/nested.md`, "# nested\n\ntwo folders down\n\nchanged elsewhere\n")
+  // Waited for rather than given a fixed time: the watcher's delay varies.
+  await page
+    .waitForFunction(
+      () => document.querySelector("#note-path .nib-modified")?.textContent?.includes(":"),
+      undefined,
+      { timeout: 5000 },
+    )
+    .catch(() => {})
+  const editedNow = (await edited()) ?? ""
+  check(
+    editedNow.startsWith("edited ") && editedNow.includes(":") && !editedNow.includes("2024"),
+    "a change made somewhere else moves it to the time today",
+    editedNow,
   )
 
   // Hidden tree, so that clicking a folder has to bring it back as well.
@@ -2596,6 +2663,14 @@ try {
   await page.waitForTimeout(900)
 
   check(!(await page.locator("#sidebar").isVisible()), "the tree starts closed on a narrow screen")
+  // Known but not shown: the note is on disk, so only the narrow screen
+  // keeps it out of the row.
+  check(
+    (await page.locator("#note-path .nib-modified").evaluate(
+      (el) => !(el as HTMLElement).hidden && getComputedStyle(el).display === "none",
+    )) === true,
+    "the path leaves out when the note changed, to keep the row for the path",
+  )
   check(
     (await page.evaluate(() => getComputedStyle(document.body).paddingLeft)) === "0px",
     "and the note has the whole width",
