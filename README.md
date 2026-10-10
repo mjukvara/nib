@@ -13,8 +13,9 @@ point: everything else is kept small and out of its way.
 - **Links between notes.** `[[A note]]` links are completed as they are
   typed and followed on a click, a renamed note takes the links to it
   along, and the notes linking to the one open are listed under the tree.
-- **Tabs.** `Mod-click` or `Mod-Enter` opens a note beside the others,
-  and a tab is dragged along the strip to move it.
+- **Tabs.** `Mod-click` on a link, or `Mod-Enter` in the palette, opens
+  a note beside the others, and a tab is dragged along the strip to move
+  it.
 - **The palette.** `Mod-O` finds a note by a fuzzy match on its path, and
   makes it if nothing matches.
 - **Search.** `Mod-Shift-F` searches every note, and a hit opens its note
