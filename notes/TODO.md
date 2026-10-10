@@ -321,7 +321,12 @@ In order, each answering one risk:
 - [ ] Is it realistic to create a terminal interface that works similarly?
 - [ ] Maybe: Thin client or SSH client. E.g. talk to API/vault hosted remotely (such as on VPN).
 - [ ] Android client -- the route is the section above
-- [ ] Remove highlight on selected line
+- [x] Remove highlight on selected line. Gone the evening it was written
+      down, and only ticked later: the pale wash on the line the cursor is
+      on came from CodeMirror's `highlightActiveLine`, which is dropped
+      rather than overridden, since a bare `.cm-activeLine` rule never
+      outranked CodeMirror's own. A browser check keeps the class out of
+      the page.
 - [ ] If possible, force save before refresh (ctrl-r)
 - [x] The app should include a demo markdown page when first launched (perhaps not saved in vault). Demos ctrl-o, etc. Essentially shows off features and acts as docs.
       `src-tauri/demo.md`, written into a vault that has nothing in it. It
