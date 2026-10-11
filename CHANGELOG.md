@@ -7,6 +7,8 @@ line along.
 
 ## 2026-10-11
 
+- The desktop app builds again. Tauri's npm packages are on the same
+  minor releases as its Rust crates, which `tauri build` insists on.
 - A pointer resting on the palette or the search list no longer takes the
   highlight back while Up and Down move it. Only moving the pointer onto a
   row highlights that row.
