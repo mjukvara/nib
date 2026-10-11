@@ -199,20 +199,6 @@ stream from the dev server, which watches the vault a directory at a time:
 recursive watching under bun on Linux reports the top level and nothing
 below it.
 
-## When it freezes
-
-The editor keeps a watchdog on its own main thread. If the window stops
-answering for longer than a moment, the status line says how long it was
-gone and what it was waiting on -- `froze 1.4s waiting on read_note` -- and
-the last twenty are kept per vault in `localStorage`, readable as
-`__stalls()` where devtools are available.
-
-The other half is on stderr: the desktop shell prints any vault operation
-that took longer than 100ms, as `nib: note_links took 240ms`. Started from a
-terminal, that separates a slow disk from a busy window. Vault operations
-run on a thread pool rather than the thread the window is drawn on, so a
-slow one no longer stops the editor from taking a keystroke.
-
 ## Getting around
 
 | | |
