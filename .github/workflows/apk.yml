@@ -20,7 +20,7 @@ concurrency:
 
 jobs:
   apk:
-    runs-on: ubuntu-24.04
+    runs-on: ops
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
