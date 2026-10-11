@@ -26,6 +26,8 @@ line along.
 - CI builds the desktop app through `tauri build --no-bundle`, so Tauri's
   npm packages and Rust crates on different minor releases fail a pull
   request instead of the next build on a desktop.
+- The README is in three parts: using nib, installing it, and working on
+  it.
 - How to look into a freeze, `__stalls()` and the slow vault operations on
   stderr, is in `CLAUDE.md` rather than the README.
 - The desktop app builds again. Tauri's npm packages are on the same

@@ -35,24 +35,109 @@ point: everything else is kept small and out of its way.
   <img src="docs/phone.png" width="300" alt="The same note on a phone, with buttons for today's note, the palette and search along the top">
 </p>
 
-The pictures are of the demo vault in `docs/vault`, and `bun run
-screenshots` takes them again.
+## Using it
 
-`notes/TODO.md` is a short outline of where nib is going; the browser checks
-run against an older, longer copy of it in `test/vault`. Started without a
-note named, the editor opens the one last worked in, as long as the vault
-still has it; failing that a `TODO.md`, and failing that the vault's first
-note by name. Only an empty vault opens `TODO.md` as a note that is not there
-yet.
+### Getting around
 
-## Installing it on a new machine
+| | |
+|---|---|
+| `Mod-O` | open a note; `Mod-Enter` opens it in a new tab |
+| `Mod-N` | a new note, in the folder the one open is in |
+| `Mod-D` | today's note, `Daily/2026-09-26.md` |
+| `Mod-F` | find in the note showing; `Enter` and `Shift-Enter` walk the matches |
+| `Mod-Shift-F` | search the vault; a hit opens its note at its line |
+| `Mod-B`, `Mod-I` | bold and italic, on the selection or at the cursor |
+| `Mod-Shift-B` | show or hide the file tree |
+| `Mod-W` | close the tab showing |
+| `Ctrl-Tab`, `Ctrl-PageDown` | the next tab, and `Shift` or `PageUp` for the previous |
+| `Alt-Left`, `Alt-Right` | back and forward, as do the mouse's side buttons |
+| `Alt-Shift-Left`, `Alt-Shift-Right` | carry the tab showing along the strip |
+| `Mod-click`, middle click | open a link, a tree row or a result in a new tab |
+
+`Mod-F` is the editor's own find rather than the browser's, in a browser
+too: the editor draws the lines around the viewport and nothing else, so a
+match further down the note is not in the page for a browser to find. It
+matches the way the vault's search does -- a query in lower case ignores
+case, one with a capital in it does not.
+
+`Mod-D` opens the note for today -- `Daily/2026-09-26.md`, under a folder of
+its own so that a note a day does not bury the notes written on purpose, and
+named off the local clock so the day either side of midnight is the day you
+are in rather than UTC's. It is written the moment it is opened, empty, and
+the second press of a day is a way back to it rather than a way to blank it.
+There is no template: a template is a setting, and a vault is no place to
+keep settings.
+
+Above the tree is a field that filters it. It matches the way the palette
+does -- a fuzzy match on the note's path -- but answers with a tree rather
+than a list: the folders on the way down to a match stay, and are opened,
+so what is left still reads as the vault rather than as search results.
+`Escape` clears it, and so does the `×` beside it, which is what a phone
+has instead. It is worth the most there: `Mod-O` needs a keyboard, and the
+tree is the drawer a thumb already has open.
+
+A tab is dragged along the strip to move it: press and it lifts, a line
+shows where it would land, and letting go puts it there. On a touch screen
+the press has to be held for a moment first, so that a finger flicking
+across a full strip still scrolls it.
+
+Under the tabs is where the note sits in the vault -- `notes / folder /
+note`. Clicking a folder there opens the tree at it, expanding whatever it
+is inside and marking the row it landed on; clicking the vault takes the
+tree back to its root. The cursor stays in the note either way: the tree is
+being pointed at, not moved into.
+
+### The vault
+
+The desktop app opens the last vault it was pointed at; "change" beside the
+vault's name in the sidebar picks another directory. Failing that it reads
+`NIB_VAULT`, and failing that `~/nib/notes` -- or `~/md/notes` if that is
+where the vault still is, since this was called `md` until recently. External links open in the system
+browser; the window is only ever the editor. Right clicking a note in the
+tree can show it in the file manager, which a browser has no equivalent of.
+
+In a browser the vault is fixed at `notes/`, so there is no picker.
+
+On Android the vault is `/sdcard/nib/notes` -- a real directory, so the
+vault and the watcher are the same ones the desktop has and a sync client
+can hold the two level. Scoped storage is what stands in the way: reaching
+anything outside the app's own files needs all-files access, which the app
+asks for once, on a first run, and which only Android's settings can give.
+Granted, the notes are there; refused, the app keeps them in its own
+storage, where nothing else on the phone can see them and no permission is
+needed. That is not a dead end -- give it the access later, from Android's
+settings, and the vault moves the moment the app comes back to the front,
+saying so in the status line.
+
+"change" is offered there too, and browses the filesystem in the app
+itself: `/sdcard` at the top, a folder a tap, and the folder you are in is
+the one "open this folder" opens. A vault picked that way is remembered like
+any other, and is left alone: coming back to the front only ever moves the
+vault out of the app's own storage, never out of one that was chosen. What
+is still not offered on a phone is "show in file manager", there being
+nothing to point at.
+
+Started without a note named, the editor opens the one last worked in, as
+long as the vault still has it; failing that a `TODO.md`, and failing that
+the vault's first note by name. Only an empty vault opens `TODO.md` as a note
+that is not there yet.
+
+The vault is watched, so a note edited in another program, a file dropped in
+or a folder made outside the app turns up without a reload. The note showing
+is replaced where it stands, keeping the cursor; a note holding text that has
+not been saved yet is left alone and asks which side to keep, as it always
+has.
+
+## Installing
+
+### On Linux
 
 ```sh
 git clone <this repo> nib && cd nib
 ./install.sh
 ```
 
-`install.sh` is for Linux. It installs the build dependencies with `dnf`,
+`install.sh` installs the build dependencies with `dnf`,
 `apt` or `pacman`, installs `bun` and `rust` into your home directory if
 they are missing, builds, and hands the resulting `deb` or `rpm` to the
 package manager. It asks for `sudo` twice: once for the dependencies, once
@@ -63,12 +148,25 @@ and a desktop entry under `~/.local` instead, which needs root only for the
 dependencies -- and `./install.sh --deps` stops after those, for when you
 only want to build.
 
-On Windows there is no script: what a build needs there is the MSVC
-toolchain and the Visual Studio C++ build tools, and the bundle it leaves
-behind is an installer rather than a package -- see "Running it as a
-desktop app" below.
+### On Windows
 
-## Running it in a browser
+There is no script. Build it as in "The desktop app" under Development
+below: what a build needs is the MSVC toolchain and the Visual Studio C++
+build tools, and the bundle it leaves behind is an installer.
+
+### On Android
+
+There is no published APK yet. Build one as in "The phone" under
+Development below, and install it with `adb install`.
+
+## Development
+
+`notes/TODO.md` is a short outline of where nib is going; the browser checks
+run against an older, longer copy of it in `test/vault`. The pictures above
+are of the demo vault in `docs/vault`, and `bun run screenshots` takes them
+again.
+
+### In a browser
 
 ```sh
 bun install
@@ -77,7 +175,7 @@ bun run dev          # http://127.0.0.1:5173
 
 The vault is `notes/`, served by dev-server middleware in `server/vault.ts`.
 
-## Running it as a desktop app
+### The desktop app
 
 ```sh
 bun run desktop        # tauri dev
@@ -129,46 +227,12 @@ Visual Studio C++ build tools it links against. `icons/icon.ico` is needed
 too, and is in the repository: `tauri-build` refuses to start without one
 here, since every Windows executable carries its icon as a resource.
 
-The desktop app opens the last vault it was pointed at; "change" beside the
-vault's name in the sidebar picks another directory. Failing that it reads
-`NIB_VAULT`, and failing that `~/nib/notes` -- or `~/md/notes` if that is
-where the vault still is, since this was called `md` until recently. External links open in the system
-browser; the window is only ever the editor. Right clicking a note in the
-tree can show it in the file manager, which a browser has no equivalent of.
-
-In a browser the vault is fixed at `notes/`, so there is no picker.
-
-On Android the vault is `/sdcard/nib/notes` -- a real directory, so the
-vault and the watcher are the same ones the desktop has and a sync client
-can hold the two level. Scoped storage is what stands in the way: reaching
-anything outside the app's own files needs all-files access, which the app
-asks for once, on a first run, and which only Android's settings can give.
-Granted, the notes are there; refused, the app keeps them in its own
-storage, where nothing else on the phone can see them and no permission is
-needed. That is not a dead end -- give it the access later, from Android's
-settings, and the vault moves the moment the app comes back to the front,
-saying so in the status line.
-
-"change" is offered there too, and browses the filesystem itself rather
-than asking the system: Tauri's dialog plugin answers
-`FolderPickerNotImplemented` on mobile, and Android's own picker hands back
-a `content://` tree, which is neither a path `std::fs` can read nor
-something `notify` can watch. All-files access already makes the filesystem
-readable, so the picker is the app's own -- `/sdcard` at the top, a folder a
-tap, and the folder you are in is the one "open this folder" opens. A vault
-picked that way is remembered like any other, and is left alone: coming back
-to the front only ever moves the vault out of the app's own storage, never
-out of one that was chosen.
-
-What is still not offered on a phone is "show in file manager", there being
-nothing to point at.
-
-## Running it on a phone
+### The phone
 
 Android is a Tauri target like the others, and the same front end and the
 same Rust vault run there. The Gradle project under `src-tauri/gen/android`
 is generated, but the manifest and the activity in it are edited by hand --
-the permission above is asked for there -- so it is committed rather than
+all-files access is asked for there -- so it is committed rather than
 regenerated.
 
 ```sh
@@ -186,70 +250,20 @@ about how the app feels, and stripping symbols is the difference between a
 10MB APK and a 131MB one. Signing keys are not interchangeable: an APK
 signed with another keystore will not install over this one.
 
-## Files changing underneath
+The folder picker is the app's own rather than the system's: Tauri's dialog
+plugin answers `FolderPickerNotImplemented` on mobile, and Android's own
+picker hands back a `content://` tree, which is neither a path `std::fs` can
+read nor something `notify` can watch. All-files access already makes the
+filesystem readable, so the app browses it itself.
 
-The vault is watched, so a note edited in another program, a file dropped in
-or a folder made outside the app turns up without a reload. The note showing
-is replaced where it stands, keeping the cursor; a note holding text that has
-not been saved yet is left alone and asks which side to keep, as it always
-has.
+### Watching the vault
 
 The desktop app watches with `notify`. The browser is told over an event
 stream from the dev server, which watches the vault a directory at a time:
 recursive watching under bun on Linux reports the top level and nothing
 below it.
 
-## Getting around
-
-| | |
-|---|---|
-| `Mod-O` | open a note; `Mod-Enter` opens it in a new tab |
-| `Mod-N` | a new note, in the folder the one open is in |
-| `Mod-D` | today's note, `Daily/2026-09-26.md` |
-| `Mod-F` | find in the note showing; `Enter` and `Shift-Enter` walk the matches |
-| `Mod-Shift-F` | search the vault; a hit opens its note at its line |
-| `Mod-B`, `Mod-I` | bold and italic, on the selection or at the cursor |
-| `Mod-Shift-B` | show or hide the file tree |
-| `Mod-W` | close the tab showing |
-| `Ctrl-Tab`, `Ctrl-PageDown` | the next tab, and `Shift` or `PageUp` for the previous |
-| `Alt-Left`, `Alt-Right` | back and forward, as do the mouse's side buttons |
-| `Alt-Shift-Left`, `Alt-Shift-Right` | carry the tab showing along the strip |
-| `Mod-click`, middle click | open a link, a tree row or a result in a new tab |
-
-`Mod-F` is the editor's own find rather than the browser's, in a browser
-too: the editor draws the lines around the viewport and nothing else, so a
-match further down the note is not in the page for a browser to find. It
-matches the way the vault's search does -- a query in lower case ignores
-case, one with a capital in it does not.
-
-`Mod-D` opens the note for today -- `Daily/2026-09-26.md`, under a folder of
-its own so that a note a day does not bury the notes written on purpose, and
-named off the local clock so the day either side of midnight is the day you
-are in rather than UTC's. It is written the moment it is opened, empty, and
-the second press of a day is a way back to it rather than a way to blank it.
-There is no template: a template is a setting, and a vault is no place to
-keep settings.
-
-Above the tree is a field that filters it. It matches the way the palette
-does -- a fuzzy match on the note's path -- but answers with a tree rather
-than a list: the folders on the way down to a match stay, and are opened,
-so what is left still reads as the vault rather than as search results.
-`Escape` clears it, and so does the `×` beside it, which is what a phone
-has instead. It is worth the most there: `Mod-O` needs a keyboard, and the
-tree is the drawer a thumb already has open.
-
-A tab is dragged along the strip to move it: press and it lifts, a line
-shows where it would land, and letting go puts it there. On a touch screen
-the press has to be held for a moment first, so that a finger flicking
-across a full strip still scrolls it.
-
-Under the tabs is where the note sits in the vault -- `notes / folder /
-note`. Clicking a folder there opens the tree at it, expanding whatever it
-is inside and marking the row it landed on; clicking the vault takes the
-tree back to its root. The cursor stays in the note either way: the tree is
-being pointed at, not moved into.
-
-## Layout
+### Layout
 
 | | |
 |---|---|
@@ -266,7 +280,7 @@ being pointed at, not moved into.
 `src-tauri/vault` deliberately has no dependencies and no Tauri: it holds the
 part worth testing, and it can be tested without the system libraries above.
 
-## Checks
+### Checks
 
 ```sh
 bun run check          # types
