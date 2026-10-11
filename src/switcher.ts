@@ -8,6 +8,13 @@
 const stripExtension = (path: string) => path.replace(/\.md$/, "")
 
 /**
+ * Whether the pointer actually moved. A row rebuilt or scrolled under a
+ * resting pointer gets `mouseenter`, and in some engines a `mousemove` that
+ * did not move, and neither should take the highlight from the keyboard.
+ */
+export const pointerMoved = (event: MouseEvent) => event.movementX !== 0 || event.movementY !== 0
+
+/**
  * Subsequence match, scored so that tighter and better-anchored matches win.
  *
  * Returns null when the query does not appear in order at all.
@@ -127,11 +134,11 @@ export function openSwitcher({ notes, recent, onPick, onClose }: Options) {
           hint.textContent = "new"
           item.appendChild(hint)
         }
-        // Hovering moves the highlight, so the mouse and the keyboard agree
-        // on what Enter would pick. The class is moved rather than the list
-        // rebuilt: rebuilding under the pointer flickers.
-        item.addEventListener("mouseenter", () => {
-          if (active === index) return
+        // Moving the pointer onto a row moves the highlight, so the mouse and
+        // the keyboard agree on what Enter would pick. The class is moved
+        // rather than the list rebuilt: rebuilding under the pointer flickers.
+        item.addEventListener("mousemove", (event) => {
+          if (active === index || !pointerMoved(event)) return
           active = index
           list.querySelector(".is-active")?.classList.remove("is-active")
           item.classList.add("is-active")

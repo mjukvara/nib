@@ -483,6 +483,28 @@ if ((await rows.count()) > 1) {
   )
 }
 
+// A pointer resting on a row leaves the highlight to the keyboard, though
+// every arrow rebuilds the rows under it; moving it takes the highlight back.
+// The wait is long because the engine sends its events to the rebuilt rows
+// some frames later, and on a cold server the check could read too soon.
+if ((await rows.count()) > 2) {
+  await page.keyboard.press("ArrowDown")
+  await page.waitForTimeout(400)
+  check(
+    (await page.locator(".nib-switcher-item.is-active").textContent()) === (await rows.nth(2).textContent()),
+    "a resting pointer leaves the palette's highlight to the keyboard",
+    JSON.stringify(await page.locator(".nib-switcher-item.is-active").allTextContents()),
+  )
+  const box = (await rows.nth(0).boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 2 })
+  await page.waitForTimeout(150)
+  check(
+    (await page.locator(".nib-switcher-item.is-active").textContent()) === (await rows.nth(0).textContent()),
+    "moving the pointer onto a palette row highlights it",
+    JSON.stringify(await page.locator(".nib-switcher-item.is-active").allTextContents()),
+  )
+}
+
 await page.keyboard.press("Escape")
 await page.waitForTimeout(200)
 check((await page.locator(".nib-switcher").count()) === 0, "escape closes the switcher")
@@ -1955,7 +1977,27 @@ check(
   (await page.locator(".nib-search-line mark").first().textContent())?.toLowerCase() === "ripgrep",
   "the match is highlighted in the line",
 )
-const where = await page.locator(".nib-search-where").first().textContent()
+// The same for search: a pointer resting on a hit leaves the keyboard alone,
+// and moving it onto a hit takes the highlight back.
+const searchHits = page.locator(".nib-search-hit")
+if (hits > 1) {
+  await searchHits.nth(0).hover()
+  await page.waitForTimeout(150)
+  await page.keyboard.press("ArrowDown")
+  await page.waitForTimeout(400)
+  check(
+    (await page.locator(".nib-search-hit.is-active").textContent()) === (await searchHits.nth(1).textContent()),
+    "a resting pointer leaves the search highlight to the keyboard",
+  )
+  const box = (await searchHits.nth(0).boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 2, { steps: 2 })
+  await page.waitForTimeout(150)
+  check(
+    (await page.locator(".nib-search-hit.is-active").textContent()) === (await searchHits.nth(0).textContent()),
+    "moving the pointer onto a search hit highlights it",
+  )
+}
+const where = await page.locator(".nib-search-hit.is-active .nib-search-where").textContent()
 await page.keyboard.press("Enter")
 await page.waitForTimeout(600)
 const landed = await page.evaluate(() => {

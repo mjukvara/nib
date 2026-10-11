@@ -6,6 +6,7 @@
  */
 
 import { searchVault, type Match } from "./backend"
+import { pointerMoved } from "./switcher"
 
 const stripExtension = (path: string) => path.replace(/\.md$/, "")
 
@@ -85,8 +86,8 @@ export function openSearch({ onOpen, onClose }: Options) {
       }
 
       item.append(line, where)
-      item.addEventListener("mouseenter", () => {
-        if (active === index) return
+      item.addEventListener("mousemove", (event) => {
+        if (active === index || !pointerMoved(event)) return
         active = index
         list.querySelector(".is-active")?.classList.remove("is-active")
         item.classList.add("is-active")
