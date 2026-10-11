@@ -256,13 +256,6 @@ picker hands back a `content://` tree, which is neither a path `std::fs` can
 read nor something `notify` can watch. All-files access already makes the
 filesystem readable, so the app browses it itself.
 
-### Watching the vault
-
-The desktop app watches with `notify`. The browser is told over an event
-stream from the dev server, which watches the vault a directory at a time:
-recursive watching under bun on Linux reports the top level and nothing
-below it.
-
 ### Layout
 
 | | |

@@ -29,7 +29,8 @@ line along.
 - The README is in three parts: using nib, installing it, and working on
   it.
 - How to look into a freeze, `__stalls()` and the slow vault operations on
-  stderr, is in `CLAUDE.md` rather than the README.
+  stderr, and how the vault is watched are in `CLAUDE.md` rather than the
+  README.
 - The desktop app builds again. Tauri's npm packages are on the same
   minor releases as its Rust crates, which `tauri build` insists on.
 - A pointer resting on the palette or the search list no longer takes the

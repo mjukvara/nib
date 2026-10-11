@@ -132,6 +132,13 @@ It builds the `deb` and `rpm` with the tag's version, which overrides the
 `0.1.0` in the manifests, and attaches them to a GitHub Release named after
 the tag. Agents may change the workflow but never push a tag.
 
+## Watching the vault
+
+The desktop app watches with `notify`. The browser is told over an event
+stream from the dev server, which watches the vault a directory at a time:
+recursive watching under bun on Linux reports the top level and nothing
+below it.
+
 ## When the editor freezes
 
 The editor keeps a watchdog on its own main thread. If the window stops
