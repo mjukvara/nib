@@ -7,6 +7,9 @@ line along.
 
 ## 2026-10-11
 
+- CI builds the desktop app through `tauri build --no-bundle`, so Tauri's
+  npm packages and Rust crates on different minor releases fail a pull
+  request instead of the next build on a desktop.
 - The desktop app builds again. Tauri's npm packages are on the same
   minor releases as its Rust crates, which `tauri build` insists on.
 - A pointer resting on the palette or the search list no longer takes the

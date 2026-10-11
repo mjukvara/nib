@@ -115,9 +115,11 @@ that fails identically with your work stashed is not yours -- prove it that
 way before chasing it.
 
 CI runs the same three on every pull request and every push to `main` and
-`next`, from `.github/workflows/checks.yml`, along with a `cargo check` of
-the desktop app on Linux. It is a second opinion on a clean machine, not a
-replacement for running them here first.
+`next`, from `.github/workflows/checks.yml`, along with the desktop app's
+`cargo test` and a `tauri build --no-bundle` on Linux. The build is what
+notices Tauri's npm packages and crates on different minor releases, which
+the CLI refuses to build with. It is a second opinion on a clean machine, not
+a replacement for running them here first.
 
 `.github/workflows/apk.yml` builds the phone's APK, release and aarch64 as
 above, on every pull request and every push to `main` and `next`, and keeps
