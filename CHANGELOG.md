@@ -5,6 +5,12 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-10-11
+
+- A pointer resting on the palette or the search list no longer takes the
+  highlight back while Up and Down move it. Only moving the pointer onto a
+  row highlights that row.
+
 ## 2026-10-10
 
 - `notes/TODO.md` is a short outline of the direction, with the decisions
