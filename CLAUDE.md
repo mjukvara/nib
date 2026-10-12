@@ -134,8 +134,10 @@ it as the run's `nib-apk` download. It is signed with the keystore in the
 - The editor binds `Alt-Arrow` and `Mod-Shift-Arrow`. A window listener in
   the bubble phase runs after CodeMirror has already acted on them; claim
   such keys in the capture phase.
-- A middle click pastes the primary selection on the press. `auxclick` is too
-  late to stop it -- claim the `mousedown`.
+- A middle click pastes the primary selection into whatever has the focus,
+  and Chromium does it after the release, past `auxclick`, even when the
+  `mousedown` was claimed. `src/middle.ts` refuses that paste for every
+  middle click outside a text field; don't claim it again per element.
 - Pointer capture delivers the following `click` to whatever holds the
   capture, not to what was pressed. Capture when a drag begins, not when the
   press does.

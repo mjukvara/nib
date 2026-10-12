@@ -730,8 +730,8 @@ function backlinkSection(options: Options): HTMLElement {
 /**
  * Make a row open its note, in a new tab when asked the usual ways.
  *
- * A middle click is an `auxclick`, not a `click`, and the press before it
- * would otherwise start the pointer's autoscroll.
+ * A middle click is an `auxclick`, not a `click`. Its press, and the paste
+ * that would follow it, are refused for the whole page in `middle.ts`.
  */
 function openOn(row: HTMLElement, path: string, options: Options) {
   const open = (event: MouseEvent) => {
@@ -748,9 +748,6 @@ function openOn(row: HTMLElement, path: string, options: Options) {
   }
 
   row.addEventListener("click", open)
-  row.addEventListener("mousedown", (event) => {
-    if (event.button === 1) event.preventDefault()
-  })
   row.addEventListener("auxclick", (event) => {
     if (event.button !== 1) return
     event.preventDefault()

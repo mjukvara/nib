@@ -95,6 +95,22 @@ const openSwitcher = async () => {
   await page.keyboard.press("Control+o")
   await page.waitForSelector(".nib-switcher-input:focus")
 }
+
+/**
+ * Pastes that reached the note since the page loaded. A headless browser has
+ * no primary selection to paste, so a middle click that pastes changes no
+ * text here; the paste event it sends the editor is what shows it happened.
+ * Counted from the first ask after each load.
+ */
+const pastes = (): Promise<number> =>
+  page.evaluate(() => {
+    const w = window as any
+    if (w.__pastes === undefined) {
+      w.__pastes = 0
+      w.__view.contentDOM.addEventListener("paste", () => w.__pastes++)
+    }
+    return w.__pastes
+  })
 page.on("response", (r) => {
   if (r.status() >= 400) pageErrors.push(`${r.status()} ${r.url()}`)
 })
@@ -1332,6 +1348,70 @@ try {
   for (const f of [renamedFile, sourceFile]) if (existsSync(f)) unlinkSync(f)
 }
 
+// The palette opens on the press, so the paste after the release would land
+// in the note it has just opened. The tabs below start afresh, so the tab
+// this opens does not get in their way.
+await openSwitcher()
+await page.keyboard.type("todo2")
+await page.waitForTimeout(200)
+const pastesBeforePalette = await pastes()
+await page.locator(".nib-switcher-item").first().click({ button: "middle" })
+await page.waitForTimeout(600)
+check(
+  (await page.locator(".nib-switcher").count()) === 0 &&
+    decodeURIComponent(page.url().split("#")[1] ?? "") === "todo2.md",
+  "middle-clicking the palette opens the note",
+  decodeURIComponent(page.url().split("#")[1] ?? ""),
+)
+check(
+  (await pastes()) === pastesBeforePalette,
+  "and does not paste into it",
+  `${(await pastes()) - pastesBeforePalette} pastes`,
+)
+
+// A middle press whose release never comes, such as one let go over another
+// window, must not refuse every paste after it. Losing the focus or the next
+// press ends it.
+for (const [end, name] of [
+  ["blur", "losing the focus"],
+  ["press", "the next press"],
+] as const) {
+  const pastesBeforeStray = await pastes()
+  const stray = await page.evaluate((end) => {
+    const row = document.querySelector(".nib-tree-file")
+    if (!row) return false
+    row.dispatchEvent(new MouseEvent("mousedown", { button: 1, bubbles: true, cancelable: true }))
+    if (end === "blur") window.dispatchEvent(new FocusEvent("blur"))
+    else row.dispatchEvent(new MouseEvent("mousedown", { button: 0, bubbles: true, cancelable: true }))
+    const content = (window as any).__view.contentDOM
+    content.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true }))
+    return true
+  }, end)
+  check(
+    stray && (await pastes()) === pastesBeforeStray + 1,
+    `a middle press without a release stops refusing pastes on ${name}`,
+    `${(await pastes()) - pastesBeforeStray} pastes`,
+  )
+}
+
+// In the note itself a middle click is a paste, as anywhere else on Linux.
+// Away from links, which open on a middle click instead.
+const plainLine = await page.evaluate(() => {
+  const line = [...document.querySelectorAll<HTMLElement>(".cm-line")].find(
+    (el) => el.textContent?.trim() && !el.querySelector(".cm-md-link, .cm-md-wikilink"),
+  )
+  const box = line?.getBoundingClientRect()
+  return box ? { x: box.left + 4, y: box.top + box.height / 2 } : null
+})
+const pastesBeforeNote = await pastes()
+if (plainLine) await page.mouse.click(plainLine.x, plainLine.y, { button: "middle" })
+await page.waitForTimeout(300)
+check(
+  plainLine !== null && (await pastes()) === pastesBeforeNote + 1,
+  "a middle click in the note still pastes there",
+  `${(await pastes()) - pastesBeforeNote} pastes`,
+)
+
 // Tabs. Every note these checks type into is one they created: typing into
 // a note that was already there would overwrite it, autosave being autosave.
 const TAB_A = "browser-check-tab-a"
@@ -1398,12 +1478,20 @@ check(
 
 const beforeMiddle = (await page.locator(".nib-tab-label").allTextContents()).length
 const beforeMiddleHash = decodeURIComponent(page.url().split("#")[1] ?? "")
+const pastesBeforeTree = await pastes()
 await page.locator(".nib-tree-file", { hasText: "test2" }).first().click({ button: "middle" })
 await page.waitForTimeout(600)
 check(
   (await page.locator(".nib-tab-label").allTextContents()).length === beforeMiddle + 1,
   "middle-clicking the tree opens a new tab",
   JSON.stringify(await page.locator(".nib-tab-label").allTextContents()),
+)
+// Chromium pastes after the release, into the note the click has just
+// opened, however the row claimed the press.
+check(
+  (await pastes()) === pastesBeforeTree,
+  "and does not paste into the note it opens",
+  `${(await pastes()) - pastesBeforeTree} pastes`,
 )
 
 // Alt-Left and Alt-Right walk the notes that have been opened, one step at
@@ -1569,6 +1657,7 @@ check(
   const docBeforeClose = await page.evaluate(() =>
     (window as any).__view.state.doc.toString(),
   )
+  const pastesBeforeClose = await pastes()
   const openNow = await names()
   const activeNow = await page.locator(".nib-tab.is-active .nib-tab-label").textContent()
   const spare = openNow.findIndex((name) => name !== activeNow)
@@ -1583,8 +1672,10 @@ check(
     JSON.stringify(await names()),
   )
   check(
-    (await page.evaluate(() => (window as any).__view.state.doc.toString())) === docBeforeClose,
+    (await page.evaluate(() => (window as any).__view.state.doc.toString())) === docBeforeClose &&
+      (await pastes()) === pastesBeforeClose,
     "and does not paste into the note",
+    `${(await pastes()) - pastesBeforeClose} pastes`,
   )
 
   // On its `×` as well as on its name. A tab from the tree to close, so the

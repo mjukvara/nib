@@ -11,6 +11,7 @@ import { codeHighlighting } from "./highlight"
 import { continueListItem, emptyItemOutdent, indentListItem } from "./indent"
 import { livePreview } from "./livePreview"
 import { clickPlacesCursor } from "./margin"
+import { pasteOnlyWhereClicked } from "./middle"
 import {
   backlinksFor,
   completeWikiLink,
@@ -1001,6 +1002,7 @@ async function main() {
   const page = document.querySelector<HTMLElement>("#app")!
   view = new EditorView({ state: buildState(""), parent: page })
   clickPlacesCursor(view, page)
+  pasteOnlyWhereClicked()
   // Touching the note is the end of whatever the tree was opened for, and
   // on a phone the tree is over the note being touched.
   view.contentDOM.addEventListener("focus", () => closeDrawer())

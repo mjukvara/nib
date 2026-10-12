@@ -5,6 +5,13 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-10-12
+
+- A middle click on a note in the tree, the palette or search opens it
+  without pasting the primary selection into it, and closing a tab or
+  clicking beside the note no longer pastes either. A middle click in the
+  note, or in a text field, still pastes there.
+
 ## 2026-10-11
 
 - CI builds the desktop app through `tauri build --no-bundle`, so Tauri's
