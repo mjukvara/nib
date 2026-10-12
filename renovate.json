@@ -20,6 +20,10 @@
       "matchPackageNames": ["tauri", "tauri-build", "tauri-plugin-*", "@tauri-apps/**"]
     },
     {
+      "matchPackageNames": ["@tauri-apps/**"],
+      "rangeStrategy": "bump"
+    },
+    {
       "matchUpdateTypes": ["major"],
       "dependencyDashboardApproval": true
     }
