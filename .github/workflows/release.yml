@@ -1,0 +1,67 @@
+# The desktop packages, on a version tag such as v0.2.0, attached to a GitHub
+# Release of that name. The version comes from the tag, not from the 0.1.0 in
+# tauri.conf.json, package.json and Cargo.toml, so releasing is pushing a tag
+# and nothing has to be bumped first. The phone's APK is not here yet: a
+# release wants a keystore of its own rather than the debug one apk.yml signs
+# with.
+name: release
+
+on:
+  push:
+    tags: ['v*']
+
+# To create the release and upload its files.
+permissions:
+  contents: write
+
+jobs:
+  desktop:
+    runs-on: ops
+    timeout-minutes: 30
+    steps:
+      # Only plain versions: Tauri wants semver, and an rpm's version cannot
+      # hold the dash of a pre-release.
+      - name: version
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          if ! echo "$version" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+'; then
+            echo "::error::$GITHUB_REF_NAME is not v<major>.<minor>.<patch>"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.13
+      - run: bun install --frozen-lockfile
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev \
+            libgtk-3-dev librsvg2-dev libssl-dev
+      - run: bun run tauri build --bundles deb rpm --config "{\"version\":\"$VERSION\"}" -- --locked
+      # Through the REST API with curl and jq, which the runner has, rather
+      # than gh, which it does not.
+      - name: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -o pipefail
+          api() {
+            curl -fsS -H "Authorization: Bearer $GH_TOKEN" \
+              -H 'Accept: application/vnd.github+json' "$@"
+          }
+          body="See [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md) for what changed."
+          # A draft until both files are up, so nobody sees a release without
+          # packages, and a failed upload leaves only a draft to delete.
+          release=$(jq -n --arg tag "$GITHUB_REF_NAME" --arg body "$body" \
+              '{tag_name: $tag, name: $tag, body: $body, draft: true}' |
+            api -X POST --data @- "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases")
+          id=$(echo "$release" | jq -r .id)
+          upload=$(echo "$release" | jq -r '.upload_url | sub("\\{.*"; "")')
+          bundle=src-tauri/target/release/bundle
+          for file in "$bundle"/deb/nib_"$VERSION"_amd64.deb "$bundle"/rpm/nib-"$VERSION"-1.x86_64.rpm; do
+            api -X POST -H 'Content-Type: application/octet-stream' --data-binary @"$file" \
+              "$upload?name=$(basename "$file")" >/dev/null
+          done
+          echo '{"draft": false}' |
+            api -X PATCH --data @- "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/$id" >/dev/null

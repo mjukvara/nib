@@ -7,6 +7,8 @@ line along.
 
 ## 2026-10-12
 
+- Pushing a tag such as `v0.2.0` makes a GitHub Release with the `deb` and
+  `rpm` for that version attached, built by CI.
 - A middle click on a note in the tree, the palette or search opens it
   without pasting the primary selection into it, and closing a tab or
   clicking beside the note no longer pastes either. A middle click in the

@@ -127,6 +127,11 @@ it as the run's `nib-apk` download. It is signed with the keystore in the
 `ANDROID_KEYSTORE` secret (base64) when that is set, and left unsigned, with
 `-unsigned` in its name, when it is not.
 
+`.github/workflows/release.yml` runs on a pushed tag `v<major>.<minor>.<patch>`.
+It builds the `deb` and `rpm` with the tag's version, which overrides the
+`0.1.0` in the manifests, and attaches them to a GitHub Release named after
+the tag. Agents may change the workflow but never push a tag.
+
 ## Traps met already
 
 - `pkill -f vite` matches the shell running it, and kills that instead. Kill
