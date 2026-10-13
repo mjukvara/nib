@@ -21,7 +21,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { chromium } from "playwright"
+import { chromium, type Route } from "playwright"
 import { createServer } from "vite"
 import { vault } from "../server/vault.ts"
 
@@ -2551,6 +2551,132 @@ try {
 } finally {
   if (existsSync(watchedFile)) unlinkSync(watchedFile)
   if (existsSync(watchedDir)) rmSync(watchedDir, { recursive: true })
+}
+
+// Reading a note again takes time, and the window moves on meanwhile. Each
+// check below holds one read's answer while something happens here, then
+// lets it through: the answer carries what was on disk when it was read.
+let held: { note: string; started: () => void; released: Promise<void> } | null = null
+const holdRead = async (route: Route) => {
+  const url = new URL(route.request().url())
+  const hold = held
+  if (!hold || route.request().method() !== "GET" || url.searchParams.get("path") !== `${hold.note}.md`)
+    return route.continue()
+  held = null
+  const response = await route.fetch()
+  hold.started()
+  await hold.released
+  await route.fulfill({ response })
+}
+/** Hold the next read of `note`; `start` resolves false if none comes. */
+const holdNextRead = (note: string) => {
+  let started = () => {}
+  let release = () => {}
+  const startedP = new Promise<void>((resolve) => (started = resolve))
+  held = { note, started, released: new Promise<void>((resolve) => (release = resolve)) }
+  const start = Promise.race([
+    startedP.then(() => true),
+    page.waitForTimeout(5000).then(() => false),
+  ])
+  return { start, release }
+}
+await page.route("**/api/file?*", holdRead)
+/** Wait for `file` to hold `text`, for up to `ms`; the save goes out after a debounce. */
+const diskHolds = async (file: string, text: string, ms = 3000) => {
+  const until = Date.now() + ms
+  while (Date.now() < until) {
+    if (existsSync(file) && readFileSync(file, "utf8") === text) return true
+    await page.waitForTimeout(100)
+  }
+  return false
+}
+
+// A save that lands during the read is this window's own change, not an
+// outside one. Held until after the save, and more typing, the read brings
+// back the text from before both: taken as an outside edit, it would be put
+// over the typing, and the next save would ask about a clash with nobody.
+const RACE = "browser-check-race"
+const raceFile = `${VAULT}/${RACE}.md`
+const raceNudge = `${VAULT}/browser-check-race-nudge.md`
+if (existsSync(raceFile)) unlinkSync(raceFile)
+let raceRead = { start: Promise.resolve(false), release: () => {} }
+try {
+  await openSwitcher()
+  await page.keyboard.type(RACE)
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(900)
+  await page.keyboard.type("one")
+  await page.waitForTimeout(1300)
+
+  // Any change in the vault makes the app read its open notes again.
+  raceRead = holdNextRead(RACE)
+  writeFileSync(raceNudge, "nudge\n")
+  check(await raceRead.start, "a change in the vault reads the open note again")
+  await page.keyboard.type(" two")
+  check(await diskHolds(raceFile, "one two"), "a save lands while the note is read again")
+  await page.keyboard.type(" three")
+  raceRead.release()
+  const typingSaved = await diskHolds(raceFile, "one two three")
+
+  check(
+    (await page.evaluate(() => (window as any).__view.state.doc.toString())) === "one two three",
+    "and the read does not put the older text over the typing",
+    await page.evaluate(() => (window as any).__view.state.doc.toString()),
+  )
+  check(
+    !(await page.locator(".nib-choice").isVisible()),
+    "nor does the next save ask about a change made somewhere else",
+  )
+  check(
+    typingSaved,
+    "and the typing reaches the disk",
+    JSON.stringify(readFileSync(raceFile, "utf8")),
+  )
+} finally {
+  raceRead.release()
+  if (await page.locator(".nib-choice").isVisible())
+    await page.locator(".nib-choice-button", { hasText: "Keep mine" }).click()
+  if (existsSync(raceFile)) unlinkSync(raceFile)
+  if (existsSync(raceNudge)) unlinkSync(raceNudge)
+}
+
+// An outside edit read while switching notes belongs to the note it was read
+// for, not to whichever note is showing when the answer arrives.
+const LEFT = "browser-check-left"
+const ARRIVED = "browser-check-arrived"
+const leftFile = `${VAULT}/${LEFT}.md`
+const arrivedFile = `${VAULT}/${ARRIVED}.md`
+writeFileSync(leftFile, "left behind\n")
+writeFileSync(arrivedFile, "arrived at\n")
+let leftRead = { start: Promise.resolve(false), release: () => {} }
+try {
+  await page.waitForTimeout(1500)
+  await openSwitcher()
+  await page.keyboard.type(LEFT)
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(900)
+
+  leftRead = holdNextRead(LEFT)
+  writeFileSync(leftFile, "left behind, edited somewhere else\n")
+  check(await leftRead.start, "an outside edit reads the note showing again")
+  await openSwitcher()
+  await page.keyboard.type(ARRIVED)
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(900)
+  leftRead.release()
+  await page.waitForTimeout(1500)
+
+  check(
+    (await page.evaluate(() => (window as any).__view.state.doc.toString())) === "arrived at\n",
+    "a read answered after switching notes leaves the new note alone",
+    JSON.stringify(await page.evaluate(() => (window as any).__view.state.doc.toString())),
+  )
+  check(readFileSync(arrivedFile, "utf8") === "arrived at\n", "and does not write it over")
+} finally {
+  leftRead.release()
+  await page.unroute("**/api/file?*", holdRead)
+  if (existsSync(leftFile)) unlinkSync(leftFile)
+  if (existsSync(arrivedFile)) unlinkSync(arrivedFile)
 }
 
 // The path along the top: where the note sits, and a way into the tree.

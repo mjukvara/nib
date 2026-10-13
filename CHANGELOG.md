@@ -5,6 +5,13 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-10-13
+
+- A save that landed while nib was reading the note again after a change in
+  the vault no longer looks like an edit made somewhere else. Before, nib
+  could put the older text back over what had been typed since, and the next
+  save then asked about a clash that never happened.
+
 ## 2026-10-12
 
 - Pushing a tag such as `v0.2.0` makes a GitHub Release with the `deb` and

@@ -896,18 +896,26 @@ async function vaultChanged() {
  */
 async function rereadOpenNotes() {
   for (const path of new Set([...tabs, currentNote])) {
-    const showing = path === currentNote && loadedNote === currentNote
+    let showing = path === currentNote && loadedNote === currentNote
     if (pending?.note === path || saving === path) continue
     // Nothing is held for a tab that has not been opened yet; it will be
     // read when it is.
     if (!showing && !states.has(path)) continue
 
+    const stampBefore = stamps.get(path) ?? null
     let fresh
     try {
       fresh = await loadNote(path)
     } catch {
       continue // unreadable for the moment: the next event asks again
     }
+    // A save that started or landed during the read is this window's own
+    // change, and the read may have caught the file from before it. The
+    // save's own event brings the reader back to look again.
+    if (pending?.note === path || saving === path) continue
+    if ((stamps.get(path) ?? null) !== stampBefore) continue
+    // Navigation can also have moved on while it was read.
+    showing = path === currentNote && loadedNote === currentNote
     // The same stamp is the usual answer: most events are this window's own
     // writes coming back.
     if (fresh.stamp === (stamps.get(path) ?? null)) continue
