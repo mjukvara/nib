@@ -2573,11 +2573,16 @@ const holdNextRead = (note: string) => {
   let started = () => {}
   let release = () => {}
   const startedP = new Promise<void>((resolve) => (started = resolve))
-  held = { note, started, released: new Promise<void>((resolve) => (release = resolve)) }
+  const hold = { note, started, released: new Promise<void>((resolve) => (release = resolve)) }
+  held = hold
+  // Unclaimed, the hold would catch a read some later check makes of `note`.
   const start = Promise.race([
     startedP.then(() => true),
     page.waitForTimeout(5000).then(() => false),
-  ])
+  ]).then((came) => {
+    if (!came && held === hold) held = null
+    return came
+  })
   return { start, release }
 }
 await page.route("**/api/file?*", holdRead)
