@@ -5,6 +5,14 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-10-14
+
+- A release made from a version tag has the phone's APK attached as well,
+  signed with a key of nib's own. It does not install over an APK signed with
+  the debug key, so moving to the released APK means uninstalling the old one
+  first. The notes in `/sdcard/nib/notes` stay, but nib asks for access to
+  all files again, and its settings start over.
+
 ## 2026-10-13
 
 - A save that landed while nib was reading the note again after a change in

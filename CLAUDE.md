@@ -128,9 +128,14 @@ it as the run's `nib-apk` download. It is signed with the keystore in the
 `-unsigned` in its name, when it is not.
 
 `.github/workflows/release.yml` runs on a pushed tag `v<major>.<minor>.<patch>`.
-It builds the `deb` and `rpm` with the tag's version, which overrides the
-`0.1.0` in the manifests, and attaches them to a GitHub Release named after
-the tag. Agents may change the workflow but never push a tag.
+It builds the `deb`, the `rpm` and the phone's APK with the tag's version,
+which overrides the `0.1.0` in the manifests, and attaches them to a GitHub
+Release named after the tag. The APK is signed with nib's release keystore,
+alias `nib`, from the `ANDROID_RELEASE_KEYSTORE` (base64) and
+`ANDROID_RELEASE_KEYSTORE_PASSWORD` secrets; without them the workflow fails
+before building anything. That key is not the debug one, so a released APK
+and one from `apk.yml` or a build here do not install over each other.
+Agents may change the workflow but never push a tag.
 
 ## Watching the vault
 

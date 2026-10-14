@@ -1,9 +1,10 @@
-# The desktop packages, on a version tag such as v0.2.0, attached to a GitHub
-# Release of that name. The version comes from the tag, not from the 0.1.0 in
-# tauri.conf.json, package.json and Cargo.toml, so releasing is pushing a tag
-# and nothing has to be bumped first. The phone's APK is not here yet: a
-# release wants a keystore of its own rather than the debug one apk.yml signs
-# with.
+# The desktop packages and the phone's APK, on a version tag such as v0.2.0,
+# attached to a GitHub Release of that name. The version comes from the tag,
+# not from the 0.1.0 in tauri.conf.json, package.json and Cargo.toml, so
+# releasing is pushing a tag and nothing has to be bumped first. The APK is
+# signed with nib's release keystore, in the ANDROID_RELEASE_KEYSTORE and
+# ANDROID_RELEASE_KEYSTORE_PASSWORD secrets, not with the debug one apk.yml
+# signs with, so it does not install over an APK from apk.yml.
 name: release
 
 on:
@@ -15,9 +16,9 @@ permissions:
   contents: write
 
 jobs:
-  desktop:
+  packages:
     runs-on: ops
-    timeout-minutes: 30
+    timeout-minutes: 60
     steps:
       # Only plain versions: Tauri wants semver, and an rpm's version cannot
       # hold the dash of a pre-release.
@@ -29,6 +30,17 @@ jobs:
             exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
+      # Before anything is built: a release never ships an unsigned APK, or
+      # one signed with another key.
+      - name: keystore
+        env:
+          ANDROID_RELEASE_KEYSTORE: ${{ secrets.ANDROID_RELEASE_KEYSTORE }}
+          ANDROID_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$ANDROID_RELEASE_KEYSTORE" ] || [ -z "$ANDROID_RELEASE_KEYSTORE_PASSWORD" ]; then
+            echo "::error::the ANDROID_RELEASE_KEYSTORE and ANDROID_RELEASE_KEYSTORE_PASSWORD secrets are not set"
+            exit 1
+          fi
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
@@ -39,6 +51,30 @@ jobs:
           sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev \
             libgtk-3-dev librsvg2-dev libssl-dev
       - run: bun run tauri build --bundles deb rpm --config "{\"version\":\"$VERSION\"}" -- --locked
+      # As apk.yml builds it: release, aarch64, stripped, and with the crates
+      # in Cargo.lock as the desktop build above. The tag's version becomes the
+      # APK's versionName, and its versionCode is derived from it.
+      - run: |
+          rustup target add aarch64-linux-android
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.3.13750724" >> "$GITHUB_ENV"
+          echo "BUILD_TOOLS=$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_ENV"
+      - run: bun run tauri android build --apk --target aarch64 --config "{\"version\":\"$VERSION\"}" -- --locked
+        env:
+          RUSTFLAGS: -C strip=symbols
+      - name: sign
+        env:
+          ANDROID_RELEASE_KEYSTORE: ${{ secrets.ANDROID_RELEASE_KEYSTORE }}
+          ANDROID_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
+        run: |
+          unsigned=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
+          echo "$ANDROID_RELEASE_KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          "$BUILD_TOOLS/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/aligned.apk"
+          PATH="$JAVA_HOME/bin:$PATH" "$BUILD_TOOLS/apksigner" sign \
+            --ks "$RUNNER_TEMP/release.keystore" --ks-pass env:ANDROID_RELEASE_KEYSTORE_PASSWORD \
+            --ks-key-alias nib \
+            --out "nib_${VERSION}_aarch64.apk" "$RUNNER_TEMP/aligned.apk"
+          rm -f "$RUNNER_TEMP/release.keystore" "$RUNNER_TEMP/aligned.apk" nib_*.apk.idsig
       # Through the REST API with curl and jq, which the runner has, rather
       # than gh, which it does not.
       - name: release
@@ -51,7 +87,7 @@ jobs:
               -H 'Accept: application/vnd.github+json' "$@"
           }
           body="See [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md) for what changed."
-          # A draft until both files are up, so nobody sees a release without
+          # A draft until every file is up, so nobody sees a release without
           # packages, and a failed upload leaves only a draft to delete.
           release=$(jq -n --arg tag "$GITHUB_REF_NAME" --arg body "$body" \
               '{tag_name: $tag, name: $tag, body: $body, draft: true}' |
@@ -59,7 +95,8 @@ jobs:
           id=$(echo "$release" | jq -r .id)
           upload=$(echo "$release" | jq -r '.upload_url | sub("\\{.*"; "")')
           bundle=src-tauri/target/release/bundle
-          for file in "$bundle"/deb/nib_"$VERSION"_amd64.deb "$bundle"/rpm/nib-"$VERSION"-1.x86_64.rpm; do
+          for file in "$bundle"/deb/nib_"$VERSION"_amd64.deb "$bundle"/rpm/nib-"$VERSION"-1.x86_64.rpm \
+              nib_"$VERSION"_aarch64.apk; do
             api -X POST -H 'Content-Type: application/octet-stream' --data-binary @"$file" \
               "$upload?name=$(basename "$file")" >/dev/null
           done
