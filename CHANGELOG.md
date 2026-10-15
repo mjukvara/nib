@@ -5,6 +5,13 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-10-15
+
+- Notes in the tree can be selected with `Mod-click` and `Shift-click`, as in
+  a file manager, and the menu on a selected note deletes them all after one
+  question. `Mod-click` on a tree row used to open the note in a new tab;
+  a middle click still does.
+
 ## 2026-10-14
 
 - A release made from a version tag has the phone's APK attached as well,

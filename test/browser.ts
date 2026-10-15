@@ -1000,7 +1000,7 @@ try {
     `handle at ${handleBox?.x}, sidebar ${startWidth}px`,
   )
   // A second note in a tab of its own, so the strip is there to follow.
-  await page.locator(".nib-tree-file").filter({ hasText: /^test2$/ }).first().click({ modifiers: ["Control"] })
+  await page.locator(".nib-tree-file").filter({ hasText: /^test2$/ }).first().click({ button: "middle" })
   await page.waitForTimeout(600)
   await dragEdge(100)
   const widened = await sidebarWidth()
@@ -1457,14 +1457,22 @@ check(
   "clicking a tab switches to it",
 )
 
-// The tree opens in a new tab the same ways a link does.
-await page.locator(".nib-tree-file", { hasText: TAB_A }).first().click({ modifiers: ["Control"] })
+// Ctrl-click in the tree selects, as in a file manager, rather than opening
+// a tab as it does on a link. A middle click is the tree's new tab.
+const tabsBeforePick = await page.locator(".nib-tab-label").allTextContents()
+await page.locator(".nib-tree-file").filter({ hasText: /^Abc$/ }).first().click({ modifiers: ["Control"] })
 await page.waitForTimeout(600)
 check(
-  (await page.locator(".nib-tab-label").allTextContents()).length === 2 &&
-    (await page.locator(".nib-tab.is-active .nib-tab-label").textContent()) === TAB_A,
-  "ctrl-clicking the tree opens a new tab",
-  JSON.stringify(await page.locator(".nib-tab-label").allTextContents()),
+  JSON.stringify(await page.locator(".nib-tab-label").allTextContents()) === JSON.stringify(tabsBeforePick) &&
+    decodeURIComponent(page.url().split("#")[1] ?? "") === `${TAB_A}.md`,
+  "ctrl-clicking the tree opens nothing",
+  `${JSON.stringify(await page.locator(".nib-tab-label").allTextContents())} ${page.url()}`,
+)
+check(
+  JSON.stringify((await page.locator(".nib-tree-file.is-selected").allTextContents()).sort()) ===
+    JSON.stringify(["Abc", TAB_A].sort()),
+  "and selects the note with the one open",
+  JSON.stringify(await page.locator(".nib-tree-file.is-selected").allTextContents()),
 )
 
 await page.locator(".nib-tree-file", { hasText: "todo2" }).first().click()
@@ -1474,6 +1482,11 @@ check(
     !(await page.locator(".nib-tab-label").allTextContents()).includes(TAB_A),
   "a plain click in the tree replaces the tab showing",
   JSON.stringify(await page.locator(".nib-tab-label").allTextContents()),
+)
+check(
+  (await page.locator(".nib-tree-file.is-selected").count()) === 0,
+  "and drops the selection",
+  JSON.stringify(await page.locator(".nib-tree-file.is-selected").allTextContents()),
 )
 
 const beforeMiddle = (await page.locator(".nib-tab-label").allTextContents()).length
@@ -2047,6 +2060,144 @@ try {
   for (const f of [menuFile, copyFile]) if (existsSync(f)) unlinkSync(f)
 }
 
+// Several notes selected in the tree, and deleted together from the menu.
+const PICK = ["browser-check-pick 1", "browser-check-pick 2", "browser-check-pick 3"]
+const pickFiles = PICK.map((name) => `${VAULT}/${name}.md`)
+for (const f of pickFiles) writeFileSync(f, "picked\n")
+const PICK_DIR = "browser-check-pick dir"
+const pickDir = `${VAULT}/${PICK_DIR}`
+mkdirSync(pickDir, { recursive: true })
+writeFileSync(`${pickDir}/inside.md`, "picked\n")
+try {
+  await page.goto(`${APP_URL}#${encodeURIComponent(`${PICK[0]}.md`)}`, { waitUntil: "networkidle" })
+  await page.waitForSelector(".cm-content")
+  await page.waitForTimeout(700)
+  const pickRow = (i: number) => page.locator(`.nib-tree-pane .nib-tree-file:text-is("${PICK[i]}")`)
+  const picked = async () => (await page.locator(".nib-tree-pane .nib-tree-file.is-selected").allTextContents()).sort()
+
+  await pickRow(2).click({ modifiers: ["Control"] })
+  await page.waitForTimeout(300)
+  check(
+    JSON.stringify(await picked()) === JSON.stringify([PICK[0], PICK[2]]),
+    "ctrl-click selects a second note along with the one open",
+    JSON.stringify(await picked()),
+  )
+  await pickRow(1).click({ modifiers: ["Shift"] })
+  await page.waitForTimeout(300)
+  check(
+    JSON.stringify(await picked()) === JSON.stringify([PICK[1], PICK[2]]),
+    "shift-click selects from the last note ctrl-clicked to this one",
+    JSON.stringify(await picked()),
+  )
+  await pickRow(2).click({ modifiers: ["Control"] })
+  await page.waitForTimeout(300)
+  check(
+    JSON.stringify(await picked()) === JSON.stringify([PICK[1]]),
+    "ctrl-click on a selected note takes it out",
+    JSON.stringify(await picked()),
+  )
+  await pickRow(2).click({ modifiers: ["Control"] })
+  await page.waitForTimeout(300)
+
+  await pickRow(1).click({ button: "right" })
+  await page.waitForTimeout(250)
+  check(
+    (await page.locator(".nib-menu-item").allTextContents()).join(",") === "Delete 2 notes",
+    "right click on a selected note offers to delete them all",
+    JSON.stringify(await page.locator(".nib-menu-item").allTextContents()),
+  )
+  await page.locator(".nib-menu-item", { hasText: "Delete" }).click()
+  await page.waitForTimeout(300)
+  check(
+    ((await page.locator(".nib-confirm-text").textContent()) ?? "").startsWith("Delete 2 notes?"),
+    "and asks once for all of them",
+    JSON.stringify(await page.locator(".nib-confirm-text").textContent()),
+  )
+  await page.locator(".nib-confirm-cancel").click()
+  await page.waitForTimeout(500)
+  check(pickFiles.every((f) => existsSync(f)), "cancelling leaves them all alone")
+
+  // A menu on a note outside the selection is about that note alone.
+  await pickRow(0).click({ button: "right" })
+  await page.waitForTimeout(250)
+  check(
+    (await page.locator(".nib-menu-item").allTextContents()).join(",") === "Duplicate,Rename,Delete" &&
+      (await picked()).length === 0,
+    "right click outside the selection is about that note, and drops the selection",
+    `${JSON.stringify(await page.locator(".nib-menu-item").allTextContents())} ${JSON.stringify(await picked())}`,
+  )
+  await page.keyboard.press("Escape")
+  await page.waitForTimeout(250)
+
+  // Typing in the filter drops it too: a note it hides would go unseen.
+  await pickRow(2).click({ modifiers: ["Control"] })
+  await page.waitForTimeout(300)
+  await page.locator(".nib-tree-filter").fill("pick")
+  await page.waitForTimeout(300)
+  check((await picked()).length === 0, "typing in the filter drops the selection", JSON.stringify(await picked()))
+  await page.locator(".nib-tree-filter").fill("")
+  await page.waitForTimeout(300)
+
+  // A folder shut over a selected note hides it, and the menu leaves it be.
+  const pickDirRow = page.locator(".nib-tree-pane .nib-tree-dir", { hasText: PICK_DIR })
+  await pickDirRow.click()
+  await page.waitForTimeout(300)
+  await page.locator(`.nib-tree-pane .nib-tree-file:text-is("inside")`).click({ modifiers: ["Control"] })
+  await pickRow(2).click({ modifiers: ["Control"] })
+  await page.waitForTimeout(300)
+  await pickDirRow.click()
+  await page.waitForTimeout(300)
+  await pickRow(2).click({ button: "right" })
+  await page.waitForTimeout(250)
+  check(
+    (await page.locator(".nib-menu-item").allTextContents()).join(",") === "Delete 2 notes",
+    "a selected note in a folder shut since is left out of the menu",
+    JSON.stringify(await page.locator(".nib-menu-item").allTextContents()),
+  )
+  await page.keyboard.press("Escape")
+  await page.waitForTimeout(250)
+  await pickRow(0).click()
+  await page.waitForTimeout(300)
+
+  // Ctrl-click on the open note, with nothing else selected, selects it.
+  await pickRow(0).click({ modifiers: ["Control"] })
+  await page.waitForTimeout(300)
+  check(
+    JSON.stringify(await picked()) === JSON.stringify([PICK[0]]),
+    "ctrl-click on the open note selects it",
+    JSON.stringify(await picked()),
+  )
+  await pickRow(0).click({ modifiers: ["Control"] })
+  await page.waitForTimeout(300)
+
+  // All three, the open one among them.
+  await pickRow(1).click({ modifiers: ["Control"] })
+  await pickRow(2).click({ modifiers: ["Control"] })
+  await page.waitForTimeout(300)
+  await pickRow(2).click({ button: "right" })
+  await page.waitForTimeout(250)
+  await page.locator(".nib-menu-item", { hasText: "Delete 3 notes" }).click()
+  await page.waitForTimeout(300)
+  await page.locator(".nib-confirm-go").click()
+  await page.waitForTimeout(1200)
+  check(pickFiles.every((f) => !existsSync(f)), "confirming deletes every selected note")
+  const treeNow = await page.locator(".nib-tree-pane .nib-tree-file").allTextContents()
+  check(
+    PICK.every((name) => !treeNow.includes(name)),
+    "and takes them out of the tree",
+    JSON.stringify(treeNow),
+  )
+  check(
+    !PICK.some((name) => decodeURIComponent(page.url().split("#")[1] ?? "") === `${name}.md`),
+    "and moves off the note that was open",
+    page.url(),
+  )
+  check(existsSync(`${pickDir}/inside.md`), "and leaves the one out of sight")
+} finally {
+  for (const f of pickFiles) if (existsSync(f)) unlinkSync(f)
+  rmSync(pickDir, { recursive: true, force: true })
+}
+
 // The backlinks section is there even with nothing in it, or nobody finds it.
 check(
   (await page.locator(".nib-backlinks").isVisible()) &&
@@ -2129,6 +2280,21 @@ try {
   check(
     decodeURIComponent(page.url().split("#")[1] ?? "") === `${LINKER}.md`,
     "clicking a backlink opens it",
+  )
+
+  // A backlink is a place to go: Ctrl-click opens a tab, as on a link, and
+  // keeps the one it was clicked from.
+  await openSwitcher()
+  await page.keyboard.type("TODO")
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(1200)
+  await page.locator(".nib-backlinks .nib-tree-file", { hasText: LINKER }).click({ modifiers: ["Control"] })
+  await page.waitForTimeout(500)
+  check(
+    JSON.stringify(await page.locator(".nib-tab-label").allTextContents()) === JSON.stringify(["TODO", LINKER]) &&
+      decodeURIComponent(page.url().split("#")[1] ?? "") === `${LINKER}.md`,
+    "ctrl-clicking a backlink opens it in a new tab",
+    JSON.stringify(await page.locator(".nib-tab-label").allTextContents()),
   )
 } finally {
   if (existsSync(linkerFile)) unlinkSync(linkerFile)

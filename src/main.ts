@@ -472,7 +472,16 @@ async function showSwitcher() {
   })
 }
 
-function noteMenu(path: string, x: number, y: number) {
+function noteMenu(paths: string[], x: number, y: number) {
+  const [path] = paths
+  if (!path) return
+  // Duplicating or renaming several notes at once means nothing yet.
+  if (paths.length > 1) {
+    openMenu(x, y, [
+      { label: `Delete ${paths.length} notes`, destructive: true, run: () => void removeNotes(paths) },
+    ])
+    return
+  }
   openMenu(x, y, [
     { label: "Duplicate", run: () => void duplicateNote(path) },
     { label: "Rename", run: () => void renameFromMenu(path) },
@@ -487,7 +496,7 @@ function noteMenu(path: string, x: number, y: number) {
           },
         ]
       : []),
-    { label: "Delete", destructive: true, run: () => void removeNote(path) },
+    { label: "Delete", destructive: true, run: () => void removeNotes([path]) },
   ])
 }
 
@@ -660,32 +669,49 @@ async function renameFromMenu(path: string) {
   focusTitle()
 }
 
-async function removeNote(path: string) {
-  const ok = await confirmAction(`Delete "${titleOf(path)}"? This cannot be undone.`, "Delete")
+async function removeNotes(paths: string[]) {
+  const asked =
+    paths.length === 1
+      ? `Delete "${titleOf(paths[0])}"? This cannot be undone.`
+      : `Delete ${paths.length} notes? This cannot be undone.`
+  const ok = await confirmAction(asked, "Delete")
   if (!ok) return
 
+  // One at a time, and what went before a failure is still gone: the tabs
+  // and the tree have to hear about those.
+  const gone: string[] = []
+  let failed: unknown = null
   try {
-    if (path === currentNote) await flushSave()
-    await deleteNote(path)
+    if (paths.includes(currentNote)) await flushSave()
+    for (const path of paths) {
+      await deleteNote(path)
+      gone.push(path)
+    }
   } catch (err) {
-    status(String(err), "error")
+    failed = err
+  }
+  if (!gone.length) {
+    status(String(failed), "error")
     return
   }
 
-  states.delete(path)
-  const wasShowing = path === currentNote
-  const index = tabs.indexOf(path)
-  tabs = tabs.filter((tab) => tab !== path)
+  for (const path of gone) states.delete(path)
+  const wasShowing = gone.includes(currentNote)
+  const index = tabs.indexOf(currentNote)
+  const left = tabs.filter((tab) => !gone.includes(tab))
+  // The tab before the one showing, as closing it would, or else the first.
+  const before = tabs.slice(0, Math.max(0, index)).filter((tab) => !gone.includes(tab))
+  tabs = left
   if (wasShowing) loadedNote = null
 
   await refreshIndex()
   if (wasShowing) {
-    const next = tabs[Math.max(0, index - 1)] ?? defaultNote()
-    openNote(next)
+    openNote(before.at(-1) ?? left[0] ?? defaultNote())
   } else {
     showTabs(tabs, currentNote)
   }
-  status(`deleted ${path}`)
+  if (failed) status(String(failed), "error")
+  else status(gone.length === 1 ? `deleted ${gone[0]}` : `deleted ${gone.length} notes`)
 }
 
 /**

@@ -466,6 +466,14 @@ body.nib-with-sidebar { padding-left: var(--sidebar-width); }
   font-weight: 600;
 }
 
+/* The editor's own selection colour: these are the notes a menu acts on. */
+.nib-tree-file.is-selected,
+.nib-tree-file.is-selected:hover {
+  background: var(--selection);
+  /* The accent would sit on blue with too little between them. */
+  color: var(--fg);
+}
+
 #sidebar-toggle {
   position: fixed;
   top: calc(0.55rem + var(--inset-top));

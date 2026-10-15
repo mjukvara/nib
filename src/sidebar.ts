@@ -167,6 +167,19 @@ let field: HTMLInputElement | null = null
  */
 let shutWhileFiltering = new Set<string>()
 
+/**
+ * Notes picked out with Ctrl- or Shift-click, for the menu to act on at once.
+ *
+ * Empty is the usual case, and then the note a menu is about is the one it
+ * was opened on. Not stored: like the filter, it is what you are doing now.
+ */
+let selected = new Set<string>()
+/**
+ * Where a Shift-click's range runs from: the row last Ctrl-clicked, or the
+ * note open when it is `null`.
+ */
+let anchor: string | null = null
+
 let expanded = new Set<string>(readStored<string[]>(expandedKey(), []))
 // Open by default, except where it would cover the note it is next to.
 let visible = readStored<boolean>(VISIBLE_KEY, !narrow())
@@ -175,6 +188,8 @@ let visible = readStored<boolean>(VISIBLE_KEY, !narrow())
 export function reloadSidebarState() {
   expanded = new Set(readStored<string[]>(expandedKey(), []))
   shown = null
+  selected.clear()
+  anchor = null
 }
 
 export function sidebarVisible(): boolean {
@@ -325,8 +340,8 @@ interface Options {
   /** Notes that link to the one open, shown under the tree. */
   backlinks: string[]
   onOpen: (path: string, newTab: boolean) => void
-  /** Right click on a note. */
-  onMenu: (path: string, x: number, y: number) => void
+  /** Right click on a note: that note, or every note selected if it is one of them. */
+  onMenu: (paths: string[], x: number, y: number) => void
   /** Right click on a folder, or on the empty space below the tree. */
   onFolderMenu: (path: string, x: number, y: number) => void
   /** A note dragged onto a folder; the vault's root is "". */
@@ -375,6 +390,9 @@ function filterField(): HTMLInputElement {
   input.addEventListener("input", () => {
     filter = input.value
     shutWhileFiltering.clear()
+    // A selected note the filter hides would still be deleted with the
+    // rest, out of sight.
+    selected.clear()
     if (latest) renderSidebar(latest)
   })
   input.addEventListener("keydown", (event) => {
@@ -521,6 +539,7 @@ export function renderSidebar(options: Options) {
 
   if (options.current !== shown) {
     shown = options.current
+    anchor = null
     pendingReveal = options.current
     // Open the folders it is in, or there is nothing to scroll to.
     const parts = options.current.split("/")
@@ -529,6 +548,9 @@ export function renderSidebar(options: Options) {
     }
     writeStored(expandedKey(), [...expanded])
   }
+
+  // A selected note that has since been deleted or moved is not one any more.
+  for (const path of selected) if (!options.notes.includes(path)) selected.delete(path)
 
   const showing = filtered(options)
   const list = document.createElement("ul")
@@ -633,8 +655,10 @@ function item(node: TreeNode, options: Options): HTMLLIElement {
     row.type = "button"
     row.className = "nib-tree-file"
     row.textContent = stripExtension(node.name)
+    row.dataset.path = node.path
     if (node.path === options.current) row.classList.add("is-current")
-    openOn(row, node.path, options)
+    if (selected.has(node.path)) row.classList.add("is-selected")
+    openOn(row, node.path, options, true)
     // Dragging a note is how it is moved. The path travels as plain text,
     // which is what a drop handler can read back.
     row.draggable = true
@@ -732,12 +756,24 @@ function backlinkSection(options: Options): HTMLElement {
  *
  * A middle click is an `auxclick`, not a `click`. Its press, and the paste
  * that would follow it, are refused for the whole page in `middle.ts`.
+ *
+ * In the tree, as in a file manager, Ctrl-click and Shift-click select rather
+ * than open, so a new tab is a middle click there. The backlinks are a list
+ * of places to go, not things to act on, and keep Ctrl-click for a new tab.
  */
-function openOn(row: HTMLElement, path: string, options: Options) {
+function openOn(row: HTMLElement, path: string, options: Options, selectable = false) {
   const open = (event: MouseEvent) => {
     // The tap that ends a long press: its menu is already open, and this
     // would open the note underneath it.
     if (endingALongPress()) return
+    if (selectable && event.button === 0) {
+      if (event.shiftKey || event.metaKey || event.ctrlKey) {
+        select(path, event.shiftKey)
+        return
+      }
+      selected.clear()
+      anchor = null
+    }
     options.onOpen(path, event.metaKey || event.ctrlKey || event.button === 1)
     // On a narrow screen the tree is over the note rather than beside it,
     // so leaving it open would mean opening a note you cannot see.
@@ -753,7 +789,60 @@ function openOn(row: HTMLElement, path: string, options: Options) {
     event.preventDefault()
     open(event)
   })
-  menuOn(row, (x, y) => options.onMenu(path, x, y))
+  menuOn(row, (x, y) => {
+    if (selectable) {
+      // Only the rows on screen, in the order shown: a selected note in a
+      // folder shut since would otherwise be deleted with nothing lit.
+      const lit = treeRows().filter((note) => selected.has(note))
+      if (lit.length > 1 && lit.includes(path)) {
+        options.onMenu(lit, x, y)
+        return
+      }
+      // A menu on a row outside the selection is about that row alone, and
+      // the selection goes, so that what is lit is what the menu acts on.
+      if (selected.size) {
+        selected.clear()
+        if (latest) renderSidebar(latest)
+      }
+    }
+    options.onMenu([path], x, y)
+  })
+}
+
+/** The notes in the tree as shown, top to bottom. */
+function treeRows(): string[] {
+  return [...document.querySelectorAll<HTMLElement>(".nib-tree-pane .nib-tree-file")].map(
+    (row) => row.dataset.path ?? "",
+  )
+}
+
+/**
+ * Ctrl-click adds a note to the selection or takes it out; Shift-click
+ * selects every note shown from the last row clicked to this one.
+ *
+ * The note open counts as selected until something else is, as the item
+ * last clicked does in a file manager: Ctrl-clicking a second note selects
+ * both. Folders in a range are passed over, since what a selection can do
+ * so far is delete notes.
+ */
+function select(path: string, range: boolean) {
+  const rows = treeRows()
+  const current = latest?.current ?? null
+  if (range) {
+    const from = rows.indexOf(anchor ?? current ?? path)
+    const to = rows.indexOf(path)
+    selected = new Set(from < 0 ? [path] : rows.slice(Math.min(from, to), Math.max(from, to) + 1))
+  } else {
+    // Ctrl-click on the open note itself selects it, rather than adding it
+    // and taking it out again in the same click.
+    if (selected.size === 0 && current !== null && current !== path && rows.includes(current)) {
+      selected.add(current)
+    }
+    if (selected.has(path)) selected.delete(path)
+    else selected.add(path)
+    anchor = path
+  }
+  if (latest) renderSidebar(latest)
 }
 
 /**

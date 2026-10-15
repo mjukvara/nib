@@ -52,7 +52,8 @@ point: everything else is kept small and out of its way.
 | `Ctrl-Tab`, `Ctrl-PageDown` | the next tab, and `Shift` or `PageUp` for the previous |
 | `Alt-Left`, `Alt-Right` | back and forward, as do the mouse's side buttons |
 | `Alt-Shift-Left`, `Alt-Shift-Right` | carry the tab showing along the strip |
-| `Mod-click`, middle click | open a link, a tree row or a result in a new tab |
+| `Mod-click`, middle click | open a link or a result in a new tab; a tree row on a middle click |
+| `Mod-click`, `Shift-click` in the tree | select notes, to delete them together from the menu |
 
 `Mod-F` is the editor's own find rather than the browser's, in a browser
 too: the editor draws the lines around the viewport and nothing else, so a
@@ -75,6 +76,15 @@ so what is left still reads as the vault rather than as search results.
 `Escape` clears it, and so does the `×` beside it, which is what a phone
 has instead. It is worth the most there: `Mod-O` needs a keyboard, and the
 tree is the drawer a thumb already has open.
+
+Notes in the tree are selected as in a file manager: `Mod-click` picks one
+out or puts it back, and `Shift-click` takes every note shown from the last
+one picked. The note open counts until something else is picked, so
+`Mod-click` on a second note selects both. A right click on one of them
+offers to delete them all; on any other note, the menu is about that note
+and the selection goes. A plain click opens a note and drops the selection,
+and so does typing in the filter. The menu acts only on the selected notes
+in sight, so one in a folder shut since is not deleted unseen.
 
 A tab is dragged along the strip to move it: press and it lifts, a line
 shows where it would land, and letting go puts it there. On a touch screen
