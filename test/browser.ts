@@ -2159,6 +2159,84 @@ try {
   await pickRow(0).click()
   await page.waitForTimeout(300)
 
+  // Dragging a selected note onto a folder moves every selected note there,
+  // the open one among them.
+  const heading = ".nib-tree-pane .nib-vault-heading"
+  const inPickDir = PICK.map((name) => `${pickDir}/${name}.md`)
+  const where = () =>
+    PICK.map((name, i) => (existsSync(inPickDir[i]) ? `${PICK_DIR}/${name}` : existsSync(pickFiles[i]) ? name : "?"))
+  await pickRow(1).click({ modifiers: ["Control"] })
+  await pickRow(2).click({ modifiers: ["Control"] })
+  await page.waitForTimeout(300)
+  await page.dragAndDrop(`.nib-tree-pane .nib-tree-file:text-is("${PICK[1]}")`, `.nib-tree-pane .nib-tree-dir:has-text("${PICK_DIR}")`)
+  await page.waitForTimeout(2000)
+  check(
+    inPickDir.every((f) => existsSync(f)) && pickFiles.every((f) => !existsSync(f)),
+    "dragging a selected note onto a folder moves every selected note",
+    JSON.stringify(where()),
+  )
+  check(
+    decodeURIComponent(page.url().split("#")[1] ?? "") === `${PICK_DIR}/${PICK[0]}.md`,
+    "and the open note follows",
+    page.url(),
+  )
+
+  // A note outside the selection is dragged alone. The folder may already
+  // be open, to show the note open in it.
+  if ((await pickDirRow.getAttribute("aria-expanded")) !== "true") {
+    await pickDirRow.click()
+    await page.waitForTimeout(300)
+  }
+  await pickRow(1).click({ modifiers: ["Control"] })
+  await page.waitForTimeout(300)
+  await page.dragAndDrop(`.nib-tree-pane .nib-tree-file:text-is("${PICK[2]}")`, heading)
+  await page.waitForTimeout(1500)
+  check(
+    existsSync(pickFiles[2]) && existsSync(inPickDir[0]) && existsSync(inPickDir[1]),
+    "dragging a note outside the selection moves that note alone",
+    JSON.stringify(where()),
+  )
+  await page.dragAndDrop(`.nib-tree-pane .nib-tree-file:text-is("${PICK[1]}")`, heading)
+  await page.waitForTimeout(2000)
+  check(
+    pickFiles.every((f) => existsSync(f)),
+    "and dropping the selection on the vault's root moves it back",
+    JSON.stringify(where()),
+  )
+
+  // A selected note in a folder shut since stays where it is.
+  await page.locator(`.nib-tree-pane .nib-tree-file:text-is("inside")`).click({ modifiers: ["Control"] })
+  await pickRow(2).click({ modifiers: ["Control"] })
+  await page.waitForTimeout(300)
+  await pickDirRow.click()
+  await page.waitForTimeout(300)
+  await page.dragAndDrop(`.nib-tree-pane .nib-tree-file:text-is("${PICK[2]}")`, heading)
+  await page.waitForTimeout(1500)
+  check(
+    existsSync(`${pickDir}/inside.md`) && !existsSync(`${VAULT}/inside.md`),
+    "a selected note in a folder shut since is left out of a drag",
+    existsSync(`${VAULT}/inside.md`) ? "moved to the root" : "",
+  )
+
+  // Another page may set nib's type to anything: such a drop moves nothing
+  // and throws nothing.
+  const errorsBefore = pageErrors.length
+  await page.evaluate((selector) => {
+    const data = new DataTransfer()
+    data.setData("application/x-nib-notes", "not json")
+    document.querySelector(selector)!.dispatchEvent(
+      new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }),
+    )
+  }, heading)
+  await page.waitForTimeout(300)
+  check(
+    pageErrors.length === errorsBefore,
+    "a drop carrying something other than paths is ignored",
+    pageErrors.slice(errorsBefore).join("; "),
+  )
+  await pickRow(0).click()
+  await page.waitForTimeout(300)
+
   // Ctrl-click on the open note, with nothing else selected, selects it.
   await pickRow(0).click({ modifiers: ["Control"] })
   await page.waitForTimeout(300)
@@ -2194,7 +2272,7 @@ try {
   )
   check(existsSync(`${pickDir}/inside.md`), "and leaves the one out of sight")
 } finally {
-  for (const f of pickFiles) if (existsSync(f)) unlinkSync(f)
+  for (const f of [...pickFiles, `${VAULT}/inside.md`]) if (existsSync(f)) unlinkSync(f)
   rmSync(pickDir, { recursive: true, force: true })
 }
 

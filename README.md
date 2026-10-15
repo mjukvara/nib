@@ -53,7 +53,7 @@ point: everything else is kept small and out of its way.
 | `Alt-Left`, `Alt-Right` | back and forward, as do the mouse's side buttons |
 | `Alt-Shift-Left`, `Alt-Shift-Right` | carry the tab showing along the strip |
 | `Mod-click`, middle click | open a link or a result in a new tab; a tree row on a middle click |
-| `Mod-click`, `Shift-click` in the tree | select notes, to delete them together from the menu |
+| `Mod-click`, `Shift-click` in the tree | select notes, to delete them together from the menu or drag them into a folder |
 
 `Mod-F` is the editor's own find rather than the browser's, in a browser
 too: the editor draws the lines around the viewport and nothing else, so a
@@ -82,9 +82,11 @@ out or puts it back, and `Shift-click` takes every note shown from the last
 one picked. The note open counts until something else is picked, so
 `Mod-click` on a second note selects both. A right click on one of them
 offers to delete them all; on any other note, the menu is about that note
-and the selection goes. A plain click opens a note and drops the selection,
-and so does typing in the filter. The menu acts only on the selected notes
-in sight, so one in a folder shut since is not deleted unseen.
+and the selection goes. Dragging one of them onto a folder moves them all
+there, and dragging any other note moves that note alone. A plain click
+opens a note and drops the selection, and so does typing in the filter. The
+menu and a drag act only on the selected notes in sight, so one in a folder
+shut since is not deleted or moved unseen.
 
 A tab is dragged along the strip to move it: press and it lifts, a line
 shows where it would land, and letting go puts it there. On a touch screen

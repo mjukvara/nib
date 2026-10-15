@@ -500,13 +500,23 @@ function noteMenu(paths: string[], x: number, y: number) {
   ])
 }
 
-/** A note dragged onto a folder keeps its name and changes its path. */
-async function dropInto(note: string, folder: string) {
-  const name = note.split("/").pop()
-  if (!name) return
-  const target = folder ? `${folder}/${name}` : name
-  if (target === note) return
-  await moveNote(note, target)
+/**
+ * Notes dragged onto a folder keep their names and change their paths.
+ *
+ * One at a time, stopping at the first that cannot move -- a name already
+ * taken there, say -- so that its error is the one left showing.
+ */
+async function dropInto(notes: string[], folder: string) {
+  let moved = 0
+  for (const note of notes) {
+    const name = note.split("/").pop()
+    if (!name) continue
+    const target = folder ? `${folder}/${name}` : name
+    if (target === note) continue
+    if (!(await moveNote(note, target))) return
+    moved++
+  }
+  if (moved > 1) status(`moved ${moved} notes to ${folder || "the vault's root"}`)
 }
 
 /**
@@ -864,7 +874,7 @@ function drawSidebar() {
     },
     onMenu: (path, x, y) => noteMenu(path, x, y),
     onFolderMenu: (path, x, y) => folderMenu(path, x, y),
-    onMove: (note, folder) => void dropInto(note, folder),
+    onMove: (notes, folder) => void dropInto(notes, folder),
   })
 }
 

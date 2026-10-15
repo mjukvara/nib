@@ -344,8 +344,8 @@ interface Options {
   onMenu: (paths: string[], x: number, y: number) => void
   /** Right click on a folder, or on the empty space below the tree. */
   onFolderMenu: (path: string, x: number, y: number) => void
-  /** A note dragged onto a folder; the vault's root is "". */
-  onMove: (note: string, folder: string) => void
+  /** Notes dragged onto a folder, in the order shown; the vault's root is "". */
+  onMove: (notes: string[], folder: string) => void
 }
 
 /**
@@ -659,10 +659,15 @@ function item(node: TreeNode, options: Options): HTMLLIElement {
     if (node.path === options.current) row.classList.add("is-current")
     if (selected.has(node.path)) row.classList.add("is-selected")
     openOn(row, node.path, options, true)
-    // Dragging a note is how it is moved. The path travels as plain text,
-    // which is what a drop handler can read back.
+    // Dragging a note is how it is moved, and dragging a selected one moves
+    // the selection, as the menu on one acts on all of them. The paths travel
+    // in a type of their own; plain text stays the one path, which is what
+    // anywhere else the note is dropped would make sense of.
     row.draggable = true
     row.addEventListener("dragstart", (event) => {
+      const lit = litRows()
+      const paths = lit.length > 1 && lit.includes(node.path) ? lit : [node.path]
+      event.dataTransfer?.setData(NOTES_TYPE, JSON.stringify(paths))
       event.dataTransfer?.setData("text/plain", node.path)
       if (event.dataTransfer) event.dataTransfer.effectAllowed = "move"
     })
@@ -791,9 +796,7 @@ function openOn(row: HTMLElement, path: string, options: Options, selectable = f
   })
   menuOn(row, (x, y) => {
     if (selectable) {
-      // Only the rows on screen, in the order shown: a selected note in a
-      // folder shut since would otherwise be deleted with nothing lit.
-      const lit = treeRows().filter((note) => selected.has(note))
+      const lit = litRows()
       if (lit.length > 1 && lit.includes(path)) {
         options.onMenu(lit, x, y)
         return
@@ -814,6 +817,15 @@ function treeRows(): string[] {
   return [...document.querySelectorAll<HTMLElement>(".nib-tree-pane .nib-tree-file")].map(
     (row) => row.dataset.path ?? "",
   )
+}
+
+/**
+ * The selected notes with a row on screen, in the order shown: a selected
+ * note in a folder shut since would otherwise be deleted or moved with
+ * nothing lit.
+ */
+function litRows(): string[] {
+  return treeRows().filter((note) => selected.has(note))
 }
 
 /**
@@ -861,7 +873,10 @@ function markDrop(element: HTMLElement | null) {
   element?.classList.add("is-drop-target")
 }
 
-/** Let a note be dropped on `element` to move it into `folder`. */
+/** What a dragged row carries besides plain text: the paths it moves, as JSON. */
+const NOTES_TYPE = "application/x-nib-notes"
+
+/** Let notes be dropped on `element` to move them into `folder`. */
 function acceptDrops(element: HTMLElement, folder: string, options: Options) {
   element.addEventListener("dragover", (event) => {
     // Without this the drop never happens: the default is to refuse. The
@@ -879,7 +894,18 @@ function acceptDrops(element: HTMLElement, folder: string, options: Options) {
     event.preventDefault()
     event.stopPropagation()
     markDrop(null)
-    const note = event.dataTransfer?.getData("text/plain")
-    if (note) options.onMove(note, folder)
+    const notes = droppedNotes(event.dataTransfer?.getData(NOTES_TYPE))
+    if (notes.length) options.onMove(notes, folder)
   })
+}
+
+/** The paths in a drop's notes type, or none if another page set it to something else. */
+function droppedNotes(data: string | undefined): string[] {
+  if (!data) return []
+  try {
+    const paths: unknown = JSON.parse(data)
+    return Array.isArray(paths) && paths.every((path) => typeof path === "string") ? paths : []
+  } catch {
+    return []
+  }
 }

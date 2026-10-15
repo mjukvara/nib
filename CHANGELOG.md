@@ -7,6 +7,8 @@ line along.
 
 ## 2026-10-15
 
+- Dragging a selected note onto a folder moves every selected note there.
+
 - Notes in the tree can be selected with `Mod-click` and `Shift-click`, as in
   a file manager, and the menu on a selected note deletes them all after one
   question. `Mod-click` on a tree row used to open the note in a new tab;
