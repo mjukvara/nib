@@ -478,6 +478,7 @@ function noteMenu(paths: string[], x: number, y: number) {
   // Duplicating or renaming several notes at once means nothing yet.
   if (paths.length > 1) {
     openMenu(x, y, [
+      { label: `Move ${paths.length} notes to…`, run: () => void moveFromMenu(paths) },
       { label: `Delete ${paths.length} notes`, destructive: true, run: () => void removeNotes(paths) },
     ])
     return
@@ -496,17 +497,52 @@ function noteMenu(paths: string[], x: number, y: number) {
           },
         ]
       : []),
+    { label: "Move to…", run: () => void moveFromMenu([path]) },
     { label: "Delete", destructive: true, run: () => void removeNotes([path]) },
   ])
 }
 
+/** How the palette names the vault's root among the folders to move to. */
+const ROOT = "/"
+
 /**
- * Notes dragged onto a folder keep their names and change their paths.
+ * Pick a folder in the palette and move the notes there.
+ *
+ * The palette rather than a submenu: a vault can have more folders than a
+ * menu has room for, and a fuzzy match finds one by a few letters. A folder
+ * every note is already in is left out, since moving there does nothing.
+ */
+async function moveFromMenu(paths: string[]) {
+  let folders: string[]
+  try {
+    // Fetched now, as the palette fetches the notes: the tree's can be behind.
+    folders = await listFolders()
+  } catch (err) {
+    status(String(err), "error")
+    return
+  }
+  const from = new Set(paths.map(folderOf))
+  const choices = [ROOT, ...folders].filter(
+    (folder) => !(from.size === 1 && from.has(folder === ROOT ? "" : folder)),
+  )
+  openSwitcher({
+    notes: choices,
+    recent: [],
+    placeholder: paths.length > 1 ? `Move ${paths.length} notes to…` : `Move "${titleOf(paths[0])}" to…`,
+    create: false,
+    onPick: (folder) => void moveInto(paths, folder === ROOT ? "" : folder),
+    onClose: () => view.focus(),
+  })
+}
+
+/**
+ * Notes moved into a folder, dragged or from the menu, keep their names and
+ * change their paths.
  *
  * One at a time, stopping at the first that cannot move -- a name already
  * taken there, say -- so that its error is the one left showing.
  */
-async function dropInto(notes: string[], folder: string) {
+async function moveInto(notes: string[], folder: string) {
   let moved = 0
   for (const note of notes) {
     const name = note.split("/").pop()
@@ -874,7 +910,7 @@ function drawSidebar() {
     },
     onMenu: (path, x, y) => noteMenu(path, x, y),
     onFolderMenu: (path, x, y) => folderMenu(path, x, y),
-    onMove: (notes, folder) => void dropInto(notes, folder),
+    onMove: (notes, folder) => void moveInto(notes, folder),
   })
 }
 

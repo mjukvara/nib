@@ -73,9 +73,14 @@ export function rank(query: string, notes: string[], recent: string[] = []): str
 }
 
 interface Options {
+  /** What to pick from: the notes, or the folders when moving notes. */
   notes: string[]
   /** Most recently opened first. The open note belongs elsewhere: see main. */
   recent: string[]
+  /** What the field says while empty. */
+  placeholder?: string
+  /** Whether a query nothing matches is offered as a new note. */
+  create?: boolean
   onPick: (path: string, newTab: boolean) => void
   /** Hand focus back. Without it the editor's own bindings stay dead. */
   onClose: () => void
@@ -87,7 +92,14 @@ export function switcherIsOpen(): boolean {
   return close !== null
 }
 
-export function openSwitcher({ notes, recent, onPick, onClose }: Options) {
+export function openSwitcher({
+  notes,
+  recent,
+  placeholder = "Open note…",
+  create = true,
+  onPick,
+  onClose,
+}: Options) {
   close?.()
 
   const backdrop = document.createElement("div")
@@ -99,7 +111,7 @@ export function openSwitcher({ notes, recent, onPick, onClose }: Options) {
 
   const input = document.createElement("input")
   input.className = "nib-switcher-input"
-  input.placeholder = "Open note…"
+  input.placeholder = placeholder
   input.spellcheck = false
   panel.appendChild(input)
 
@@ -112,6 +124,7 @@ export function openSwitcher({ notes, recent, onPick, onClose }: Options) {
 
   /** The path a bare query would create, when nothing matches it exactly. */
   const newNote = (query: string) =>
+    create &&
     query.trim() && !notes.some((n) => stripExtension(n).toLowerCase() === query.trim().toLowerCase())
       ? `${query.trim()}.md`
       : null

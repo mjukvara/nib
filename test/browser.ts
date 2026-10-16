@@ -2001,8 +2001,8 @@ try {
   await page.locator(".nib-tree-file", { hasText: MENU }).first().click({ button: "right" })
   await page.waitForTimeout(250)
   check(
-    (await page.locator(".nib-menu-item").allTextContents()).join(",") === "Duplicate,Rename,Delete",
-    "right click offers duplicate, rename and delete",
+    (await page.locator(".nib-menu-item").allTextContents()).join(",") === "Duplicate,Rename,Move to…,Delete",
+    "right click offers duplicate, rename, move and delete",
     JSON.stringify(await page.locator(".nib-menu-item").allTextContents()),
   )
   // Showing a note in a file manager is a desktop thing; a browser has none
@@ -2102,8 +2102,8 @@ try {
   await pickRow(1).click({ button: "right" })
   await page.waitForTimeout(250)
   check(
-    (await page.locator(".nib-menu-item").allTextContents()).join(",") === "Delete 2 notes",
-    "right click on a selected note offers to delete them all",
+    (await page.locator(".nib-menu-item").allTextContents()).join(",") === "Move 2 notes to…,Delete 2 notes",
+    "right click on a selected note offers to move or delete them all",
     JSON.stringify(await page.locator(".nib-menu-item").allTextContents()),
   )
   await page.locator(".nib-menu-item", { hasText: "Delete" }).click()
@@ -2121,7 +2121,7 @@ try {
   await pickRow(0).click({ button: "right" })
   await page.waitForTimeout(250)
   check(
-    (await page.locator(".nib-menu-item").allTextContents()).join(",") === "Duplicate,Rename,Delete" &&
+    (await page.locator(".nib-menu-item").allTextContents()).join(",") === "Duplicate,Rename,Move to…,Delete" &&
       (await picked()).length === 0,
     "right click outside the selection is about that note, and drops the selection",
     `${JSON.stringify(await page.locator(".nib-menu-item").allTextContents())} ${JSON.stringify(await picked())}`,
@@ -2150,7 +2150,7 @@ try {
   await pickRow(2).click({ button: "right" })
   await page.waitForTimeout(250)
   check(
-    (await page.locator(".nib-menu-item").allTextContents()).join(",") === "Delete 2 notes",
+    (await page.locator(".nib-menu-item").allTextContents()).join(",") === "Move 2 notes to…,Delete 2 notes",
     "a selected note in a folder shut since is left out of the menu",
     JSON.stringify(await page.locator(".nib-menu-item").allTextContents()),
   )
@@ -2234,6 +2234,111 @@ try {
     "a drop carrying something other than paths is ignored",
     pageErrors.slice(errorsBefore).join("; "),
   )
+  await pickRow(0).click()
+  await page.waitForTimeout(300)
+
+  // The menu moves the selection too, to a folder picked in the palette.
+  const choices = () => page.locator(".nib-switcher-item").allTextContents()
+  await pickRow(1).click({ modifiers: ["Control"] })
+  await pickRow(2).click({ modifiers: ["Control"] })
+  await page.waitForTimeout(300)
+  await pickRow(2).click({ button: "right" })
+  await page.waitForTimeout(250)
+  await page.locator(".nib-menu-item", { hasText: "Move 3 notes to" }).click()
+  await page.waitForTimeout(500)
+  check(
+    (await page.locator(".nib-switcher-input").getAttribute("placeholder")) === "Move 3 notes to…" &&
+      (await choices()).includes(PICK_DIR) &&
+      !(await choices()).includes("/"),
+    "moving from the menu offers the folders, but not the one the notes are in",
+    JSON.stringify(await choices()),
+  )
+  await page.keyboard.type("zzzq")
+  await page.waitForTimeout(200)
+  check((await choices()).length === 0, "and offers no new folder for a name nothing matches", JSON.stringify(await choices()))
+  await page.keyboard.press("Escape")
+  await page.waitForTimeout(300)
+  check(pickFiles.every((f) => existsSync(f)), "escape in the palette moves nothing")
+
+  await pickRow(2).click({ button: "right" })
+  await page.waitForTimeout(250)
+  await page.locator(".nib-menu-item", { hasText: "Move 3 notes to" }).click()
+  await page.waitForTimeout(500)
+  await page.keyboard.type(PICK_DIR)
+  await page.waitForTimeout(200)
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(2000)
+  check(
+    inPickDir.every((f) => existsSync(f)) && pickFiles.every((f) => !existsSync(f)),
+    "picking a folder moves every selected note there",
+    JSON.stringify(where()),
+  )
+  check(
+    decodeURIComponent(page.url().split("#")[1] ?? "") === `${PICK_DIR}/${PICK[0]}.md`,
+    "and the open note follows",
+    page.url(),
+  )
+
+  // One note alone, back to the root, which comes first.
+  if ((await pickDirRow.getAttribute("aria-expanded")) !== "true") {
+    await pickDirRow.click()
+    await page.waitForTimeout(300)
+  }
+  await pickRow(1).click({ button: "right" })
+  await page.waitForTimeout(250)
+  await page.locator(".nib-menu-item", { hasText: "Move to…" }).click()
+  await page.waitForTimeout(500)
+  check(
+    (await page.locator(".nib-switcher-input").getAttribute("placeholder")) === `Move "${PICK[1]}" to…` &&
+      (await choices())[0] === "/" &&
+      !(await choices()).includes(PICK_DIR),
+    "moving one note offers the vault's root first",
+    JSON.stringify(await choices()),
+  )
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(1500)
+  check(
+    existsSync(pickFiles[1]) && existsSync(inPickDir[0]) && existsSync(inPickDir[2]),
+    "and picking it moves that note alone",
+    JSON.stringify(where()),
+  )
+
+  // A selection spread over two folders is offered both, and moving it into
+  // one of them moves only the notes that are elsewhere.
+  await pickRow(1).click({ modifiers: ["Control"] })
+  await pickRow(2).click({ modifiers: ["Control"] })
+  await page.waitForTimeout(300)
+  await pickRow(2).click({ button: "right" })
+  await page.waitForTimeout(250)
+  await page.locator(".nib-menu-item", { hasText: "Move 3 notes to" }).click()
+  await page.waitForTimeout(500)
+  check(
+    (await choices()).includes("/") && (await choices()).includes(PICK_DIR),
+    "a selection spread over two folders is offered both",
+    JSON.stringify(await choices()),
+  )
+  await page.keyboard.type(PICK_DIR)
+  await page.waitForTimeout(200)
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(2000)
+  check(
+    inPickDir.every((f) => existsSync(f)) && pickFiles.every((f) => !existsSync(f)),
+    "and picking one moves the notes from the other into it",
+    JSON.stringify(where()),
+  )
+  await pickRow(0).click()
+  await page.waitForTimeout(300)
+
+  await pickRow(1).click({ modifiers: ["Control"] })
+  await pickRow(2).click({ modifiers: ["Control"] })
+  await page.waitForTimeout(300)
+  await pickRow(2).click({ button: "right" })
+  await page.waitForTimeout(250)
+  await page.locator(".nib-menu-item", { hasText: "Move 3 notes to" }).click()
+  await page.waitForTimeout(500)
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(2000)
+  check(pickFiles.every((f) => existsSync(f)), "and they all move back to the root", JSON.stringify(where()))
   await pickRow(0).click()
   await page.waitForTimeout(300)
 

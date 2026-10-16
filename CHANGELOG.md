@@ -5,6 +5,11 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-10-16
+
+- The menu on a note in the tree moves it to a folder picked in the palette,
+  and the menu on a selected note moves every selected note there.
+
 ## 2026-10-15
 
 - Dragging a selected note onto a folder moves every selected note there.
