@@ -98,6 +98,16 @@ const openSwitcher = async () => {
   await page.waitForSelector(".nib-switcher-input:focus")
 }
 
+/** Wait for `file` to hold `text`, for up to `ms`; the save goes out after a debounce. */
+const diskHolds = async (file: string, text: string, ms = 3000) => {
+  const until = Date.now() + ms
+  while (Date.now() < until) {
+    if (existsSync(file) && readFileSync(file, "utf8") === text) return true
+    await page.waitForTimeout(100)
+  }
+  return false
+}
+
 /**
  * Pastes that reached the note since the page loaded. A headless browser has
  * no primary selection to paste, so a middle click that pastes changes no
@@ -1270,12 +1280,20 @@ try {
   await page.keyboard.press("Enter")
   await page.waitForTimeout(400)
   await page.keyboard.type("body")
-  await page.waitForTimeout(1200)
-  check(existsSync(sourceFile), "the note to rename was written")
+  check(await diskHolds(sourceFile, "body"), "the note to rename was written")
 
+  // Waited for rather than given a fixed time: the tree is read again only
+  // once the file has moved and the links pointing at it have been rewritten.
   await page.fill("#note-title", RENAMED)
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(900)
+  await page
+    .waitForFunction(
+      (name) =>
+        [...document.querySelectorAll(".nib-tree-file")].some((row) => row.textContent === name),
+      RENAMED,
+      { timeout: 5000 },
+    )
+    .catch(() => {})
   check(existsSync(renamedFile) && !existsSync(sourceFile), "editing the title renames the file")
   check(
     decodeURIComponent(page.url().split("#")[1] ?? "") === `${RENAMED}.md`,
@@ -1320,22 +1338,46 @@ try {
     await page.keyboard.press("Enter")
     await page.waitForTimeout(400)
     // Lower case and an alias: neither survives a plain text replacement.
-    await page.keyboard.type(`see [[${RENAMED.toLowerCase()}]] and [[${RENAMED}|a label]]`)
-    await page.waitForTimeout(1300)
+    const referring = `see [[${RENAMED.toLowerCase()}]] and [[${RENAMED}|a label]]`
+    await page.keyboard.type(referring)
+    check(await diskHolds(referrerFile, referring), "the note with the links was written")
 
     await openSwitcher()
     await page.keyboard.type(RENAMED)
     await page.keyboard.press("Enter")
-    await page.waitForTimeout(700)
+    // The title is what gets renamed, so it has to be this note's.
+    await page
+      .waitForFunction(
+        (name) => (document.querySelector("#note-title") as HTMLInputElement | null)?.value === name,
+        RENAMED,
+        { timeout: 5000 },
+      )
+      .catch(() => {})
 
+    // The vault's own report of the rename can read the notes again while
+    // the links are being found, and then the old name is no longer among
+    // them. Held until that read is back, the links are found after it.
     const FINAL = "browser-check-final"
+    let indexReread = false
+    const holdLinks = async (route: Route) => {
+      await page
+        .waitForResponse((r) => r.url().includes("/api/notes"), { timeout: 3000 })
+        .then(() => (indexReread = true))
+        .catch(() => {})
+      await page.waitForTimeout(100)
+      await page.unroute("**/api/links", holdLinks)
+      await route.continue()
+    }
+    await page.route("**/api/links", holdLinks)
     await page.fill("#note-title", FINAL)
     await page.keyboard.press("Enter")
-    await page.waitForTimeout(1400)
+    const expected = `see [[${FINAL}]] and [[${FINAL}|a label]]`
+    await diskHolds(referrerFile, expected, 5000)
+    check(indexReread, "the notes are read again while a rename looks for links")
 
     const referrer = readFileSync(referrerFile, "utf8")
     check(
-      referrer === `see [[${FINAL}]] and [[${FINAL}|a label]]`,
+      referrer === expected,
       "links pointing at a renamed note are repointed",
       JSON.stringify(referrer),
     )
@@ -2937,15 +2979,6 @@ const holdNextRead = (note: string) => {
   return { start, release }
 }
 await page.route("**/api/file?*", holdRead)
-/** Wait for `file` to hold `text`, for up to `ms`; the save goes out after a debounce. */
-const diskHolds = async (file: string, text: string, ms = 3000) => {
-  const until = Date.now() + ms
-  while (Date.now() < until) {
-    if (existsSync(file) && readFileSync(file, "utf8") === text) return true
-    await page.waitForTimeout(100)
-  }
-  return false
-}
 
 // A save that lands during the read is this window's own change, not an
 // outside one. Held until after the save, and more typing, the read brings

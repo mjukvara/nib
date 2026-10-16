@@ -240,6 +240,10 @@ async function renameCurrent(title: string) {
  */
 async function moveNote(from: string, to: string): Promise<boolean> {
   if (from === to) return false
+  // The index as it was before the move: the vault's own report of it can
+  // read the notes again before the links are found, and then `from` is
+  // gone from `knownNotes`.
+  const notes = knownNotes
 
   try {
     // A pending save belongs to the old name, and would recreate it.
@@ -250,7 +254,7 @@ async function moveNote(from: string, to: string): Promise<boolean> {
     return false
   }
 
-  const updated = await repointLinks(from, to)
+  const updated = await repointLinks(notes, from, to)
 
   positionRenamed(from, to)
   noteRenamed(from, to)
@@ -280,19 +284,19 @@ async function moveNote(from: string, to: string): Promise<boolean> {
 /**
  * Point every link that named `from` at `to`.
  *
- * The vault index still describes the note under its old name at this point,
- * which is what makes a link written `[[todo]]` recognisable as one that
- * meant it. Returns how many links were changed.
+ * `notes` is the vault index from before the move, describing the note under
+ * its old name, which is what makes a link written `[[todo]]` recognisable as
+ * one that meant it. Returns how many links were changed.
  */
-async function repointLinks(from: string, to: string): Promise<number> {
+async function repointLinks(notes: string[], from: string, to: string): Promise<number> {
   const name = titleOf(to)
   let changed = 0
   try {
     const links = await loadLinks()
-    for (const note of backlinksFor(links, knownNotes, from)) {
+    for (const note of backlinksFor(links, notes, from)) {
       const { text } = await loadNote(note)
       if (text === null) continue
-      const rewritten = rewriteWikiLinks(text, (t) => resolveTarget(knownNotes, t) === from, name)
+      const rewritten = rewriteWikiLinks(text, (t) => resolveTarget(notes, t) === from, name)
       if (!rewritten.changed) continue
       await saveNote(note, rewritten.text)
       changed += rewritten.changed

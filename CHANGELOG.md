@@ -7,6 +7,10 @@ line along.
 
 ## 2026-10-16
 
+- Renaming a note updates the links pointing at it even when the vault was
+  being read again at that moment, as it is just after a save. Before, the
+  links could be left naming the old note.
+
 - The menu on a note in the tree moves it to a folder picked in the palette,
   and the menu on a selected note moves every selected note there.
 
