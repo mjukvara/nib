@@ -27,9 +27,11 @@ import { vault } from "../server/vault.ts"
 
 const PORT = 5175
 const APP_URL = `http://127.0.0.1:${PORT}/`
-const CHROME =
-  process.env.CHROME_PATH ??
-  `${process.env.HOME}/.cache/ms-playwright/chromium-1208/chrome-linux64/chrome`
+/**
+ * The Chromium the locked Playwright was released with, so the checks run on
+ * the same one here as in CI. `bunx playwright install chromium` fetches it.
+ */
+const CHROME = process.env.CHROME_PATH ?? chromium.executablePath()
 
 /**
  * The vault the checks run against: `test/vault`, copied afresh each run.

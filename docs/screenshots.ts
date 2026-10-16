@@ -17,9 +17,7 @@ import { vault } from "../server/vault.ts"
 const DOCS = `${process.cwd()}/docs`
 const VAULT = `${DOCS}/vault`
 const PORT = 5174
-const CHROME =
-  process.env.CHROME_PATH ??
-  `${process.env.HOME}/.cache/ms-playwright/chromium-1208/chrome-linux64/chrome`
+const CHROME = process.env.CHROME_PATH ?? chromium.executablePath()
 
 /** The moment the pictures are taken, and the notes were last saved before it. */
 const NOW = new Date("2026-10-10T10:00:00")

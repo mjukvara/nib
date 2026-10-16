@@ -108,7 +108,9 @@ fresh copy of `test/vault`, and drives a real page against it. It takes about
 four minutes, so background it. `notes/` and a `bun run dev` already running
 are left alone. Do not edit any source file while it runs: its server
 hot-reloads too, and a run that picked up an edit halfway through is not a
-result.
+result. It drives the Chromium the locked Playwright was released with, as CI
+does; when Playwright moves, `bunx playwright install chromium` fetches the
+new one. `CHROME_PATH` points it at another.
 
 Run all three before committing anything that touches the front end. A check
 that fails identically with your work stashed is not yours -- prove it that
