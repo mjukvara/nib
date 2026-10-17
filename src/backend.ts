@@ -1,5 +1,6 @@
 import { invoke as invokeCommand } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
+import { getCurrentWebview } from "@tauri-apps/api/webview"
 import { getCurrentWindow } from "@tauri-apps/api/window"
 import { open as openDialog } from "@tauri-apps/plugin-dialog"
 import { openUrl } from "@tauri-apps/plugin-opener"
@@ -345,4 +346,17 @@ export async function nameWindow(title: string): Promise<void> {
     // A phone's window has no title bar to put this in, and asking for one
     // there fails rather than doing nothing.
   }
+}
+
+/**
+ * Zoom the window's page, where the window is ours to zoom.
+ *
+ * Only the desktop app: a browser zooms with these keys itself, and a phone
+ * zooms with a pinch.
+ */
+export const zoomable = desktop && !android
+
+export async function zoomWindow(level: number): Promise<void> {
+  if (!zoomable) return
+  await getCurrentWebview().setZoom(level)
 }

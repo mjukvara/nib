@@ -65,7 +65,10 @@ import {
   saveNote,
   stampTime,
   watchVault,
+  zoomable,
+  zoomWindow,
 } from "./backend"
+import { zoomOnKeys } from "./zoom"
 import { wikiLink } from "./wikilink"
 
 const SAVE_DEBOUNCE_MS = 500
@@ -1076,6 +1079,9 @@ function buildState(doc: string) {
 }
 
 async function main() {
+  // First, so the window is at its size before there is anything to show.
+  // A level the webview refuses is said in the status line, not dropped.
+  if (zoomable) zoomOnKeys((level) => zoomWindow(level).catch((err) => status(String(err), "error")))
   // Before anything reads stored state: it is keyed by which vault is open.
   vaultRoot = await currentVault()
   setStorageNamespace(vaultRoot)

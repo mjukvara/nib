@@ -5,6 +5,12 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-10-17
+
+- The desktop app zooms with `Mod-+` and `Mod--`, in the steps a browser
+  takes from half size to three times, and `Mod-0` goes back to full size.
+  The level is kept for the next start.
+
 ## 2026-10-16
 
 - Renaming a note updates the links pointing at it even when the vault was

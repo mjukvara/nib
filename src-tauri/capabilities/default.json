@@ -11,6 +11,10 @@
     {
       "identifier": "core:window:allow-set-title",
       "comment": "The window is named after the note showing. core:default carries the getter but not this."
+    },
+    {
+      "identifier": "core:webview:allow-set-webview-zoom",
+      "comment": "Mod-+, Mod-- and Mod-0 zoom the page, which core:default leaves out."
     }
   ]
 }

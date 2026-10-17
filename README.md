@@ -49,6 +49,7 @@ point: everything else is kept small and out of its way.
 | `Mod-B`, `Mod-I` | bold and italic, on the selection or at the cursor |
 | `Mod-Shift-B` | show or hide the file tree |
 | `Mod-W` | close the tab showing |
+| `Mod-+`, `Mod--`, `Mod-0` | zoom in, out, and back to full size, in the desktop app; a browser zooms on them itself |
 | `Ctrl-Tab`, `Ctrl-PageDown` | the next tab, and `Shift` or `PageUp` for the previous |
 | `Alt-Left`, `Alt-Right` | back and forward, as do the mouse's side buttons |
 | `Alt-Shift-Left`, `Alt-Shift-Right` | carry the tab showing along the strip |

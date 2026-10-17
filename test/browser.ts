@@ -3516,6 +3516,90 @@ try {
   restoreDaily()
 }
 
+// Zooming. A browser zooms on these keys itself, so the page leaves them
+// alone there; the desktop app's webview does not, and there `zoomOnKeys`
+// takes them. That is driven here with what it zooms swapped for a record of
+// the levels asked for, in a context of its own so the stored level starts
+// empty and goes away after.
+{
+  const context = await browser.newContext({ viewport: { width: 900, height: 1000 } })
+  const zoom = await context.newPage()
+  zoom.on("pageerror", (e) => pageErrors.push(String(e)))
+  await zoom.goto(`${APP_URL}#TODO.md`, { waitUntil: "networkidle" })
+  await zoom.waitForSelector(".cm-content")
+  await zoom.locator(".cm-content").click()
+
+  // What became of a key once everything else on the page had it: `false`
+  // if it arrived unclaimed, `true` if claimed, and nothing if it was stopped
+  // before it got this far, which a claim also does.
+  const press = async (keys: string) => {
+    await zoom.evaluate(() => ((window as any).__unclaimed = undefined))
+    await zoom.keyboard.press(keys)
+  }
+  const listen = () =>
+    zoom.evaluate(() => {
+      const w = window as any
+      // The modifiers' own keydowns come first and say nothing.
+      window.addEventListener("keydown", (event) => {
+        if (event.key !== "Control" && event.key !== "Shift") w.__unclaimed = !event.defaultPrevented
+      })
+    })
+  const unclaimed = () => zoom.evaluate(() => (window as any).__unclaimed === true)
+  const note = () => zoom.evaluate(() => (window as any).__view.state.doc.toString())
+  await listen()
+  await press("Control+Equal")
+  check(await unclaimed(), "in a browser, Mod-= is left to the browser's own zoom")
+
+  // Through a variable, so that `tsc` leaves alone a path only the dev
+  // server can resolve.
+  const install = () =>
+    zoom.evaluate(async () => {
+      const zoomModule = "/src/zoom.ts"
+      const { zoomOnKeys } = await import(zoomModule)
+      const w = window as any
+      w.__zoomed = []
+      zoomOnKeys((level: number) => w.__zoomed.push(level))
+    })
+  const zoomed = () => zoom.evaluate(() => (window as any).__zoomed.join(" "))
+  await install()
+  check((await zoomed()) === "", "at full size nothing is zoomed on starting", await zoomed())
+
+  const noteWas = await note()
+  await zoom.keyboard.press("Control+Equal")
+  await zoom.keyboard.press("Control+Shift+Equal")
+  await zoom.keyboard.press("Control+NumpadAdd")
+  check((await zoomed()) === "1.1 1.25 1.5", "Mod-=, Mod-+ and the keypad's + zoom in a step each", await zoomed())
+  // Zoom's listener stops the key, so one added after it on the same target
+  // is the only place left to see whether it was also kept from the webview.
+  await zoom.evaluate(() =>
+    window.addEventListener(
+      "keydown",
+      (event) => {
+        if (event.key === "-") (window as any).__prevented = event.defaultPrevented
+      },
+      true,
+    ),
+  )
+  await press("Control+Minus")
+  check(!(await unclaimed()), "the zoom keys go no further than zoom")
+  check(await zoom.evaluate(() => (window as any).__prevented === true), "and are kept from the webview's own handling")
+  check((await zoomed()).endsWith(" 1.25"), "Mod-- zooms out a step", await zoomed())
+  await zoom.keyboard.press("Control+0")
+  check((await zoomed()).endsWith(" 1"), "Mod-0 goes back to full size", await zoomed())
+
+  for (let i = 0; i < 20; i++) await zoom.keyboard.press("Control+Minus")
+  check((await zoomed()).endsWith(" 0.67 0.5"), "zooming out stops at half size", await zoomed())
+  for (let i = 0; i < 20; i++) await zoom.keyboard.press("Control+Equal")
+  check((await zoomed()).endsWith(" 2.5 3"), "and zooming in at three times", await zoomed())
+  await zoom.keyboard.press("Control+Minus")
+  check((await note()) === noteWas, "zooming types nothing into the note")
+
+  await zoom.reload({ waitUntil: "networkidle" })
+  await install()
+  check((await zoomed()) === "2.5", "the level is kept across a restart", await zoomed())
+  await context.close()
+}
+
 const roadmapIs = readFileSync(ROADMAP, "utf8")
 const roadmapDrift = (() => {
   const was = roadmapWas.split("\n")
