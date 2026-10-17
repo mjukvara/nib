@@ -134,8 +134,9 @@ nothing to point at.
 
 Started without a note named, the editor opens the one last worked in, as
 long as the vault still has it; failing that a `TODO.md`, and failing that
-the vault's first note by name. Only an empty vault opens `TODO.md` as a note
-that is not there yet.
+the vault's first note by name. An empty vault is given a welcome note,
+which goes through what nib does and comes back when nib, starting or
+opening the vault, finds it empty again.
 
 The vault is watched, so a note edited in another program, a file dropped in
 or a folder made outside the app turns up without a reload. The note showing
@@ -176,10 +177,9 @@ Development below, and install it with `adb install`.
 
 ## Development
 
-`notes/TODO.md` is a short outline of where nib is going; the browser checks
-run against an older, longer copy of it in `test/vault`. The pictures above
-are of the demo vault in `docs/vault`, and `bun run screenshots` takes them
-again.
+`docs/direction.md` is a short outline of where nib is going. The pictures
+above are of the demo vault in `docs/vault`, and `bun run screenshots` takes
+them again.
 
 ### In a browser
 
@@ -189,6 +189,8 @@ bun run dev          # http://127.0.0.1:5173
 ```
 
 The vault is `notes/`, served by dev-server middleware in `server/vault.ts`.
+An empty one is given the same welcome note as the desktop app's,
+`src-tauri/demo.md`, so a fresh clone opens on a tour of the editor.
 
 ### The desktop app
 
@@ -281,7 +283,7 @@ filesystem readable, so the app browses it itself.
 | `src-tauri/` | the desktop shell |
 | `src-tauri/gen/android` | the phone's Gradle project, generated but committed |
 | `test/browser.ts` | checks that need real layout |
-| `test/vault/` | the vault those checks run against, an older copy of `notes/TODO.md` among it |
+| `test/vault/` | the vault those checks run against, with the roadmap as it was on 2026-10-10 among it |
 | `test/android.ts` | the app starting on Android, in Waydroid |
 | `docs/` | the pictures above, the demo vault they are of, and `screenshots.ts`, which takes them |
 

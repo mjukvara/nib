@@ -1,11 +1,14 @@
 # Working on nib
 
 `README.md` explains what the app is and how it is meant to behave.
-`notes/TODO.md` is a short outline of the direction, the decisions not to
-relitigate, and a rendering check; change it only when the direction does.
-The detailed roadmap is kept outside the repository. The browser checks run
-against a copy of the file as it was on 2026-10-10, in `test/vault`, so it
-can change without changing what they measure.
+`docs/direction.md` is a short outline of the direction and the decisions
+not to relitigate; change it only when the direction does. The detailed
+roadmap is kept outside the repository. `src-tauri/demo.md` is the note an
+empty vault is given, in the app and on the dev server, and the one place
+that shows every element the editor draws; its one image is inline, so an
+image from a file is not among them. The browser checks run against
+a copy of the old roadmap as it was on 2026-10-10, in `test/vault`, so
+neither can change what they measure.
 
 `CHANGELOG.md` says what changed, newest first under the day it was made. A
 change adds its line there in the same commit, so dropping the commit drops

@@ -3,11 +3,6 @@
 A slim markdown editor. The editing experience is the product; everything
 else is support.
 
-Editing this file in the editor itself is the smoke test.
-
-The vault is `notes/`. It is ignored by git apart from this file, so notes
-written in the app do not become part of the project.
-
 ## Direction
 
 nib stays slim, focused and fast. A feature that makes it heavier or slower
@@ -39,38 +34,3 @@ See [slint#1325](https://github.com/slint-ui/slint/issues/1325). Revisit if
 that changes.
 
 **Tauri over Electron** when this gets packaged.
-
-## Rendering check
-
-Nothing below is direction. It is here so that opening this file exercises
-every element the editor knows how to draw. Put the cursor in any of them
-to see the source come back.
-
-A fenced block, with the fences hidden and the contents highlighted:
-
-```ts
-export function touchesSelection(state: EditorState, from: number, to: number) {
-  return state.selection.ranges.some((r) => r.from <= to && r.to >= from)
-}
-```
-
-A table, including alignment:
-
-| element | mechanism | reveals on |
-|---------|-----------|-----------:|
-| **bold** | inline mark | touch |
-| `[ ]` | inline widget | touch |
-| ~~table~~ | block widget | selection inside |
-| [fence](#) | hidden line | selection inside |
-
-A horizontal rule:
-
----
-
-An image:
-
-![alt](demo.svg)
-
-And the inline set: **strong**, *emphasis*, ~~strikethrough~~, `code`,
-an [inline link](https://codemirror.net), a resolved [[TODO]], an aliased
-[[TODO|link with its own text]], and an unresolved [[wiki link]].

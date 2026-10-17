@@ -2,7 +2,5 @@ node_modules/
 dist/
 *.log
 
-# The vault. Notes are yours, not the project's -- except the outline in
-# TODO.md, which is both, and is edited in the app like any other note.
-notes/*
-!notes/TODO.md
+# The vault. Notes are yours, not the project's.
+notes/

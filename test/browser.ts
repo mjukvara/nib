@@ -23,7 +23,7 @@ import {
 import { tmpdir } from "node:os"
 import { chromium, type Route } from "playwright"
 import { createServer } from "vite"
-import { vault } from "../server/vault.ts"
+import { seed, vault } from "../server/vault.ts"
 
 const PORT = 5175
 const APP_URL = `http://127.0.0.1:${PORT}/`
@@ -36,9 +36,9 @@ const CHROME = process.env.CHROME_PATH ?? chromium.executablePath()
 /**
  * The vault the checks run against: `test/vault`, copied afresh each run.
  *
- * Its `TODO.md` is the roadmap as it was on 2026-10-10, kept here rather than
- * read from `notes/`, because rendering every element it holds is the point
- * of it, and the real one in `notes/` has since been slimmed to an outline.
+ * Its `TODO.md` is the roadmap as it was on 2026-10-10, kept here because
+ * rendering every element it holds is the point of it; the roadmap has
+ * since left the repository.
  * The other notes are the ones the checks below click and search for by name.
  * The copy is named `notes`, as the vault it stands in for, and goes away
  * on the way out, however that comes.
@@ -3598,6 +3598,69 @@ try {
   await install()
   check((await zoomed()) === "2.5", "the level is kept across a restart", await zoomed())
   await context.close()
+}
+
+// A first run. An empty vault, and one not made yet, is given the desktop
+// app's welcome note and opens on it; a vault with anything in it is left
+// as it is. On a server of its own, so the vault above stays as it was.
+{
+  const WELCOME = "Welcome to nib.md"
+  const demo = readFileSync(`${process.cwd()}/src-tauri/demo.md`, "utf8")
+  const fresh = `${scratch}/fresh/notes`
+  const freshServer = await createServer({
+    configFile: false,
+    root: process.cwd(),
+    logLevel: "error",
+    plugins: [vault(fresh)],
+    server: { host: "127.0.0.1", port: PORT + 1, strictPort: true },
+  })
+  await freshServer.listen()
+  const context = await browser.newContext({ viewport: { width: 900, height: 1000 } })
+  try {
+    check(
+      existsSync(fresh) &&
+        readdirSync(fresh).join(", ") === WELCOME &&
+        readFileSync(`${fresh}/${WELCOME}`, "utf8") === demo,
+      "a vault not made yet is made, holding the welcome note",
+      existsSync(fresh) ? readdirSync(fresh).join(", ") : "(no vault)",
+    )
+    const first = await context.newPage()
+    first.on("pageerror", (e) => pageErrors.push(String(e)))
+    await first.goto(`http://127.0.0.1:${PORT + 1}/`, { waitUntil: "networkidle" })
+    await first.waitForSelector(".cm-content")
+    check(
+      decodeURIComponent(first.url().split("#")[1] ?? "") === WELCOME &&
+        (await first.inputValue("#note-title")) === "Welcome to nib",
+      "and a first run opens on it",
+      first.url().split("#")[1] ?? "",
+    )
+    // Further down than the editor draws until it is scrolled to.
+    await first.locator(".cm-content").click()
+    await first.keyboard.press("Control+End")
+    const self = first.locator(".cm-md-wikilink", { hasText: "its own text" })
+    await self.waitFor({ timeout: 3000 }).catch(() => {})
+    check(
+      (await self.count()) === 1 &&
+        !(await self.evaluate((el) => el.classList.contains("cm-md-wikilink-missing"))),
+      "its link to itself is drawn resolved, under its own text",
+    )
+
+    // Seeding again finds the vault no longer empty, and keeps what is there.
+    writeFileSync(`${fresh}/${WELCOME}`, "edited")
+    seed(fresh)
+    check(readFileSync(`${fresh}/${WELCOME}`, "utf8") === "edited", "a vault with notes in it is not seeded again")
+    const other = `${scratch}/fresh/photos`
+    mkdirSync(other)
+    writeFileSync(`${other}/photo.jpg`, "not a note")
+    seed(other)
+    check(readdirSync(other).join(", ") === "photo.jpg", "nor is a directory holding something other than notes")
+  } finally {
+    await context.close()
+    // The browser stays open, and its idle connections to this server would
+    // keep the close waiting.
+    freshServer.httpServer?.closeAllConnections()
+    await freshServer.close()
+  }
 }
 
 const roadmapIs = readFileSync(ROADMAP, "utf8")

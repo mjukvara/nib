@@ -7,6 +7,12 @@ line along.
 
 ## 2026-10-17
 
+- The dev server gives an empty vault the welcome note the desktop app
+  does, so a fresh clone opens on a tour of what nib does instead of the
+  outline of its direction, which moves to `docs/direction.md`. The
+  welcome note now goes through the keys and the tree, and its `Mod-B`,
+  which is bold, is `Mod-Shift-B` for the tree.
+
 - The desktop app zooms with `Mod-+` and `Mod--`, in the steps a browser
   takes from half size to three times, and `Mod-0` goes back to full size.
   The level is kept for the next start.

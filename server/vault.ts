@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process"
-import { watch, type FSWatcher } from "node:fs"
+import { copyFileSync, mkdirSync, readdirSync, watch, type FSWatcher } from "node:fs"
 import { mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from "node:fs/promises"
 import type { ServerResponse } from "node:http"
 import { dirname, relative, resolve, sep } from "node:path"
+import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import type { Plugin } from "vite"
 
@@ -87,6 +88,28 @@ function watchTree(root: string, onChange: () => void): () => void {
     closed = true
     for (const watcher of watchers.values()) watcher.close()
     watchers.clear()
+  }
+}
+
+/** The note an empty vault is given: the desktop app's, so there is one. */
+const DEMO = fileURLToPath(new URL("../src-tauri/demo.md", import.meta.url))
+const DEMO_NAME = "Welcome to nib.md"
+
+/**
+ * Give an empty vault the welcome note, as the desktop app does.
+ *
+ * Empty means nothing at all in the directory, note or not, which is the
+ * desktop's rule too. A vault that is not there yet is made, since the
+ * watch needs a directory to hold on to.
+ */
+export function seed(root: string) {
+  mkdirSync(root, { recursive: true })
+  if (readdirSync(root).length > 0) return
+  try {
+    copyFileSync(DEMO, resolve(root, DEMO_NAME))
+  } catch {
+    // A vault that cannot be written to says so the first time a note is
+    // saved; there is nothing to add to that here.
   }
 }
 
@@ -237,6 +260,8 @@ export function vault(root: string): Plugin {
   return {
     name: "vault",
     configureServer(server) {
+      seed(rootDir)
+
       // --- the vault changing under the app ---------------------------
       //
       // Notes are files, and files are edited by other programs, moved in a
