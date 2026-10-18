@@ -2836,7 +2836,6 @@ try {
 const WATCHED = "browser-check-watched"
 const watchedFile = `${VAULT}/${WATCHED}.md`
 const watchedDir = `${VAULT}/${WATCHED}-dir`
-if (existsSync(watchedDir)) rmSync(watchedDir, { recursive: true })
 try {
   await openSwitcher()
   await page.keyboard.type(WATCHED)
