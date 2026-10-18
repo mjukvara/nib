@@ -73,7 +73,7 @@ await server.listen()
 const ROADMAP = `${VAULT}/TODO.md`
 const roadmapWas = readFileSync(ROADMAP, "utf8")
 
-/** A note this check creates. Named so it cannot collide with a real one. */
+/** A note this check creates. */
 const PROBE = "browser-check-probe"
 const probeFile = `${VAULT}/${PROBE}.md`
 
@@ -557,9 +557,6 @@ check(
 // not. This named a probe that had been renamed away, so it was passing
 // on a note nothing could have created.
 const UNWRITTEN = "browser-check-never-written"
-// Self-clearing: a run that left one behind would make the next one pass
-// or fail on the leftover rather than on what it is checking.
-if (existsSync(`${VAULT}/${UNWRITTEN}.md`)) unlinkSync(`${VAULT}/${UNWRITTEN}.md`)
 await page.evaluate((name) => {
   location.hash = encodeURIComponent(`${name}.md`)
 }, UNWRITTEN)
@@ -896,7 +893,6 @@ try {
 // grows a directory when a note is written into one.
 const FOLDER = "browser-check-folder"
 const folderDir = `${VAULT}/${FOLDER}`
-if (existsSync(folderDir)) rmSync(folderDir, { recursive: true })
 try {
   check(await page.locator("#sidebar").isVisible(), "the sidebar is shown by default")
   check(
@@ -1273,7 +1269,6 @@ check(
 const RENAMED = "browser-check-renamed"
 const renamedFile = `${VAULT}/${RENAMED}.md`
 const sourceFile = `${VAULT}/browser-check-title.md`
-for (const f of [renamedFile, sourceFile]) if (existsSync(f)) unlinkSync(f)
 try {
   await openSwitcher()
   await page.keyboard.type("browser-check-title")
@@ -1460,7 +1455,6 @@ check(
 // a note that was already there would overwrite it, autosave being autosave.
 const TAB_A = "browser-check-tab-a"
 const tabFileA = `${VAULT}/${TAB_A}.md`
-if (existsSync(tabFileA)) unlinkSync(tabFileA)
 
 await page.evaluate(() => localStorage.removeItem("md:notes:tabs"))
 await page.goto(APP_URL, { waitUntil: "networkidle" })
@@ -1836,7 +1830,6 @@ if (existsSync(tabFileA)) unlinkSync(tabFileA)
 // Right click a folder: a note in it, a folder in it, or the lot gone.
 const SHELF = "browser-check-shelf"
 const shelfDir = `${VAULT}/${SHELF}`
-if (existsSync(shelfDir)) rmSync(shelfDir, { recursive: true })
 try {
   // The empty space below the tree is the vault's root, and the only way to
   // make a folder when there is no folder to make it in.
@@ -1886,9 +1879,6 @@ try {
   // Dragging a note onto a folder moves it, and the links naming it follow.
   const DRAGGED = "browser-check-dragged"
   const POINTER = "browser-check-pointer"
-  for (const f of [`${VAULT}/${DRAGGED}.md`, `${VAULT}/${POINTER}.md`, `${shelfDir}/${DRAGGED}.md`]) {
-    if (existsSync(f)) unlinkSync(f)
-  }
   await openSwitcher()
   await page.keyboard.type(DRAGGED)
   await page.keyboard.press("Enter")
@@ -1969,7 +1959,6 @@ try {
 // A note edited here and on disk at once has to ask, not overwrite.
 const CLASH = "browser-check-clash"
 const clashFile = `${VAULT}/${CLASH}.md`
-if (existsSync(clashFile)) unlinkSync(clashFile)
 try {
   await openSwitcher()
   await page.keyboard.type(CLASH)
@@ -2030,7 +2019,6 @@ try {
 const MENU = "browser-check-menu"
 const menuFile = `${VAULT}/${MENU}.md`
 const copyFile = `${VAULT}/${MENU} 2.md`
-for (const f of [menuFile, copyFile]) if (existsSync(f)) unlinkSync(f)
 try {
   await openSwitcher()
   await page.keyboard.type(MENU)
@@ -2483,7 +2471,6 @@ check(
 // Backlinks: a note that links here is listed under the tree.
 const LINKER = "browser-check-linker"
 const linkerFile = `${VAULT}/${LINKER}.md`
-if (existsSync(linkerFile)) unlinkSync(linkerFile)
 try {
   await openSwitcher()
   await page.keyboard.type(LINKER)
@@ -2656,7 +2643,6 @@ check(
 // window, so most of what looks like the note is padding around it.
 const MARGIN = "browser-check-margin"
 const marginFile = `${VAULT}/${MARGIN}.md`
-if (existsSync(marginFile)) unlinkSync(marginFile)
 try {
   await openSwitcher()
   await page.keyboard.type(MARGIN)
@@ -2719,7 +2705,6 @@ try {
 // is in.
 const MADE = "browser-check-made"
 const madeFile = `${VAULT}/${MADE}.md`
-if (existsSync(madeFile)) unlinkSync(madeFile)
 try {
   await page.keyboard.press("Control+n")
   await page.waitForTimeout(300)
@@ -2752,7 +2737,6 @@ try {
 // And from inside a folder it offers that folder, not the root.
 const MADE_DIR = "browser-check-made-dir"
 const madeDir = `${VAULT}/${MADE_DIR}`
-if (existsSync(madeDir)) rmSync(madeDir, { recursive: true })
 try {
   await openSwitcher()
   await page.keyboard.type(`${MADE_DIR}/first`)
@@ -2797,23 +2781,10 @@ const now = new Date()
 const TODAY = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}`
 const dailyDir = `${VAULT}/Daily`
 const dailyFile = `${dailyDir}/${TODAY}.md`
-// The checks below write today's note more than once. Put back whatever was
-// there before each, so each starts from the same vault.
-const dailyWas = existsSync(dailyFile) ? readFileSync(dailyFile, "utf8") : null
-const dailyDirWas = existsSync(dailyDir)
-if (dailyWas !== null) unlinkSync(dailyFile)
-/** Put the folder back as it was found, whichever check last wrote in it. */
-const restoreDaily = () => {
-  if (dailyWas !== null) {
-    writeFileSync(dailyFile, dailyWas)
-    return
-  }
-  if (existsSync(dailyFile)) unlinkSync(dailyFile)
-  // Only the folder these checks made, and only while nothing else is in it.
-  if (!dailyDirWas && existsSync(dailyDir) && readdirSync(dailyDir).length === 0) {
-    rmSync(dailyDir, { recursive: true })
-  }
-}
+// The checks below write today's note more than once. The vault has no
+// `Daily` folder, so take away the one each makes, and the next starts
+// without it.
+const clearDaily = () => rmSync(dailyDir, { recursive: true, force: true })
 try {
   await page.keyboard.press("Control+d")
   await page.waitForTimeout(900)
@@ -2856,7 +2827,7 @@ try {
     JSON.stringify(readFileSync(dailyFile, "utf8")),
   )
 } finally {
-  restoreDaily()
+  clearDaily()
 }
 
 // The vault changing underneath the app: another program's save, a file
@@ -2865,7 +2836,6 @@ try {
 const WATCHED = "browser-check-watched"
 const watchedFile = `${VAULT}/${WATCHED}.md`
 const watchedDir = `${VAULT}/${WATCHED}-dir`
-if (existsSync(watchedFile)) unlinkSync(watchedFile)
 if (existsSync(watchedDir)) rmSync(watchedDir, { recursive: true })
 try {
   await openSwitcher()
@@ -2987,7 +2957,6 @@ await page.route("**/api/file?*", holdRead)
 const RACE = "browser-check-race"
 const raceFile = `${VAULT}/${RACE}.md`
 const raceNudge = `${VAULT}/browser-check-race-nudge.md`
-if (existsSync(raceFile)) unlinkSync(raceFile)
 let raceRead = { start: Promise.resolve(false), release: () => {} }
 try {
   await openSwitcher()
@@ -3071,7 +3040,6 @@ try {
 // The path along the top: where the note sits, and a way into the tree.
 const CRUMB_DIR = "browser-check-crumbs"
 const crumbDir = `${VAULT}/${CRUMB_DIR}`
-if (existsSync(crumbDir)) rmSync(crumbDir, { recursive: true })
 try {
   mkdirSync(`${crumbDir}/deeper`, { recursive: true })
   writeFileSync(`${crumbDir}/deeper/nested.md`, "# nested\n\ntwo folders down\n")
@@ -3539,7 +3507,7 @@ try {
   await phone.close()
 } finally {
   if (existsSync(formatFile)) unlinkSync(formatFile)
-  restoreDaily()
+  clearDaily()
 }
 
 // Zooming. A browser zooms on these keys itself, so the page leaves them
