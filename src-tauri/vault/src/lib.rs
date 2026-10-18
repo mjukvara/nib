@@ -365,6 +365,18 @@ fn entries(root: &Path, dir: &Path) -> Result<Option<fs::ReadDir>> {
     }
 }
 
+/// Whether something by this name is part of the vault, looked into and
+/// listed.
+///
+/// Dotted names are not: `.git`, `.obsidian` and the lock and swap files
+/// other editors write beside a note. Neither is `node_modules`, which a
+/// vault opened on a project directory may hold thousands of notes in --
+/// READMEs nobody wrote here -- and which would otherwise be walked on every
+/// save. The dev server's vault leaves out the same names.
+pub fn listed(name: &str) -> bool {
+    !name.starts_with('.') && name != "node_modules"
+}
+
 fn walk_folders(root: &Path, dir: &Path, found: &mut Vec<String>) -> Result<()> {
     let Some(entries) = entries(root, dir)? else {
         return Ok(());
@@ -372,7 +384,7 @@ fn walk_folders(root: &Path, dir: &Path, found: &mut Vec<String>) -> Result<()> 
     for entry in entries {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().to_string();
-        if name.starts_with('.') {
+        if !listed(&name) {
             continue;
         }
         let path = entry.path();
@@ -394,7 +406,7 @@ fn walk(root: &Path, dir: &Path, found: &mut Vec<String>) -> Result<()> {
     for entry in entries {
         let entry = entry?;
         let name = entry.file_name().to_string_lossy().to_string();
-        if name.starts_with('.') {
+        if !listed(&name) {
             continue;
         }
         let path = entry.path();
@@ -521,6 +533,23 @@ mod tests {
         fs::write(f.vault.root().join("not-a-note.txt"), "").unwrap();
 
         assert_eq!(f.vault.list().unwrap(), vec!["a.md", "b.md", "sub/c.md"]);
+    }
+
+    #[test]
+    fn node_modules_is_not_part_of_the_vault() {
+        let f = Fixture::new("node-modules");
+        f.put("a.md", "a needle, see [[b]]\n");
+        f.put("sub/b.md", "");
+        for dir in ["node_modules/pkg", "sub/node_modules/pkg"] {
+            fs::create_dir_all(f.vault.root().join(dir)).unwrap();
+            fs::write(f.vault.root().join(dir).join("README.md"), "a needle, see [[a]]\n").unwrap();
+        }
+
+        assert_eq!(f.vault.list().unwrap(), vec!["a.md", "sub/b.md"]);
+        assert_eq!(f.vault.folders().unwrap(), vec!["sub"]);
+        let hits: Vec<String> = f.vault.search("needle", 10).unwrap().into_iter().map(|m| m.path).collect();
+        assert_eq!(hits, vec!["a.md"]);
+        assert_eq!(f.vault.links().unwrap().keys().collect::<Vec<_>>(), vec!["a.md"]);
     }
 
     #[test]

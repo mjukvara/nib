@@ -65,7 +65,9 @@ function watchTree(root: string, onChange: () => void): () => void {
         // Dotted names are the ones the vault does not list, and are where
         // other editors put their lock and swap files while writing the note
         // beside them; the note itself arrives as an event of its own.
-        if (typeof name === "string" && name.startsWith(".")) return
+        // node_modules is not listed either, so it coming or going changes
+        // nothing.
+        if (typeof name === "string" && (name.startsWith(".") || name === "node_modules")) return
         // What changed otherwise is not looked at: a name is not always
         // reported, and every change is answered the same way -- look again,
         // and say so.
@@ -202,6 +204,8 @@ export function vault(root: string): Plugin {
           "--no-ignore",
           "--max-columns=400",
           "--glob=*.md",
+          // The walks above leave it out, and so does the desktop's vault.
+          "--glob=!node_modules",
           "--",
           query,
           rootDir,
@@ -236,6 +240,7 @@ export function vault(root: string): Plugin {
           "--only-matching",
           "--no-ignore",
           "--glob=*.md",
+          "--glob=!node_modules",
           "--",
           "\\[\\[[^\\]\\n|]+",
           rootDir,

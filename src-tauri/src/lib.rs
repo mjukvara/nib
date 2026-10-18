@@ -425,11 +425,12 @@ const SETTLE: Duration = Duration::from_millis(120);
 
 /// Whether an event is worth waking the front end for.
 ///
-/// Reads are not changes, and neither is anything under a dotted name: the
-/// vault does not list those, and they are where editors put their lock and
-/// swap files while writing the note beside them. Only the part of a path
-/// inside the vault is judged that way -- the vault itself may well be under
-/// a dotted directory, and that says nothing about what is in it.
+/// Reads are not changes, and neither is anything under a name the vault
+/// does not list: dotted names, where editors put their lock and swap files
+/// while writing the note beside them, and `node_modules`, which an install
+/// fills with thousands of files at once. Only the part of a path inside the
+/// vault is judged that way -- the vault itself may well be under a dotted
+/// directory, and that says nothing about what is in it.
 fn worth_reporting(event: &notify::Event, root: &Path) -> bool {
     if matches!(event.kind, notify::EventKind::Access(_)) {
         return false;
@@ -438,7 +439,7 @@ fn worth_reporting(event: &notify::Event, root: &Path) -> bool {
         let inside = path.strip_prefix(root).unwrap_or(path);
         !inside
             .components()
-            .any(|part| part.as_os_str().to_string_lossy().starts_with('.'))
+            .any(|part| !nib_vault::listed(&part.as_os_str().to_string_lossy()))
     })
 }
 
@@ -634,4 +635,29 @@ pub fn run() {
         ])
         .run(tauri::generate_context!())
         .expect("md failed to start");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use notify::event::{CreateKind, EventKind};
+
+    fn created(path: &str) -> notify::Event {
+        notify::Event::new(EventKind::Create(CreateKind::File)).add_path(PathBuf::from(path))
+    }
+
+    #[test]
+    fn changes_the_vault_does_not_list_are_not_reported() {
+        let root = Path::new("/home/someone/.config/vault");
+        assert!(worth_reporting(&created("/home/someone/.config/vault/note.md"), root));
+        assert!(worth_reporting(&created("/home/someone/.config/vault/sub/note.md"), root));
+        for quiet in [
+            "/home/someone/.config/vault/.note.md.swp",
+            "/home/someone/.config/vault/.git/index",
+            "/home/someone/.config/vault/node_modules/pkg/README.md",
+            "/home/someone/.config/vault/sub/node_modules/pkg/README.md",
+        ] {
+            assert!(!worth_reporting(&created(quiet), root), "should not report {quiet}");
+        }
+    }
 }

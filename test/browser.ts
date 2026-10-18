@@ -3187,6 +3187,32 @@ try {
   if (existsSync(crumbDir)) rmSync(crumbDir, { recursive: true })
 }
 
+// `node_modules` is not part of the vault, at the top or deeper down: a vault
+// opened on a project directory would otherwise list every package's README,
+// and search and link through them. The desktop's vault leaves it out too.
+{
+  const modules = [`${VAULT}/node_modules/pkg`, `${VAULT}/test/node_modules/pkg`]
+  try {
+    for (const dir of modules) {
+      mkdirSync(dir, { recursive: true })
+      writeFileSync(`${dir}/README.md`, "browser-check-modules-word, see [[Abc]]\n")
+    }
+    const get = async (path: string) => (await page.request.get(`${APP_URL}${path}`)).json()
+    const mentions = (value: unknown) => JSON.stringify(value).includes("node_modules")
+    const notes = await get("api/notes")
+    const folders = await get("api/folders")
+    const hits = await get(`api/search?q=${encodeURIComponent("browser-check-modules-word")}`)
+    const links = await get("api/links")
+    check(!mentions(notes) && notes.length > 0, "notes in node_modules are not listed", JSON.stringify(notes))
+    check(!mentions(folders) && folders.includes("test"), "nor is node_modules a folder", JSON.stringify(folders))
+    check(Array.isArray(hits) && hits.length === 0, "nor searched", JSON.stringify(hits))
+    check(!mentions(links) && Object.keys(links).length > 0, "nor read for links", JSON.stringify(Object.keys(links)))
+  } finally {
+    rmSync(`${VAULT}/node_modules`, { recursive: true, force: true })
+    rmSync(`${VAULT}/test/node_modules`, { recursive: true, force: true })
+  }
+}
+
 // The freeze watchdog. A stall leaves nothing behind of its own, so what is
 // checked is that a main thread taken away for a second is noticed, named,
 // and kept -- with a call in flight, which is the case worth telling apart.

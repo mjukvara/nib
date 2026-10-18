@@ -5,6 +5,14 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-10-18
+
+- A vault with a `node_modules` folder in it, such as one opened on a
+  project directory, no longer lists, searches or links through the notes
+  inside it, and an install there no longer makes the desktop app read the
+  vault again. The desktop app used to walk all of it on every save. The
+  browser's dev server already left it out of the tree, but searched it.
+
 ## 2026-10-17
 
 - The dev server gives an empty vault the welcome note the desktop app
