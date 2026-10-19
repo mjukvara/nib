@@ -216,8 +216,14 @@ export function searchVault(query: string): Promise<Match[]> {
     : http("search_notes", `/api/search?q=${encodeURIComponent(query)}`)
 }
 
-export function loadLinks(): Promise<LinkMap> {
-  return desktop ? invoke("note_links") : http("note_links", "/api/links")
+/**
+ * The links in `notes`, which are the index the caller already holds: the
+ * vault does not walk itself again to find them.
+ */
+export function loadLinks(notes: string[]): Promise<LinkMap> {
+  return desktop
+    ? invoke("note_links", { paths: notes })
+    : http("note_links", "/api/links", { method: "POST", body: JSON.stringify({ notes }) })
 }
 
 /**

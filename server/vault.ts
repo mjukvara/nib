@@ -11,6 +11,9 @@ import type { Plugin } from "vite"
 /** How long changes are collected for before the app is told about them. */
 const SETTLE_MS = 120
 
+/** How many notes the links are read from at a time. */
+const READ_AT_ONCE = 32
+
 /**
  * Watch a tree, and call `onChange` when anything in it moves.
  *
@@ -231,37 +234,31 @@ export function vault(root: string): Plugin {
     }
   }
 
-  /** Every `[[wiki link]]` in the vault, as note -> targets. */
-  async function links(): Promise<Record<string, string[]>> {
-    try {
-      const { stdout } = await run(
-        "rg",
-        [
-          "--no-heading",
-          "--color=never",
-          "--only-matching",
-          "--no-ignore",
-          "--glob=*.md",
-          "--glob=!node_modules",
-          "--",
-          "\\[\\[[^\\]\\n|]+",
-          rootDir,
-        ],
-        { maxBuffer: 8 << 20 },
+  /**
+   * Every `[[wiki link]]` in `notes`, as note -> targets.
+   *
+   * The notes are the page's index rather than a walk of the vault's own,
+   * as in the desktop's vault. A note that has gone since, or a path that
+   * leaves the vault, has no links.
+   */
+  async function links(notes: string[]): Promise<Record<string, string[]>> {
+    const out: Record<string, string[]> = {}
+    // Several at a time, as ripgrep read them, but not the whole vault at
+    // once.
+    for (let i = 0; i < notes.length; i += READ_AT_ONCE) {
+      const batch = notes.slice(i, i + READ_AT_ONCE)
+      const texts = await Promise.all(
+        batch.map(async (note) => {
+          const abs = resolveNote(note)
+          if (!abs) return undefined
+          return readFile(abs, "utf8").catch(() => undefined)
+        }),
       )
-      const out: Record<string, string[]> = {}
-      for (const row of stdout.split("\n")) {
-        if (!row) continue
-        const match = /^(.*?):\[\[(.*)$/.exec(row)
-        if (!match) continue
-        const from = relative(rootDir, match[1]!)
-        ;(out[from] ??= []).push(match[2]!.trim())
-      }
-      return out
-    } catch (err) {
-      if ((err as { code?: number }).code === 1) return {}
-      throw err
+      batch.forEach((note, j) => {
+        for (const match of texts[j]?.matchAll(/\[\[([^\]\n|]+)/g) ?? []) (out[note] ??= []).push(match[1]!.trim())
+      })
     }
+    return out
   }
 
   return {
@@ -414,10 +411,23 @@ export function vault(root: string): Plugin {
         }
       })
 
-      server.middlewares.use("/api/links", async (_req, res) => {
+      server.middlewares.use("/api/links", async (req, res) => {
+        const chunks: Buffer[] = []
+        for await (const chunk of req) chunks.push(chunk as Buffer)
+        let notes: unknown
+        try {
+          notes = JSON.parse(Buffer.concat(chunks).toString("utf8")).notes
+        } catch {
+          notes = undefined
+        }
+        if (!Array.isArray(notes) || !notes.every((note) => typeof note === "string")) {
+          res.statusCode = 400
+          res.end("bad body")
+          return
+        }
         res.setHeader("Content-Type", "application/json")
         try {
-          res.end(JSON.stringify(await links()))
+          res.end(JSON.stringify(await links(notes)))
         } catch (err) {
           res.statusCode = 500
           res.end(JSON.stringify({ error: String(err) }))

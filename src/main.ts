@@ -295,7 +295,9 @@ async function repointLinks(notes: string[], from: string, to: string): Promise<
   const name = titleOf(to)
   let changed = 0
   try {
-    const links = await loadLinks()
+    // The note itself is read under its new name, for any link it has to
+    // itself.
+    const links = await loadLinks(notes.map((note) => (note === from ? to : note)))
     for (const note of backlinksFor(links, notes, from)) {
       const { text } = await loadNote(note)
       if (text === null) continue
@@ -892,9 +894,9 @@ async function refreshIndex() {
   }
 
   drawSidebar()
-  // Links are a second walk of the vault, so they are not waited on: the
-  // tree is useful before the backlinks arrive.
-  void loadLinks().then((links) => {
+  // Links mean opening every note, so they are not waited on: the tree is
+  // useful before the backlinks arrive.
+  void loadLinks(knownNotes).then((links) => {
     knownLinks = links
     drawSidebar()
   })

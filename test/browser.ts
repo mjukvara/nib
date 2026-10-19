@@ -1367,6 +1367,12 @@ try {
       await page.unroute("**/api/links", holdLinks)
       await route.continue()
     }
+    // A link the note has to itself follows it too.
+    await page.locator(".cm-content").click()
+    await page.keyboard.press("Control+End")
+    await page.keyboard.type(` [[${RENAMED}]]`)
+    check(await diskHolds(renamedFile, `body [[${RENAMED}]]`), "the note linking to itself was written")
+
     await page.route("**/api/links", holdLinks)
     await page.fill("#note-title", FINAL)
     await page.keyboard.press("Enter")
@@ -1379,6 +1385,12 @@ try {
       referrer === expected,
       "links pointing at a renamed note are repointed",
       JSON.stringify(referrer),
+    )
+    const finalFile = `${VAULT}/${FINAL}.md`
+    check(
+      await diskHolds(finalFile, `body [[${FINAL}]]`),
+      "and so is its link to itself",
+      JSON.stringify(existsSync(finalFile) && readFileSync(finalFile, "utf8")),
     )
     if (existsSync(`${VAULT}/${FINAL}.md`)) {
       unlinkSync(`${VAULT}/${FINAL}.md`)
@@ -2920,9 +2932,11 @@ try {
 
   // A folder made outside, with a note in it.
   const walks: string[] = []
+  const linksAskedFor: string[][] = []
   const countWalks = (request: Request) => {
     const path = new URL(request.url()).pathname
     if (["/api/index", "/api/notes", "/api/folders"].includes(path)) walks.push(path)
+    if (path === "/api/links") linksAskedFor.push(request.postDataJSON()?.notes ?? [])
   }
   page.on("request", countWalks)
   mkdirSync(`${watchedDir}/inner`, { recursive: true })
@@ -2936,6 +2950,12 @@ try {
     walks.length > 0 && walks.every((path) => path === "/api/index"),
     "and the tree reads the vault once for its notes and folders",
     JSON.stringify(walks),
+  )
+  // The links are read from the notes that walk found, without one of their own.
+  check(
+    linksAskedFor.length > 0 && linksAskedFor.every((notes) => notes.includes(`${WATCHED}-dir/inner/dropped.md`)),
+    "and the links are read from the notes it found",
+    JSON.stringify(linksAskedFor.map((notes) => notes.length)),
   )
 
   // Its notes are in the index too, which is what the tree draws from.
@@ -3224,7 +3244,7 @@ try {
     const mentions = (value: unknown) => JSON.stringify(value).includes("node_modules")
     const { notes, folders } = await get("api/index")
     const hits = await get(`api/search?q=${encodeURIComponent("browser-check-modules-word")}`)
-    const links = await get("api/links")
+    const links = await (await page.request.post(`${APP_URL}api/links`, { data: { notes } })).json()
     check(!mentions(notes) && notes.length > 0, "notes in node_modules are not listed", JSON.stringify(notes))
     check(!mentions(folders) && folders.includes("test"), "nor is node_modules a folder", JSON.stringify(folders))
     check(Array.isArray(hits) && hits.length === 0, "nor searched", JSON.stringify(hits))
