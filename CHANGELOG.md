@@ -7,6 +7,9 @@ line along.
 
 ## 2026-10-19
 
+- Finding the backlinks no longer walks the vault's directories again: the
+  links are read from the notes the tree has just listed. Reading the vault
+  after every change is now one walk, where it was three.
 - Reading the vault's notes and folders, at start and after every change to
   the vault, is one walk of its directories instead of two. On a phone's
   `/sdcard` each walk can take seconds.

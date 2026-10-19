@@ -322,16 +322,21 @@ impl Vault {
         Ok(matches)
     }
 
-    /// Every `[[wiki link]]` target in the vault, as note -> targets.
-    pub fn links(&self) -> Result<BTreeMap<String, Vec<String>>> {
+    /// Every `[[wiki link]]` target in `notes`, as note -> targets.
+    ///
+    /// The notes are the caller's index rather than a walk of the vault's
+    /// own: the front end has just read the index, and on a phone's
+    /// `/sdcard` a second walk is seconds. A note that has gone since, or a
+    /// path that leaves the vault, has no links.
+    pub fn links(&self, notes: &[String]) -> Result<BTreeMap<String, Vec<String>>> {
         let mut out = BTreeMap::new();
-        for path in self.list()? {
-            let Ok(text) = fs::read_to_string(self.root.join(&path)) else {
+        for path in notes {
+            let Ok(text) = self.read(path) else {
                 continue;
             };
             let targets = wiki_targets(&text);
             if !targets.is_empty() {
-                out.insert(path, targets);
+                out.insert(path.clone(), targets);
             }
         }
         Ok(out)
@@ -586,7 +591,8 @@ mod tests {
         assert_eq!(f.vault.folders().unwrap(), vec!["sub"]);
         let hits: Vec<String> = f.vault.search("needle", 10).unwrap().into_iter().map(|m| m.path).collect();
         assert_eq!(hits, vec!["a.md"]);
-        assert_eq!(f.vault.links().unwrap().keys().collect::<Vec<_>>(), vec!["a.md"]);
+        let notes = f.vault.list().unwrap();
+        assert_eq!(f.vault.links(&notes).unwrap().keys().collect::<Vec<_>>(), vec!["a.md"]);
     }
 
     #[test]
@@ -819,9 +825,31 @@ mod tests {
         f.put("a.md", "see [[Other]] and [[Note|some alias]] and [[]] and [[unclosed\n");
         f.put("b.md", "no links here\n");
 
-        let links = f.vault.links().unwrap();
+        let links = f.vault.links(&f.vault.list().unwrap()).unwrap();
         assert_eq!(links.get("a.md").unwrap(), &vec!["Other".to_string(), "Note".to_string()]);
         assert!(!links.contains_key("b.md"), "a note with no links should not appear");
+    }
+
+    #[test]
+    fn links_are_read_from_the_notes_asked_for_only() {
+        let f = Fixture::new("links-asked");
+        f.put("a.md", "see [[A target]]\n");
+        f.put("sub/b.md", "see [[B target]]\n");
+        // Beside the vault, where a path with `..` in it would reach.
+        // Removed on drop, so a failing test does not leave it behind.
+        struct Outside(std::path::PathBuf);
+        impl Drop for Outside {
+            fn drop(&mut self) {
+                let _ = fs::remove_file(&self.0);
+            }
+        }
+        let outside = Outside(f.vault.root().with_extension("md"));
+        fs::write(&outside.0, "see [[Outside]]\n").unwrap();
+
+        let asked = ["sub/b.md", "gone.md", "../nib-vault-test-links-asked.md"].map(String::from);
+        let links = f.vault.links(&asked).unwrap();
+        assert_eq!(links.keys().collect::<Vec<_>>(), vec!["sub/b.md"]);
+        assert_eq!(links["sub/b.md"], vec!["B target".to_string()]);
     }
 
     #[test]

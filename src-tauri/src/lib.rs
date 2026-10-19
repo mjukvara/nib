@@ -222,8 +222,8 @@ fn search_notes(query: String, notes: State<'_, Notes>) -> Result<Vec<Hit>, Stri
 }
 
 #[tauri::command(async)]
-fn note_links(notes: State<'_, Notes>) -> Result<BTreeMap<String, Vec<String>>, String> {
-    timed("note_links", || vault(&notes).links()).map_err(fail)
+fn note_links(paths: Vec<String>, notes: State<'_, Notes>) -> Result<BTreeMap<String, Vec<String>>, String> {
+    timed("note_links", || vault(&notes).links(&paths)).map_err(fail)
 }
 
 #[tauri::command]
