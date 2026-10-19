@@ -109,9 +109,17 @@ fn vault(notes: &Notes) -> std::sync::MutexGuard<'_, Vault> {
     notes.vault.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
+#[derive(Serialize)]
+struct Index {
+    notes: Vec<String>,
+    folders: Vec<String>,
+}
+
+/// The notes and the folders, from one walk of the vault.
 #[tauri::command(async)]
-fn list_notes(notes: State<'_, Notes>) -> Result<Vec<String>, String> {
-    timed("list_notes", || vault(&notes).list()).map_err(fail)
+fn list_index(notes: State<'_, Notes>) -> Result<Index, String> {
+    let index = timed("list_index", || vault(&notes).index()).map_err(fail)?;
+    Ok(Index { notes: index.notes, folders: index.folders })
 }
 
 #[derive(Serialize)]
@@ -615,7 +623,7 @@ pub fn run() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            list_notes,
+            list_index,
             read_note,
             write_note,
             rename_note,

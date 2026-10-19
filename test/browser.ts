@@ -21,7 +21,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { chromium, type Route } from "playwright"
+import { chromium, type Request, type Route } from "playwright"
 import { createServer } from "vite"
 import { seed, vault } from "../server/vault.ts"
 
@@ -561,7 +561,7 @@ await page.evaluate((name) => {
   location.hash = encodeURIComponent(`${name}.md`)
 }, UNWRITTEN)
 await page.waitForTimeout(700)
-const listed = await (await page.request.get(`${APP_URL}api/notes`)).json()
+const listed = (await (await page.request.get(`${APP_URL}api/index`)).json()).notes
 check(
   !listed.includes(`${UNWRITTEN}.md`),
   "arriving at a note that is not there leaves no file behind",
@@ -1356,7 +1356,7 @@ try {
     let indexReread = false
     const holdLinks = async (route: Route) => {
       await page
-        .waitForResponse((r) => r.url().includes("/api/notes"), { timeout: 3000 })
+        .waitForResponse((r) => r.url().includes("/api/index"), { timeout: 3000 })
         .then(() => (indexReread = true))
         .catch(() => {})
       await page.waitForTimeout(100)
@@ -2911,11 +2911,24 @@ try {
   )
 
   // A folder made outside, with a note in it.
+  const walks: string[] = []
+  const countWalks = (request: Request) => {
+    const path = new URL(request.url()).pathname
+    if (["/api/index", "/api/notes", "/api/folders"].includes(path)) walks.push(path)
+  }
+  page.on("request", countWalks)
   mkdirSync(`${watchedDir}/inner`, { recursive: true })
   writeFileSync(`${watchedDir}/inner/dropped.md`, "# dropped in\n")
   await page.waitForTimeout(1500)
+  page.off("request", countWalks)
   const dirRow = page.locator(".nib-tree-dir", { hasText: `${WATCHED}-dir` }).first()
   check(await dirRow.isVisible(), "a folder made outside appears in the tree")
+  // The notes and the folders come from one walk of the vault, not one each.
+  check(
+    walks.length > 0 && walks.every((path) => path === "/api/index"),
+    "and the tree reads the vault once for its notes and folders",
+    JSON.stringify(walks),
+  )
 
   // Its notes are in the index too, which is what the tree draws from.
   await dirRow.click()
@@ -3201,8 +3214,7 @@ try {
     }
     const get = async (path: string) => (await page.request.get(`${APP_URL}${path}`)).json()
     const mentions = (value: unknown) => JSON.stringify(value).includes("node_modules")
-    const notes = await get("api/notes")
-    const folders = await get("api/folders")
+    const { notes, folders } = await get("api/index")
     const hits = await get(`api/search?q=${encodeURIComponent("browser-check-modules-word")}`)
     const links = await get("api/links")
     check(!mentions(notes) && notes.length > 0, "notes in node_modules are not listed", JSON.stringify(notes))

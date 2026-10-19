@@ -163,33 +163,22 @@ export function vault(root: string): Plugin {
   }
 
   /**
-   * Every folder in the vault, as vault-relative paths.
+   * Every note and every folder in the vault, as vault-relative paths, from
+   * one walk, as the desktop's vault does.
    *
-   * Reported rather than inferred from where the notes are: a folder with
-   * nothing in it is still a folder.
+   * Folders are reported rather than inferred from where the notes are: a
+   * folder with nothing in it is still a folder.
    */
-  async function listFolders(dir: string): Promise<string[]> {
-    const found: string[] = []
+  async function index(dir: string, found = { notes: [] as string[], folders: [] as string[] }) {
     for (const entry of await readdir(dir, { withFileTypes: true })) {
       if (entry.name.startsWith(".") || entry.name === "node_modules") continue
-      if (!entry.isDirectory()) continue
       const abs = resolve(dir, entry.name)
-      found.push(relative(rootDir, abs))
-      found.push(...(await listFolders(abs)))
+      if (entry.isDirectory()) {
+        found.folders.push(relative(rootDir, abs))
+        await index(abs, found)
+      } else if (entry.name.endsWith(".md")) found.notes.push(relative(rootDir, abs))
     }
     return found
-  }
-
-  /** Every note in the vault, as vault-relative paths. */
-  async function listNotes(dir: string): Promise<string[]> {
-    const notes: string[] = []
-    for (const entry of await readdir(dir, { withFileTypes: true })) {
-      if (entry.name.startsWith(".") || entry.name === "node_modules") continue
-      const abs = resolve(dir, entry.name)
-      if (entry.isDirectory()) notes.push(...(await listNotes(abs)))
-      else if (entry.name.endsWith(".md")) notes.push(relative(rootDir, abs))
-    }
-    return notes
   }
 
   const run = promisify(execFile)
@@ -437,12 +426,13 @@ export function vault(root: string): Plugin {
 
       server.middlewares.use("/api/folders", async (_req, res) => {
         res.setHeader("Content-Type", "application/json")
-        res.end(JSON.stringify((await listFolders(rootDir)).sort()))
+        res.end(JSON.stringify((await index(rootDir)).folders.sort()))
       })
 
-      server.middlewares.use("/api/notes", async (_req, res) => {
+      server.middlewares.use("/api/index", async (_req, res) => {
         res.setHeader("Content-Type", "application/json")
-        res.end(JSON.stringify(await listNotes(rootDir)))
+        const found = await index(rootDir)
+        res.end(JSON.stringify({ notes: found.notes.sort(), folders: found.folders.sort() }))
       })
 
       server.middlewares.use("/api/file", async (req, res) => {

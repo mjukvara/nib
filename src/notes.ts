@@ -1,8 +1,7 @@
 import type { CompletionContext, CompletionResult } from "@codemirror/autocomplete"
 import { StateEffect, StateField, type EditorState, type Extension } from "@codemirror/state"
-import type { EditorView } from "@codemirror/view"
 import type { SyntaxNode } from "@lezer/common"
-import { listNotes, type LinkMap } from "./backend"
+import type { LinkMap } from "./backend"
 
 /**
  * The list of notes in the vault, as editor state.
@@ -25,10 +24,6 @@ export const noteIndex: Extension = [noteIndexField]
 
 export function notesOf(state: EditorState): string[] {
   return state.field(noteIndexField, false) ?? []
-}
-
-export async function loadNoteIndex(view: EditorView): Promise<void> {
-  view.dispatch({ effects: setNoteIndex.of(await listNotes()) })
 }
 
 /**

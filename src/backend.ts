@@ -64,8 +64,15 @@ async function http<T>(name: string, path: string, init?: RequestInit): Promise<
   })
 }
 
-export function listNotes(): Promise<string[]> {
-  return desktop ? invoke("list_notes") : http("list_notes", "/api/notes")
+/** What the vault holds, from one walk of it. */
+export interface Index {
+  notes: string[]
+  /** Including the ones holding no notes. */
+  folders: string[]
+}
+
+export function listIndex(): Promise<Index> {
+  return desktop ? invoke("list_index") : http("list_index", "/api/index")
 }
 
 export interface Note {

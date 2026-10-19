@@ -7,6 +7,9 @@ line along.
 
 ## 2026-10-19
 
+- Reading the vault's notes and folders, at start and after every change to
+  the vault, is one walk of its directories instead of two. On a phone's
+  `/sdcard` each walk can take seconds.
 - Saving no longer asks whether to keep yours or theirs when only a note's
   modification time changed and its text did not. A phone's `/sdcard` can
   settle the time after a save, and the next save took that for an edit

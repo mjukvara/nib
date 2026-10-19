@@ -18,6 +18,14 @@ pub struct Match {
     pub text: String,
 }
 
+/// What the vault holds, from one walk of it: its notes and its folders, as
+/// vault-relative paths with `/` separators, each sorted.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Index {
+    pub notes: Vec<String>,
+    pub folders: Vec<String>,
+}
+
 #[derive(Debug)]
 pub enum Error {
     /// The path escaped the vault, or is not a note.
@@ -253,12 +261,22 @@ impl Vault {
         }
     }
 
+    /// The notes and the folders together.
+    ///
+    /// One walk rather than one for each: on a phone's `/sdcard`, where
+    /// every directory read goes through FUSE, a walk is what costs, and
+    /// the tree wants both every time the vault is read again.
+    pub fn index(&self) -> Result<Index> {
+        let mut found = Index::default();
+        walk(&self.root, &self.root, &mut found)?;
+        found.notes.sort();
+        found.folders.sort();
+        Ok(found)
+    }
+
     /// Every note in the vault, as vault-relative paths with `/` separators.
     pub fn list(&self) -> Result<Vec<String>> {
-        let mut found = Vec::new();
-        walk(&self.root, &self.root, &mut found)?;
-        found.sort();
-        Ok(found)
+        Ok(self.index()?.notes)
     }
 
     /// Every folder in the vault, as vault-relative paths.
@@ -267,10 +285,7 @@ impl Vault {
     /// nothing in it is still a folder, and one that could not be seen until
     /// something was written into it looks like a folder that was not made.
     pub fn folders(&self) -> Result<Vec<String>> {
-        let mut found = Vec::new();
-        walk_folders(&self.root, &self.root, &mut found)?;
-        found.sort();
-        Ok(found)
+        Ok(self.index()?.folders)
     }
 
     /// Notes containing `query`, with the line each match is on.
@@ -389,7 +404,7 @@ pub fn listed(name: &str) -> bool {
     !name.starts_with('.') && name != "node_modules"
 }
 
-fn walk_folders(root: &Path, dir: &Path, found: &mut Vec<String>) -> Result<()> {
+fn walk(root: &Path, dir: &Path, found: &mut Index) -> Result<()> {
     let Some(entries) = entries(root, dir)? else {
         return Ok(());
     };
@@ -400,34 +415,19 @@ fn walk_folders(root: &Path, dir: &Path, found: &mut Vec<String>) -> Result<()> 
             continue;
         }
         let path = entry.path();
-        if !path.is_dir() {
+        let is_dir = path.is_dir();
+        if !is_dir && !name.ends_with(".md") {
             continue;
         }
-        if let Ok(relative) = path.strip_prefix(root) {
-            found.push(relative.to_string_lossy().replace('\\', "/"));
-        }
-        walk_folders(root, &path, found)?;
-    }
-    Ok(())
-}
-
-fn walk(root: &Path, dir: &Path, found: &mut Vec<String>) -> Result<()> {
-    let Some(entries) = entries(root, dir)? else {
-        return Ok(());
-    };
-    for entry in entries {
-        let entry = entry?;
-        let name = entry.file_name().to_string_lossy().to_string();
-        if !listed(&name) {
+        let Ok(relative) = path.strip_prefix(root) else {
             continue;
-        }
-        let path = entry.path();
-        if path.is_dir() {
+        };
+        let relative = relative.to_string_lossy().replace('\\', "/");
+        if is_dir {
+            found.folders.push(relative);
             walk(root, &path, found)?;
-        } else if name.ends_with(".md") {
-            if let Ok(relative) = path.strip_prefix(root) {
-                found.push(relative.to_string_lossy().replace('\\', "/"));
-            }
+        } else {
+            found.notes.push(relative);
         }
     }
     Ok(())
@@ -758,6 +758,24 @@ mod tests {
         fs::create_dir_all(f.vault.root().join(".hidden")).unwrap();
 
         assert_eq!(f.vault.folders().unwrap(), vec!["empty", "holds", "holds/deeper"]);
+    }
+
+    #[test]
+    fn the_index_holds_the_notes_and_the_folders() {
+        let f = Fixture::new("index");
+        f.vault.create_folder("empty").unwrap();
+        f.put("b.md", "");
+        f.put("holds/deeper/note.md", "");
+        f.put("holds/a.md", "");
+        fs::create_dir_all(f.vault.root().join(".hidden")).unwrap();
+        fs::write(f.vault.root().join(".hidden/x.md"), "").unwrap();
+        fs::write(f.vault.root().join("holds/not-a-note.txt"), "").unwrap();
+
+        let index = f.vault.index().unwrap();
+        assert_eq!(index.notes, vec!["b.md", "holds/a.md", "holds/deeper/note.md"]);
+        assert_eq!(index.folders, vec!["empty", "holds", "holds/deeper"]);
+        assert_eq!(index.notes, f.vault.list().unwrap());
+        assert_eq!(index.folders, f.vault.folders().unwrap());
     }
 
     #[test]

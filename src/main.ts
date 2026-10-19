@@ -16,7 +16,6 @@ import {
   backlinksFor,
   completeWikiLink,
   loadLinks,
-  loadNoteIndex,
   resolveTarget,
   noteIndex,
   noteIndexField,
@@ -60,6 +59,7 @@ import {
   createFolder,
   deleteFolder,
   listFolders,
+  listIndex,
   deleteNote,
   revealNote,
   saveNote,
@@ -870,8 +870,12 @@ async function openVault(root: string) {
 }
 
 async function refreshIndex() {
-  await loadNoteIndex(view)
+  // The notes and the folders come from one walk of the vault: on a phone's
+  // storage a walk takes seconds, and this runs after every save.
+  const index = await listIndex()
+  view.dispatch({ effects: setNoteIndex.of(index.notes) })
   knownNotes = view.state.field(noteIndexField)
+  knownFolders = index.folders
 
   // Tabs are remembered across restarts, and a note can be deleted or moved
   // in between. Keep the ones that still exist, the one showing, and any
@@ -885,12 +889,6 @@ async function refreshIndex() {
   }
 
   drawSidebar()
-  // Folders and links are each another walk of the vault, so neither is
-  // waited on: the notes are useful before either arrives.
-  void listFolders().then((folders) => {
-    knownFolders = folders
-    drawSidebar()
-  })
   // Links are a second walk of the vault, so they are not waited on: the
   // tree is useful before the backlinks arrive.
   void loadLinks().then((links) => {
