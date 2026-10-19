@@ -140,13 +140,15 @@ export function vault(root: string): Plugin {
    *
    * Modification time, length and a hash of the text, matching what the Rust
    * vault produces. Only the length and hash decide whether a note changed
-   * (`sameText`); the time is there to be shown. `text` is the note as just
-   * read or written, to save reading it again.
+   * (`sameText`); the time is there to be shown. `read` is the note's bytes
+   * as just read or written, to save reading it again. Bytes rather than
+   * text: decoding a note that is not valid UTF-8 changes them, and its
+   * stamp would then never match the one taken before a save.
    */
-  async function stampOf(abs: string, text?: string): Promise<string | null> {
+  async function stampOf(abs: string, read?: Buffer): Promise<string | null> {
     try {
       const info = await stat(abs)
-      const bytes = text === undefined ? await readFile(abs) : Buffer.from(text, "utf8")
+      const bytes = read ?? (await readFile(abs))
       const hash = createHash("sha1").update(bytes).digest("hex").slice(0, 16)
       return `${Math.floor(info.mtimeMs)}-${bytes.length}-${hash}`
     } catch {
@@ -456,9 +458,9 @@ export function vault(root: string): Plugin {
         try {
           if (req.method === "GET") {
             res.setHeader("Content-Type", "text/plain; charset=utf-8")
-            const text = await readFile(abs, "utf8")
-            res.setHeader("X-Stamp", (await stampOf(abs, text)) ?? "")
-            res.end(text)
+            const bytes = await readFile(abs)
+            res.setHeader("X-Stamp", (await stampOf(abs, bytes)) ?? "")
+            res.end(bytes.toString("utf8"))
             return
           }
 
@@ -484,7 +486,7 @@ export function vault(root: string): Plugin {
             await mkdir(dirname(abs), { recursive: true })
             const text = Buffer.concat(chunks).toString("utf8")
             await writeFile(abs, text, "utf8")
-            res.setHeader("X-Stamp", (await stampOf(abs, text)) ?? "")
+            res.setHeader("X-Stamp", (await stampOf(abs, Buffer.from(text, "utf8"))) ?? "")
             res.statusCode = 204
             res.end()
             return
