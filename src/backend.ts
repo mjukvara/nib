@@ -79,12 +79,12 @@ export interface Note {
  * When the note a stamp describes was last changed on disk.
  *
  * A stamp is opaque to everything that only compares them, but both vaults
- * write it the same way, as the modification time in milliseconds and the
- * length, so the time can be read back out of it rather than asked for
- * separately. null for a note that is not on disk, or a time not known.
+ * write it the same way, starting with the modification time in milliseconds,
+ * so the time can be read back out of it rather than asked for separately.
+ * null for a note that is not on disk, or a time not known.
  */
 export function stampTime(stamp: string | null): Date | null {
-  const millis = Number(stamp?.match(/^(\d+)-\d+$/)?.[1] ?? 0)
+  const millis = Number(stamp?.match(/^(\d+)-/)?.[1] ?? 0)
   return millis > 0 ? new Date(millis) : null
 }
 

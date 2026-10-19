@@ -2015,6 +2015,41 @@ try {
   if (existsSync(clashFile)) unlinkSync(clashFile)
 }
 
+// A time that moves with the text untouched is not a clash. A phone's FUSE
+// `/sdcard` can settle a note's time after the save that set it, and the
+// next save then asked about a change nobody made.
+const SETTLED = "browser-check-settled"
+const settledFile = `${VAULT}/${SETTLED}.md`
+try {
+  await openSwitcher()
+  await page.keyboard.type(SETTLED)
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(400)
+  await page.keyboard.type("saved once")
+  check(await diskHolds(settledFile, "saved once"), "a note saves before its time moves")
+
+  // Typing first, so the watcher's reread leaves the note alone and the next
+  // save carries the stamp from before the time moved, as on the phone.
+  await page.keyboard.type(", then again")
+  const settled = new Date(2024, 2, 7, 9, 30)
+  utimesSync(settledFile, settled, settled)
+  const saved = await diskHolds(settledFile, "saved once, then again")
+  check(
+    !(await page.locator(".nib-choice").isVisible()),
+    "a note whose time moved on its own saves without asking about a clash",
+  )
+  check(
+    saved,
+    "and the typing after it is written",
+    JSON.stringify(readFileSync(settledFile, "utf8")),
+  )
+} finally {
+  if (await page.locator(".nib-choice").isVisible()) {
+    await page.locator(".nib-choice-button", { hasText: "Keep mine" }).click()
+  }
+  if (existsSync(settledFile)) unlinkSync(settledFile)
+}
+
 // Right click in the tree: duplicate, rename, delete.
 const MENU = "browser-check-menu"
 const menuFile = `${VAULT}/${MENU}.md`

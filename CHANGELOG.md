@@ -5,6 +5,14 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-10-19
+
+- Saving no longer asks whether to keep yours or theirs when only a note's
+  modification time changed and its text did not. A phone's `/sdcard` can
+  settle the time after a save, and the next save took that for an edit
+  made somewhere else. Whether a note changed is now decided by its length
+  and a hash of its text; the time is still what the path shows.
+
 ## 2026-10-18
 
 - A vault with a `node_modules` folder in it, such as one opened on a

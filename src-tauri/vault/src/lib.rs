@@ -3,8 +3,10 @@
 //! Knows nothing about Tauri or about HTTP: the same operations sit behind
 //! the dev server and behind the desktop app, and this is where they live.
 
+use std::collections::hash_map::DefaultHasher;
 use std::collections::BTreeMap;
 use std::fs;
+use std::hash::{Hash, Hasher};
 use std::io;
 use std::path::{Component, Path, PathBuf};
 use std::time::UNIX_EPOCH;
@@ -139,23 +141,33 @@ impl Vault {
     /// What the note looked like when it was last written to, as an opaque
     /// token. `None` when there is no such note.
     ///
-    /// Modification time and length together: either alone misses a class of
-    /// change -- a filesystem with second granularity, an edit that keeps the
-    /// length -- and neither is worth being clever about for a note.
+    /// The modification time, the length and a hash of the text. Only the
+    /// last two decide whether a note changed (see `same_text`): the time is
+    /// there to be shown, since on a phone's FUSE `/sdcard` it can settle
+    /// after the write that set it, and a time that moved on its own is not
+    /// a change anyone made.
     pub fn stamp(&self, relative: &str) -> Result<Option<String>> {
         let path = self.resolve(relative)?;
-        let metadata = match fs::metadata(&path) {
-            Ok(metadata) => metadata,
+        let modified = match modified_millis(&path) {
+            Ok(modified) => modified,
             Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(err) => return Err(Error::Io(err)),
         };
-        let modified = metadata
-            .modified()
-            .ok()
-            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
-            .map(|since| since.as_millis())
-            .unwrap_or(0);
-        Ok(Some(format!("{modified}-{}", metadata.len())))
+        match fs::read(&path) {
+            Ok(bytes) => Ok(Some(stamp_of(modified, &bytes))),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
+            Err(err) => Err(Error::Io(err)),
+        }
+    }
+
+    /// A note's text, and its stamp from the same reading, so that what the
+    /// stamp says about the text is true of the text returned.
+    pub fn read_stamped(&self, relative: &str) -> Result<(String, String)> {
+        let path = self.resolve(relative)?;
+        let modified = modified_millis(&path).unwrap_or(0);
+        let text = self.read(relative)?;
+        let stamp = stamp_of(modified, text.as_bytes());
+        Ok((text, stamp))
     }
 
     /// Write a note, refusing if it changed since `expected` was taken.
@@ -171,7 +183,7 @@ impl Vault {
         expected: Option<&str>,
     ) -> Result<String> {
         let current = self.stamp(relative)?;
-        if current.as_deref() != expected {
+        if !same_text(current.as_deref(), expected) {
             return Err(Error::Conflict(relative.to_string()));
         }
         self.write(relative, text)
@@ -184,8 +196,8 @@ impl Vault {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::write(path, text)?;
-        Ok(self.stamp(relative)?.unwrap_or_default())
+        fs::write(&path, text)?;
+        Ok(stamp_of(modified_millis(&path).unwrap_or(0), text.as_bytes()))
     }
 
     /// Remove a note. Missing is not an error: it is already gone.
@@ -470,6 +482,31 @@ pub fn writable(dir: &Path) -> bool {
     true
 }
 
+fn modified_millis(path: &Path) -> io::Result<u128> {
+    Ok(fs::metadata(path)?
+        .modified()
+        .ok()
+        .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+        .map(|since| since.as_millis())
+        .unwrap_or(0))
+}
+
+/// `<modified>-<length>-<hash>`. The hash need not be stable across builds:
+/// stamps live only as long as the window that holds them.
+fn stamp_of(modified: u128, text: &[u8]) -> String {
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    format!("{modified}-{}-{:016x}", text.len(), hasher.finish())
+}
+
+/// Whether two stamps describe the same text, whenever it was written.
+fn same_text(a: Option<&str>, b: Option<&str>) -> bool {
+    fn text(stamp: &str) -> &str {
+        stamp.split_once('-').map_or(stamp, |(_, rest)| rest)
+    }
+    a.map(text) == b.map(text)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -629,11 +666,38 @@ mod tests {
 
         f.put("a.md", "one");
         let first = f.vault.stamp("a.md").unwrap().unwrap();
-        // Same length, different content: the length alone would miss this,
-        // so the modification time has to be in there too.
-        std::thread::sleep(std::time::Duration::from_millis(1100));
+        // Same length, different content, and on a filesystem with coarse
+        // times the same time too: the length alone would miss this.
         f.put("a.md", "two");
         assert_ne!(f.vault.stamp("a.md").unwrap().unwrap(), first);
+    }
+
+    #[test]
+    fn a_time_that_moves_on_its_own_is_not_a_clash() {
+        let f = Fixture::new("settled");
+        let saved = f.vault.write("a.md", "as saved").unwrap();
+
+        // What a phone's FUSE `/sdcard` can do: the time settles after the
+        // write, with the text untouched.
+        let file = fs::File::options().write(true).open(f.vault.resolve("a.md").unwrap()).unwrap();
+        file.set_modified(UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000)).unwrap();
+        drop(file);
+        let settled = f.vault.stamp("a.md").unwrap().unwrap();
+        assert_ne!(settled, saved, "the stamp still carries the time to show");
+
+        f.vault.write_if_unchanged("a.md", "typed after", Some(&saved)).unwrap();
+        assert_eq!(f.vault.read("a.md").unwrap(), "typed after");
+    }
+
+    #[test]
+    fn a_note_read_with_its_stamp_can_be_written_back() {
+        let f = Fixture::new("read-stamped");
+        f.put("a.md", "on disk");
+        let (text, stamp) = f.vault.read_stamped("a.md").unwrap();
+        assert_eq!(text, "on disk");
+        assert_eq!(Some(stamp.clone()), f.vault.stamp("a.md").unwrap());
+        f.vault.write_if_unchanged("a.md", "mine", Some(&stamp)).unwrap();
+        assert!(matches!(f.vault.read_stamped("absent.md"), Err(Error::NotFound(_))));
     }
 
     #[test]
@@ -647,7 +711,6 @@ mod tests {
         assert_eq!(f.vault.read("a.md").unwrap(), "mine");
 
         // Something else writes to it.
-        std::thread::sleep(std::time::Duration::from_millis(1100));
         f.put("a.md", "theirs");
 
         // Now the stale stamp is refused, and nothing is lost.

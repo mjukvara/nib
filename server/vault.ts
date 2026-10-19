@@ -1,4 +1,5 @@
 import { execFile } from "node:child_process"
+import { createHash } from "node:crypto"
 import { copyFileSync, mkdirSync, readdirSync, watch, type FSWatcher } from "node:fs"
 import { mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from "node:fs/promises"
 import type { ServerResponse } from "node:http"
@@ -137,16 +138,26 @@ export function vault(root: string): Plugin {
   /**
    * What a note looked like when last written, as an opaque token.
    *
-   * Modification time and length together, matching what the Rust vault
-   * produces: either alone misses a class of change.
+   * Modification time, length and a hash of the text, matching what the Rust
+   * vault produces. Only the length and hash decide whether a note changed
+   * (`sameText`); the time is there to be shown. `text` is the note as just
+   * read or written, to save reading it again.
    */
-  async function stampOf(abs: string): Promise<string | null> {
+  async function stampOf(abs: string, text?: string): Promise<string | null> {
     try {
       const info = await stat(abs)
-      return `${Math.floor(info.mtimeMs)}-${info.size}`
+      const bytes = text === undefined ? await readFile(abs) : Buffer.from(text, "utf8")
+      const hash = createHash("sha1").update(bytes).digest("hex").slice(0, 16)
+      return `${Math.floor(info.mtimeMs)}-${bytes.length}-${hash}`
     } catch {
       return null
     }
+  }
+
+  /** Whether two stamps describe the same text, whenever it was written. */
+  function sameText(a: string, b: string): boolean {
+    const text = (stamp: string) => stamp.slice(stamp.indexOf("-") + 1)
+    return text(a) === text(b)
   }
 
   /**
@@ -446,7 +457,7 @@ export function vault(root: string): Plugin {
           if (req.method === "GET") {
             res.setHeader("Content-Type", "text/plain; charset=utf-8")
             const text = await readFile(abs, "utf8")
-            res.setHeader("X-Stamp", (await stampOf(abs)) ?? "")
+            res.setHeader("X-Stamp", (await stampOf(abs, text)) ?? "")
             res.end(text)
             return
           }
@@ -461,7 +472,7 @@ export function vault(root: string): Plugin {
             const expected = req.headers["x-expect-stamp"]
             if (typeof expected === "string") {
               const current = (await stampOf(abs)) ?? "none"
-              if (current !== expected) {
+              if (!sameText(current, expected)) {
                 res.statusCode = 409
                 res.end("changed on disk since it was opened")
                 return
@@ -471,8 +482,9 @@ export function vault(root: string): Plugin {
             // A note in a folder that does not exist yet is how a folder gets
             // made; there is nowhere else in the app to create one.
             await mkdir(dirname(abs), { recursive: true })
-            await writeFile(abs, Buffer.concat(chunks).toString("utf8"), "utf8")
-            res.setHeader("X-Stamp", (await stampOf(abs)) ?? "")
+            const text = Buffer.concat(chunks).toString("utf8")
+            await writeFile(abs, text, "utf8")
+            res.setHeader("X-Stamp", (await stampOf(abs, text)) ?? "")
             res.statusCode = 204
             res.end()
             return

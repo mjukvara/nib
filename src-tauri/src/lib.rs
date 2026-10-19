@@ -126,9 +126,8 @@ struct Note {
 #[tauri::command(async)]
 fn read_note(path: String, notes: State<'_, Notes>) -> Result<Note, String> {
     let held = vault(&notes);
-    let stamp = held.stamp(&path).map_err(fail)?;
-    match timed("read_note", || held.read(&path)) {
-        Ok(text) => Ok(Note { text: Some(text), stamp }),
+    match timed("read_note", || held.read_stamped(&path)) {
+        Ok((text, stamp)) => Ok(Note { text: Some(text), stamp: Some(stamp) }),
         Err(VaultError::NotFound(_)) => Ok(Note { text: None, stamp: None }),
         Err(err) => Err(fail(err)),
     }
