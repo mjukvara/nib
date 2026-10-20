@@ -7,6 +7,12 @@ line along.
 
 ## 2026-10-20
 
+- Images stored in the vault show in the note, on the desktop, on Android
+  and in a browser. `![](photo.png)` is found beside the note, in its own
+  folder, and `![](/photo.png)` at the top of the vault. Before, nothing
+  served a vault's files to the page, so only images from the web or
+  written inline showed. Only images are served, and only from inside the
+  vault.
 - nib is licensed under the GPL, version 3 or later. The text is in
   `LICENSE`, and `package.json` and both crates name it.
 

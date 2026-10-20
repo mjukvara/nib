@@ -590,6 +590,62 @@ fn startup_root(app: &tauri::App, settings: &Path) -> PathBuf {
     }
 }
 
+/// Serve an image from the vault to the page, on the `vault:` scheme.
+///
+/// A note's image is a file beside it, which the page cannot otherwise
+/// load: it is not served from the vault, and a `file:` URL is closed to
+/// it. The front end asks for `vault://localhost/<path>`, or
+/// `http://vault.localhost/<path>` on Android, the path encoded as one
+/// component. Read off the window's thread, like every command, and without
+/// holding the vault's lock, so a large image on a slow disk does not hold
+/// up a save.
+fn serve_image(app: &AppHandle, uri: &tauri::http::Uri) -> tauri::http::Response<Vec<u8>> {
+    let root = vault(&app.state::<Notes>()).root().to_path_buf();
+    let read = percent_decode(uri.path().trim_start_matches('/'))
+        .ok_or_else(|| VaultError::Rejected(uri.path().to_string()))
+        .and_then(|path| timed("image", || Vault::new(root).image(&path)));
+    let response = tauri::http::Response::builder()
+        // A file changed outside is asked for again rather than kept.
+        .header("Cache-Control", "no-cache")
+        .header("X-Content-Type-Options", "nosniff")
+        // An SVG opened on its own, outside an <img>, would run its scripts
+        // in the page's origin, which can write notes. This keeps it inert.
+        .header(
+            "Content-Security-Policy",
+            "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+        );
+    match read {
+        Ok((bytes, kind)) => response.header("Content-Type", kind).body(bytes),
+        Err(err) => {
+            let status = match err {
+                VaultError::NotFound(_) => 404,
+                VaultError::Rejected(_) => 400,
+                _ => 500,
+            };
+            response.status(status).body(err.to_string().into_bytes())
+        }
+    }
+    .expect("a response from a status and plain headers")
+}
+
+/// Undo `encodeURIComponent`. `None` for an escape that is not one, or text
+/// that is not UTF-8.
+fn percent_decode(text: &str) -> Option<String> {
+    let mut bytes = Vec::with_capacity(text.len());
+    let mut rest = text.as_bytes();
+    while let Some((&byte, after)) = rest.split_first() {
+        if byte == b'%' {
+            let hex = std::str::from_utf8(after.get(..2)?).ok()?;
+            bytes.push(u8::from_str_radix(hex, 16).ok()?);
+            rest = &after[2..];
+        } else {
+            bytes.push(byte);
+            rest = after;
+        }
+    }
+    String::from_utf8(bytes).ok()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -600,6 +656,10 @@ pub fn run() {
     builder
         // The directory picker for choosing a vault.
         .plugin(tauri_plugin_dialog::init())
+        .register_asynchronous_uri_scheme_protocol("vault", |context, request, responder| {
+            let app = context.app_handle().clone();
+            std::thread::spawn(move || responder.respond(serve_image(&app, request.uri())));
+        })
         .setup(|app| {
             let settings = app
                 .path()
@@ -651,6 +711,15 @@ mod tests {
 
     fn created(path: &str) -> notify::Event {
         notify::Event::new(EventKind::Create(CreateKind::File)).add_path(PathBuf::from(path))
+    }
+
+    #[test]
+    fn percent_decoding_undoes_encode_uri_component() {
+        assert_eq!(percent_decode("pics%2Fa%20b%C3%A5.png").as_deref(), Some("pics/a bå.png"));
+        assert_eq!(percent_decode("plain.png").as_deref(), Some("plain.png"));
+        for bad in ["%", "%2", "%zz.png", "%FF.png"] {
+            assert_eq!(percent_decode(bad), None, "should have refused {bad:?}");
+        }
     }
 
     #[test]

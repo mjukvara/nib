@@ -24,6 +24,7 @@ import { tmpdir } from "node:os"
 import { chromium, type Request, type Route } from "playwright"
 import { createServer } from "vite"
 import { seed, vault } from "../server/vault.ts"
+import { imagePath } from "../src/image.ts"
 
 const PORT = 5175
 const APP_URL = `http://127.0.0.1:${PORT}/`
@@ -3721,6 +3722,90 @@ try {
     freshServer.httpServer?.closeAllConnections()
     await freshServer.close()
   }
+}
+
+// Where an image's URL points, worked out without a page.
+const paths = {
+  "a/b.md ../x.png": imagePath("a/b.md", "../x.png"),
+  "b.md ../x.png": imagePath("b.md", "../x.png"),
+  "a/b.md /x.png": imagePath("a/b.md", "/x.png"),
+  "a/b.md <my x.png>": imagePath("a/b.md", "<my x.png>"),
+  "a/b.md x.png?v=2#y": imagePath("a/b.md", "x.png?v=2#y"),
+  "a/b.md 100%.png": imagePath("a/b.md", "100%.png"),
+  "a/b.md https://e.org/x.png": imagePath("a/b.md", "https://e.org/x.png"),
+  "a/b.md //e.org/x.png": imagePath("a/b.md", "//e.org/x.png"),
+}
+check(
+  JSON.stringify(Object.values(paths)) ===
+    JSON.stringify(["x.png", "../x.png", "x.png", "a/my x.png", "a/x.png", "a/100%.png", null, null]),
+  "an image's URL is found from the note's folder, a .. past the top kept for the vault to refuse",
+  JSON.stringify(paths),
+)
+
+// An image from a file in the vault shows, found from the note's own folder
+// as on the web, or from the top of the vault with a leading `/`. The dev
+// server serves images from inside the vault and nothing else.
+const PICTURES = "browser-check-images"
+const picturesDir = `${VAULT}/${PICTURES}`
+const TOP_IMAGE = `${VAULT}/browser-check-top.png`
+// Two pixels wide and three high, so a loaded one is told from a broken one.
+const PNG = Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAIAAAA2iEnWAAAAEUlEQVR4nGP4z8DwnwGMERQARNAF+7BYSawAAAAASUVORK5CYII=",
+  "base64",
+)
+try {
+  mkdirSync(`${picturesDir}/sub`, { recursive: true })
+  writeFileSync(`${picturesDir}/dot.png`, PNG)
+  writeFileSync(`${picturesDir}/my dot.png`, PNG)
+  writeFileSync(TOP_IMAGE, PNG)
+  writeFileSync(
+    `${picturesDir}/sub/pictures.md`,
+    [
+      "# Pictures",
+      "",
+      "![up](../dot.png)",
+      "",
+      "![top](/browser-check-top.png)",
+      "",
+      "![spaced](<../my dot.png>) ![encoded](../my%20dot.png)",
+      "",
+      "![outside](../../../escape.png) ![missing](gone.png)",
+      "",
+    ].join("\n"),
+  )
+  await page.goto(`${APP_URL}#${encodeURIComponent(`${PICTURES}/sub/pictures.md`)}`, { waitUntil: "networkidle" })
+  await page
+    .waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>("img.cm-md-image")].every((img) => img.complete), null, { timeout: 3000 })
+    .catch(() => {})
+  const widths = Object.fromEntries(
+    await page.locator("img.cm-md-image").evaluateAll((imgs) =>
+      (imgs as HTMLImageElement[]).map((img) => [img.alt, `${img.naturalWidth}x${img.naturalHeight}`]),
+    ),
+  )
+  const shown = (alt: string) => widths[alt] === "2x3"
+  check(shown("up"), "an image beside a note's folder shows, from the note's folder", JSON.stringify(widths))
+  check(shown("top"), "an image from the top of the vault shows, with a leading slash", JSON.stringify(widths))
+  check(shown("spaced") && shown("encoded"), "a file with a space in its name shows, written either way", JSON.stringify(widths))
+  check(widths.outside === "0x0" && widths.missing === "0x0", "one outside the vault or missing does not", JSON.stringify(widths))
+
+  const status = async (path: string) => (await page.request.get(`${APP_URL}api/image?path=${encodeURIComponent(path)}`)).status()
+  const served = await page.request.get(`${APP_URL}api/image?path=${encodeURIComponent(`${PICTURES}/dot.png`)}`)
+  check(
+    served.status() === 200 && served.headers()["content-type"] === "image/png",
+    "the dev server serves an image with its type",
+    `${served.status()} ${served.headers()["content-type"]}`,
+  )
+  check(
+    /default-src 'none'/.test(served.headers()["content-security-policy"] ?? ""),
+    "with a policy that keeps an SVG opened on its own from running scripts",
+    served.headers()["content-security-policy"],
+  )
+  const refused = await Promise.all(["TODO.md", "../escape.png", "/etc/x.png", ""].map(status))
+  check(refused.every((code) => code === 400), "but not a note, nor anything outside the vault", JSON.stringify(refused))
+  check((await status(`${PICTURES}/gone.png`)) === 404, "and says when an image is not there")
+} finally {
+  rmSync(picturesDir, { recursive: true, force: true })
+  rmSync(TOP_IMAGE, { force: true })
 }
 
 const roadmapIs = readFileSync(ROADMAP, "utf8")

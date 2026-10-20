@@ -78,6 +78,16 @@ impl Vault {
     /// does not depend on the file existing yet -- notes are created by being
     /// written, and a note being created is exactly when this matters.
     pub fn resolve(&self, relative: &str) -> Result<PathBuf> {
+        let path = self.inside(relative)?;
+        if path.extension().and_then(|e| e.to_str()) != Some("md") {
+            return Err(Error::Rejected(relative.to_string()));
+        }
+        Ok(path)
+    }
+
+    /// Join a vault-relative path to the root, refusing an absolute one or
+    /// one with anything but plain names in it: no `..`, no `.`, no prefix.
+    fn inside(&self, relative: &str) -> Result<PathBuf> {
         let candidate = Path::new(relative);
         if candidate.is_absolute() {
             return Err(Error::Rejected(relative.to_string()));
@@ -88,10 +98,27 @@ impl Vault {
                 _ => return Err(Error::Rejected(relative.to_string())),
             }
         }
-        if candidate.extension().and_then(|e| e.to_str()) != Some("md") {
-            return Err(Error::Rejected(relative.to_string()));
-        }
         Ok(self.root.join(candidate))
+    }
+
+    /// An image in the vault, for a note to show, and its media type.
+    ///
+    /// Only images: a note is text from anywhere, and what it can make the
+    /// page load from the vault should be what it can show, not every file
+    /// beside it. The type goes by the extension, as the note's link does.
+    pub fn image(&self, relative: &str) -> Result<(Vec<u8>, &'static str)> {
+        let path = self.inside(relative)?;
+        let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        let Some(kind) = image_type(extension) else {
+            return Err(Error::Rejected(relative.to_string()));
+        };
+        match fs::read(&path) {
+            Ok(bytes) => Ok((bytes, kind)),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                Err(Error::NotFound(relative.to_string()))
+            }
+            Err(err) => Err(Error::Io(err)),
+        }
     }
 
     /// Resolve a folder inside the vault.
@@ -409,6 +436,22 @@ pub fn listed(name: &str) -> bool {
     !name.starts_with('.') && name != "node_modules"
 }
 
+/// The media type of an image a note may show, by its extension. The dev
+/// server's vault knows the same ones.
+pub fn image_type(extension: &str) -> Option<&'static str> {
+    Some(match extension.to_ascii_lowercase().as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "avif" => "image/avif",
+        "svg" => "image/svg+xml",
+        "bmp" => "image/bmp",
+        "ico" => "image/x-icon",
+        _ => return None,
+    })
+}
+
 fn walk(root: &Path, dir: &Path, found: &mut Index) -> Result<()> {
     let Some(entries) = entries(root, dir)? else {
         return Ok(());
@@ -548,6 +591,21 @@ mod tests {
 
         for bad in ["../escape.md", "folder/../../escape.md", "/etc/passwd.md", "note.txt", ""] {
             assert!(f.vault.resolve(bad).is_err(), "should have refused {bad:?}");
+        }
+    }
+
+    #[test]
+    fn images_are_read_from_inside_the_vault_only() {
+        let f = Fixture::new("image");
+        fs::create_dir_all(f.vault.root().join("pics")).unwrap();
+        fs::write(f.vault.root().join("pics/dot.PNG"), b"\x89PNG").unwrap();
+        fs::write(f.vault.root().join("pics/notes.txt"), "not an image").unwrap();
+        f.put("note.md", "a note");
+
+        assert_eq!(f.vault.image("pics/dot.PNG").unwrap(), (b"\x89PNG".to_vec(), "image/png"));
+        assert!(matches!(f.vault.image("pics/gone.jpg"), Err(Error::NotFound(_))));
+        for bad in ["pics/notes.txt", "note.md", "../escape.png", "pics/../../escape.png", "/etc/x.png", ""] {
+            assert!(matches!(f.vault.image(bad), Err(Error::Rejected(_))), "should have refused {bad:?}");
         }
     }
 
