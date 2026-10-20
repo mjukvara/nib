@@ -2,6 +2,7 @@
 name = "nib-vault"
 version = "0.1.0"
 edition = "2021"
+license = "GPL-3.0-or-later"
 
 # Deliberately no dependencies. The vault is the part worth testing, and
 # keeping it free of Tauri means it can be tested without the system

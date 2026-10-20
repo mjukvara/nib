@@ -17,6 +17,11 @@ line along.
   the path already starts with it, and on the desktop "Open another
   vault…" is in the menu on the tree's empty space.
 
+## 2026-10-20
+
+- nib is licensed under the GPL, version 3 or later. The text is in
+  `LICENSE`, and `package.json` and both crates name it.
+
 ## 2026-10-19
 
 - Finding the backlinks no longer walks the vault's directories again: the

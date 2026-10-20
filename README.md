@@ -298,3 +298,8 @@ bun run check:vault    # the Rust vault
 bun run check:browser  # on a dev server of its own
 bun run check:android  # starts the app in Waydroid
 ```
+
+## License
+
+nib is free software under the GNU General Public License, version 3 or any
+later version. The full text is in `LICENSE`.
