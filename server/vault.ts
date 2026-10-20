@@ -3,7 +3,7 @@ import { createHash } from "node:crypto"
 import { copyFileSync, mkdirSync, readdirSync, watch, type FSWatcher } from "node:fs"
 import { mkdir, readdir, readFile, rename, rm, stat, unlink, writeFile } from "node:fs/promises"
 import type { ServerResponse } from "node:http"
-import { dirname, relative, resolve, sep } from "node:path"
+import { dirname, extname, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import type { Plugin } from "vite"
@@ -96,6 +96,22 @@ function watchTree(root: string, onChange: () => void): () => void {
     watchers.clear()
   }
 }
+
+/** The images a note may show, by extension, as the Rust vault's `image_type`. */
+const IMAGE_TYPES: Record<string, string> = {
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+  avif: "image/avif",
+  svg: "image/svg+xml",
+  bmp: "image/bmp",
+  ico: "image/x-icon",
+}
+
+/** What an image served to the page may do: draw itself and nothing more. */
+const IMAGE_POLICY = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 
 /** The note an empty vault is given: the desktop app's, so there is one. */
 const DEMO = fileURLToPath(new URL("../src-tauri/demo.md", import.meta.url))
@@ -443,6 +459,33 @@ export function vault(root: string): Plugin {
         res.setHeader("Content-Type", "application/json")
         const found = await index(rootDir)
         res.end(JSON.stringify({ notes: found.notes.sort(), folders: found.folders.sort() }))
+      })
+
+      // An image a note shows, as the desktop's `vault:` scheme serves it:
+      // only images, and only from inside the vault.
+      server.middlewares.use("/api/image", async (req, res) => {
+        const url = new URL(req.url ?? "/", "http://localhost")
+        const rel = url.searchParams.get("path")
+        const abs = rel ? resolve(rootDir, rel) : rootDir
+        const kind = IMAGE_TYPES[extname(abs).slice(1).toLowerCase()]
+        if (!abs.startsWith(rootDir + sep) || !kind) {
+          res.statusCode = 400
+          res.end("bad path")
+          return
+        }
+        try {
+          const bytes = await readFile(abs)
+          res.setHeader("Content-Type", kind)
+          res.setHeader("Cache-Control", "no-cache")
+          res.setHeader("X-Content-Type-Options", "nosniff")
+          // An SVG opened on its own, outside an <img>, runs its scripts in
+          // the page's origin, which can write notes. This keeps it inert.
+          res.setHeader("Content-Security-Policy", IMAGE_POLICY)
+          res.end(bytes)
+        } catch (err) {
+          res.statusCode = (err as NodeJS.ErrnoException).code === "ENOENT" ? 404 : 500
+          res.end(String(err))
+        }
       })
 
       server.middlewares.use("/api/file", async (req, res) => {

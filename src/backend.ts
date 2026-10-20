@@ -1,4 +1,4 @@
-import { invoke as invokeCommand } from "@tauri-apps/api/core"
+import { convertFileSrc, invoke as invokeCommand } from "@tauri-apps/api/core"
 import { listen } from "@tauri-apps/api/event"
 import { getCurrentWebview } from "@tauri-apps/api/webview"
 import { getCurrentWindow } from "@tauri-apps/api/window"
@@ -73,6 +73,15 @@ export interface Index {
 
 export function listIndex(): Promise<Index> {
   return desktop ? invoke("list_index") : http("list_index", "/api/index")
+}
+
+/**
+ * Where the page loads an image in the vault from: the shell's `vault:`
+ * scheme in the app, the dev server's route in a browser. Both refuse
+ * anything that is not an image inside the vault.
+ */
+export function imageUrl(path: string): string {
+  return desktop ? convertFileSrc(path, "vault") : `/api/image?path=${encodeURIComponent(path)}`
 }
 
 export interface Note {

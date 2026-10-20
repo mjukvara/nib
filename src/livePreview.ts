@@ -10,6 +10,7 @@ import {
 import type { SyntaxNodeRef } from "@lezer/common"
 import { blockPreview, blockRendered } from "./blocks"
 import { CheckboxWidget, toggleTaskOnClick } from "./checkbox"
+import { imageSource } from "./image"
 import { enterBlockOnArrow } from "./motion"
 import { notesOf, resolveTarget, wikiTarget } from "./notes"
 import { touchesSelection } from "./reveal"
@@ -108,7 +109,7 @@ function build(view: EditorView): { all: DecorationSet; atomic: DecorationSet } 
           atomic.push(
             Decoration.replace({
               widget: new ImageWidget(
-                state.doc.sliceString(url.from, url.to),
+                state.facet(imageSource)(state.doc.sliceString(url.from, url.to)),
                 state.doc.sliceString(marks[0].to, marks[1].from),
               ),
             }).range(node.from, node.to),

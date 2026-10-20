@@ -8,6 +8,7 @@ import { EditorView, keymap } from "@codemirror/view"
 import { followLink, openNoteHandler, openUrlHandler } from "./follow"
 import { MARKS, toggleBold, toggleItalic, toggleMark, type MarkName } from "./format"
 import { codeHighlighting } from "./highlight"
+import { imagePath, imageSource } from "./image"
 import { continueListItem, emptyItemOutdent, indentListItem } from "./indent"
 import { livePreview } from "./livePreview"
 import { clickPlacesCursor } from "./margin"
@@ -52,6 +53,7 @@ import {
   Conflict,
   currentVault,
   desktop,
+  imageUrl,
   loadNote,
   openExternal,
   openVaultAt,
@@ -1054,6 +1056,11 @@ function buildState(doc: string) {
       followLink,
       openNoteHandler.of(openNote),
       openUrlHandler.of(openUrl),
+      // Asked when an image is drawn, which is only ever in the note showing.
+      imageSource.of((url) => {
+        const path = imagePath(currentNote, url)
+        return path === null ? url : imageUrl(path)
+      }),
       EditorView.updateListener.of((update) => {
         // A change that came from disk is already what the file says, so
         // writing it back would be a save with nothing in it -- and one more
