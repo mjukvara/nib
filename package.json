@@ -1,6 +1,7 @@
 {
   "name": "nib",
   "private": true,
+  "license": "GPL-3.0-or-later",
   "type": "module",
   "scripts": {
     "dev": "vite",

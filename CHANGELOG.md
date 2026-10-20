@@ -5,6 +5,11 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-10-20
+
+- nib is licensed under the GPL, version 3 or later. The text is in
+  `LICENSE`, and `package.json` and both crates name it.
+
 ## 2026-10-19
 
 - Finding the backlinks no longer walks the vault's directories again: the
