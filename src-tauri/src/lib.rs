@@ -14,7 +14,7 @@
 //! repaint or take a keystroke until it comes back -- and a vault lives on
 //! whatever disk the user keeps it on.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
@@ -430,7 +430,7 @@ fn watch_later(app: &AppHandle, root: PathBuf, generation: u64) {
 /// How long changes are collected for before the front end is told.
 const SETTLE: Duration = Duration::from_millis(120);
 
-/// Whether an event is worth waking the front end for.
+/// The paths in an event worth waking the front end for.
 ///
 /// Reads are not changes, and neither is anything under a name the vault
 /// does not list: dotted names, where editors put their lock and swap files
@@ -438,50 +438,90 @@ const SETTLE: Duration = Duration::from_millis(120);
 /// fills with thousands of files at once. Only the part of a path inside the
 /// vault is judged that way -- the vault itself may well be under a dotted
 /// directory, and that says nothing about what is in it.
-fn worth_reporting(event: &notify::Event, root: &Path) -> bool {
+fn reported_paths(event: &notify::Event, root: &Path) -> Vec<PathBuf> {
     if matches!(event.kind, notify::EventKind::Access(_)) {
-        return false;
+        return Vec::new();
     }
-    event.paths.iter().any(|path| {
-        let inside = path.strip_prefix(root).unwrap_or(path);
-        !inside
-            .components()
-            .any(|part| !nib_vault::listed(&part.as_os_str().to_string_lossy()))
-    })
+    event
+        .paths
+        .iter()
+        .filter(|path| {
+            let inside = path.strip_prefix(root).unwrap_or(path);
+            inside
+                .components()
+                .all(|part| nib_vault::listed(&part.as_os_str().to_string_lossy()))
+        })
+        .cloned()
+        .collect()
+}
+
+/// The notes a burst of changes touched, when notes are all it touched.
+///
+/// A note whose text changed is all a save is, nib's own or another
+/// program's, and the front end answers one by reading that note again
+/// rather than the whole vault. Anything else -- a path that is not there
+/// any more, a folder, a file that is not a note -- may have changed the
+/// index, and is `None`: read the vault again. A note made outside is still
+/// named here, and the front end, which knows which notes it has, reads the
+/// vault again for that.
+fn changed_notes<'a>(
+    paths: impl IntoIterator<Item = &'a PathBuf>,
+    root: &Path,
+) -> Option<Vec<String>> {
+    paths
+        .into_iter()
+        .map(|path| {
+            if !path.is_file() || path.extension()? != "md" {
+                return None;
+            }
+            let parts = path
+                .strip_prefix(root)
+                .ok()?
+                .components()
+                .map(|part| part.as_os_str().to_str())
+                .collect::<Option<Vec<_>>>()?;
+            Some(parts.join("/"))
+        })
+        .collect()
 }
 
 /// Watch a vault, and tell the front end when anything in it moves.
 ///
-/// What moved is not sent, only that something did: the front end answers by
-/// reading the vault again, and a list of paths would only be a way to read
-/// less of it.
+/// The event carries the notes that changed, or nothing when more than notes
+/// moved; see `changed_notes`.
 ///
 /// The watch is returned so that whoever holds it decides how long it lives.
 /// Dropping it closes the channel, which ends the thread below with it.
 fn watch(app: &AppHandle, root: &Path) -> Option<RecommendedWatcher> {
-    let (tx, rx) = mpsc::channel();
+    let (tx, rx) = mpsc::channel::<Vec<PathBuf>>();
     // Events name absolute paths, so what counts as hidden is judged against
     // the vault's own root rather than against wherever it happens to live.
     let judged = root.to_path_buf();
     let mut watcher = notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
-        if event.is_ok_and(|event| worth_reporting(&event, &judged)) {
+        let Ok(event) = event else { return };
+        let paths = reported_paths(&event, &judged);
+        if !paths.is_empty() {
             // The receiver is gone once this watch has been replaced, which
             // is not an error: the next event on it simply goes nowhere.
-            let _ = tx.send(());
+            let _ = tx.send(paths);
         }
     })
     .ok()?;
     watcher.watch(root, RecursiveMode::Recursive).ok()?;
 
     let app = app.clone();
+    let root = root.to_path_buf();
     std::thread::spawn(move || {
-        while rx.recv().is_ok() {
+        while let Ok(first) = rx.recv() {
             // One save in another program is several events, and a folder
             // copied in is a great many. Wait for the burst to stop before
             // saying anything, so the vault is read once rather than a
             // hundred times.
-            while rx.recv_timeout(SETTLE).is_ok() {}
-            let _ = app.emit("vault-changed", ());
+            let mut paths: BTreeSet<PathBuf> = first.into_iter().collect();
+            while let Ok(more) = rx.recv_timeout(SETTLE) {
+                paths.extend(more);
+            }
+            let _ = app.emit("vault-changed", changed_notes(&paths, &root));
         }
     });
 
@@ -725,15 +765,48 @@ mod tests {
     #[test]
     fn changes_the_vault_does_not_list_are_not_reported() {
         let root = Path::new("/home/someone/.config/vault");
-        assert!(worth_reporting(&created("/home/someone/.config/vault/note.md"), root));
-        assert!(worth_reporting(&created("/home/someone/.config/vault/sub/note.md"), root));
+        assert!(!reported_paths(&created("/home/someone/.config/vault/note.md"), root).is_empty());
+        assert!(!reported_paths(&created("/home/someone/.config/vault/sub/note.md"), root).is_empty());
         for quiet in [
             "/home/someone/.config/vault/.note.md.swp",
             "/home/someone/.config/vault/.git/index",
             "/home/someone/.config/vault/node_modules/pkg/README.md",
             "/home/someone/.config/vault/sub/node_modules/pkg/README.md",
         ] {
-            assert!(!worth_reporting(&created(quiet), root), "should not report {quiet}");
+            assert!(reported_paths(&created(quiet), root).is_empty(), "should not report {quiet}");
+        }
+    }
+
+    #[test]
+    fn a_burst_of_note_edits_names_the_notes_and_anything_else_names_none() {
+        let root = std::env::temp_dir()
+            .join(format!("nib-shell-test-changed-{}", std::process::id()));
+        struct Gone(PathBuf);
+        impl Drop for Gone {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let _gone = Gone(root.clone());
+        std::fs::create_dir_all(root.join("sub")).unwrap();
+        std::fs::write(root.join("top.md"), "").unwrap();
+        std::fs::write(root.join("sub/inner.md"), "").unwrap();
+        std::fs::write(root.join("sub/pic.png"), "").unwrap();
+
+        let notes = [root.join("top.md"), root.join("sub/inner.md")];
+        assert_eq!(
+            changed_notes(&notes, &root),
+            Some(vec!["top.md".to_string(), "sub/inner.md".to_string()])
+        );
+        for other in [
+            root.join("gone.md"),
+            root.join("sub"),
+            root.join("sub/pic.png"),
+            PathBuf::from("/elsewhere/x.md"),
+        ] {
+            let burst = [root.join("top.md"), other.clone()];
+            let named = changed_notes(&burst, &root);
+            assert_eq!(named, None, "{} should mean reading the vault again", other.display());
         }
     }
 }

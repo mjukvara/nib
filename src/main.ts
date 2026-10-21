@@ -351,6 +351,9 @@ function showEdited() {
 }
 let knownNotes: string[] = []
 let knownLinks: LinkMap = {}
+// One set per read of every note's links still running: the notes whose links
+// were read on their own after it began.
+const fullLinkReads = new Set<Set<string>>()
 let knownFolders: string[] = []
 let vaultRoot = "notes"
 // Consumed by the next note that opens, so a search hit lands on its line.
@@ -894,11 +897,21 @@ async function refreshIndex() {
 
   drawSidebar()
   // Links mean opening every note, so they are not waited on: the tree is
-  // useful before the backlinks arrive.
-  void loadLinks(knownNotes).then((links) => {
-    knownLinks = links
-    drawSidebar()
-  })
+  // useful before the backlinks arrive. A note whose links are read on their
+  // own meanwhile has newer ones than this read brings back, so those stay.
+  const readSince = new Set<string>()
+  fullLinkReads.add(readSince)
+  void loadLinks(knownNotes)
+    .then((links) => {
+      const next = { ...links }
+      for (const note of readSince) {
+        if (knownLinks[note]) next[note] = knownLinks[note]
+        else delete next[note]
+      }
+      knownLinks = next
+      drawSidebar()
+    })
+    .finally(() => fullLinkReads.delete(readSince))
 }
 
 /** The vault's own name: the last part of wherever it is. */
@@ -935,32 +948,54 @@ const fromDisk = Annotation.define<boolean>()
 
 // One sweep at a time. Events arrive in bursts, and a burst is answered by
 // one look at the vault rather than by one apiece; anything that lands while
-// a sweep is running gets it run again after.
+// a sweep is running is gathered here and looked at after.
 let sweeping = false
-let sweepAgain = false
+// The notes the next sweep reads again, or "all" for the whole vault.
+let unswept: Set<string> | "all" | null = null
 
 /**
- * Something in the vault moved that this window did not move.
+ * Something in the vault moved: `notes` are the notes that changed, or null
+ * when something else moved too.
  *
- * The index, the tree and the backlinks are read again -- which is what
- * makes a note or a folder added elsewhere appear -- and every open note
- * whose file changed underneath it is picked up.
+ * A note whose text changed -- every save of this window's own, most of
+ * another program's -- is read again on its own, along with its links. Only
+ * when something else moved, or a note this window has not heard of
+ * appeared, are the index, the tree and every open note read again, which
+ * is what makes a note or a folder added elsewhere appear.
  */
-async function vaultChanged() {
-  if (sweeping) {
-    sweepAgain = true
-    return
-  }
+async function vaultChanged(notes: string[] | null) {
+  unswept = notes && unswept !== "all" ? new Set([...(unswept ?? []), ...notes]) : "all"
+  if (sweeping) return
   sweeping = true
   try {
-    do {
-      sweepAgain = false
-      await rereadOpenNotes()
-      await refreshIndex()
-    } while (sweepAgain)
+    while (unswept) {
+      const changed = unswept
+      unswept = null
+      if (changed === "all" || [...changed].some((note) => !knownNotes.includes(note))) {
+        await rereadOpenNotes()
+        await refreshIndex()
+      } else {
+        await rereadOpenNotes(changed)
+        await refreshLinks([...changed])
+      }
+    }
   } finally {
     sweeping = false
   }
+}
+
+/** Read the links of `notes` again, keeping everyone else's. */
+async function refreshLinks(notes: string[]) {
+  const olderReads = [...fullLinkReads]
+  const links = await loadLinks(notes)
+  for (const readSince of olderReads) for (const note of notes) readSince.add(note)
+  const next = { ...knownLinks }
+  for (const note of notes) {
+    if (links[note]) next[note] = links[note]
+    else delete next[note]
+  }
+  knownLinks = next
+  drawSidebar()
 }
 
 /**
@@ -974,9 +1009,13 @@ async function vaultChanged() {
  * A note with unsaved text is left alone whichever tab it is in: it is the
  * one case where the editor holds something disk does not, and that is what
  * the conflict question is for.
+ *
+ * `only`, when given, is the notes known to have changed; the others are
+ * not read.
  */
-async function rereadOpenNotes() {
+async function rereadOpenNotes(only?: Set<string>) {
   for (const path of new Set([...tabs, currentNote])) {
+    if (only && !only.has(path)) continue
     let showing = path === currentNote && loadedNote === currentNote
     if (pending?.note === path || saving === path) continue
     // Nothing is held for a tab that has not been opened yet; it will be
@@ -1298,7 +1337,7 @@ async function main() {
   // dropped in or a folder made outside the app show up here without a
   // reload. It stays listening for the life of the window: the desktop app
   // points its own watcher at whichever vault is open.
-  watchVault(() => void vaultChanged())
+  watchVault((notes) => void vaultChanged(notes))
 
   // A phone starts in the app's own storage and moves to the shared one the
   // moment it is allowed to, which is a permission given in Android's

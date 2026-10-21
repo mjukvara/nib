@@ -15,7 +15,8 @@ const SETTLE_MS = 120
 const READ_AT_ONCE = 32
 
 /**
- * Watch a tree, and call `onChange` when anything in it moves.
+ * Watch a tree, and call `onChange` when anything in it moves, with the path
+ * that moved, or null when the watch did not say.
  *
  * Each directory gets its own watch rather than one recursive watch of the
  * root: recursive watching is not implemented everywhere this server runs --
@@ -24,7 +25,7 @@ const READ_AT_ONCE = 32
  * watch on the one holding them, and ones that go away take their watches
  * with them.
  */
-function watchTree(root: string, onChange: () => void): () => void {
+function watchTree(root: string, onChange: (path: string | null) => void): () => void {
   const watchers = new Map<string, FSWatcher>()
   let closed = false
 
@@ -72,11 +73,10 @@ function watchTree(root: string, onChange: () => void): () => void {
         // node_modules is not listed either, so it coming or going changes
         // nothing.
         if (typeof name === "string" && (name.startsWith(".") || name === "node_modules")) return
-        // What changed otherwise is not looked at: a name is not always
-        // reported, and every change is answered the same way -- look again,
-        // and say so.
+        // A name is not always reported, and without one all that is known
+        // is that something in this directory moved.
         void sweep(dir)
-        onChange()
+        onChange(typeof name === "string" ? resolve(dir, name) : null)
       })
     } catch {
       // It went away between being listed and being watched.
@@ -95,6 +95,25 @@ function watchTree(root: string, onChange: () => void): () => void {
     for (const watcher of watchers.values()) watcher.close()
     watchers.clear()
   }
+}
+
+/**
+ * The notes `paths` are, relative to `root`, when notes are all they are.
+ *
+ * A note whose text changed is all a save is, and the app answers one by
+ * reading that note again. Anything else -- a path that is not there any
+ * more, a folder, a file that is not a note -- may have changed the index,
+ * and is null: read the vault again. As the desktop app's `changed_notes`.
+ */
+async function changedNotes(paths: Iterable<string>, root: string): Promise<string[] | null> {
+  const notes: string[] = []
+  for (const path of paths) {
+    if (!path.endsWith(".md") || !path.startsWith(root + sep)) return null
+    const file = await stat(path).catch(() => null)
+    if (!file?.isFile()) return null
+    notes.push(relative(root, path).split(sep).join("/"))
+  }
+  return notes
 }
 
 /** The images a note may show, by extension, as the Rust vault's `image_type`. */
@@ -288,18 +307,27 @@ export function vault(root: string): Plugin {
       // file manager, or written by whatever else can reach them. The app
       // holds an index and a copy of what is open, so it has to be told.
       //
-      // What changed is not sent, only that something did: the client
-      // answers by rereading, and paths would only be a way to reread less.
+      // Each message is the notes that changed, or null when more than
+      // notes moved, as the desktop app's watch sends them: a save is
+      // answered by reading the note again, anything else by reading the
+      // vault again.
       const listeners = new Set<ServerResponse>()
       let settle: ReturnType<typeof setTimeout> | undefined
+      // What moved in the burst so far; null once something did not say.
+      let moved: Set<string> | null = new Set()
 
-      const stopWatching = watchTree(rootDir, () => {
+      const stopWatching = watchTree(rootDir, (path) => {
         // One save in another program is several events, and a directory
         // being copied in is a great many; they are collected rather than
         // sent one at a time.
+        if (path === null) moved = null
+        else moved?.add(path)
         clearTimeout(settle)
-        settle = setTimeout(() => {
-          for (const res of listeners) res.write("data: changed\n\n")
+        settle = setTimeout(async () => {
+          const burst = moved
+          moved = new Set()
+          const notes = burst && (await changedNotes(burst, rootDir))
+          for (const res of listeners) res.write(`data: ${JSON.stringify(notes)}\n\n`)
         }, SETTLE_MS)
       })
 
