@@ -252,22 +252,24 @@ export async function openExternal(url: string, newTab: boolean): Promise<void> 
 }
 
 /**
- * Call `onChange` whenever the vault changes without the app doing it: a
- * note saved in another program, a file dropped in, a folder made.
+ * Call `onChange` whenever the vault changes: a note saved, here or in
+ * another program, a file dropped in, a folder made.
  *
- * Both transports report that something moved rather than what, so this
- * hands over nothing: the app answers by reading the vault again, and a list
- * of paths would only be a way to read less of it.
+ * It is handed the notes that changed when notes are all that changed, and
+ * null when something else moved too, which is the app's cue to read the
+ * whole vault again. Every save of the app's own comes back this way, so
+ * telling the two apart is what keeps a save from costing a walk of the
+ * vault.
  *
  * Returns a function that stops listening.
  */
-export function watchVault(onChange: () => void): () => void {
+export function watchVault(onChange: (notes: string[] | null) => void): () => void {
   if (desktop) {
     // `listen` resolves to the function that undoes it, and that can land
     // after the caller has already given up listening.
     let off: (() => void) | null = null
     let stopped = false
-    void listen("vault-changed", () => onChange()).then((undo) => {
+    void listen<string[] | null>("vault-changed", (event) => onChange(event.payload)).then((undo) => {
       if (stopped) undo()
       else off = undo
     })
@@ -278,7 +280,7 @@ export function watchVault(onChange: () => void): () => void {
   }
 
   const stream = new EventSource("/api/watch")
-  stream.onmessage = () => onChange()
+  stream.onmessage = (event) => onChange(JSON.parse(event.data) as string[] | null)
   return () => stream.close()
 }
 

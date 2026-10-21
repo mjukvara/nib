@@ -17,6 +17,13 @@ line along.
   the path already starts with it, and on the desktop "Open another
   vault…" is in the menu on the tree's empty space.
 
+## 2026-10-21
+
+- Saving a note no longer reads the whole vault again. A change to a note's
+  text, nib's own save or another program's, rereads only that note and its
+  links; the vault is walked again only when notes or folders come, go or
+  move. On a phone's storage that walk took seconds after every save.
+
 ## 2026-10-20
 
 - Images stored in the vault show in the note, on the desktop, on Android

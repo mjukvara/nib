@@ -2931,6 +2931,108 @@ try {
     await page.evaluate(() => (window as any).__view.state.doc.toString()),
   )
 
+  // A note's text changing is answered by reading that note again, not the
+  // vault: nib's own saves come back through the watcher like any other
+  // change, and on a phone a walk of the vault is seconds.
+  const sweeps: { walks: string[]; links: string[][] } = { walks: [], links: [] }
+  const countSweeps = (request: Request) => {
+    const path = new URL(request.url()).pathname
+    if (["/api/index", "/api/notes", "/api/folders"].includes(path)) sweeps.walks.push(path)
+    if (path === "/api/links") sweeps.links.push(request.postDataJSON()?.notes ?? [])
+  }
+  const onlyThisNote = () =>
+    sweeps.links.length > 0 && sweeps.links.every((notes) => notes.length === 1 && notes[0] === `${WATCHED}.md`)
+  // A sweep ends by asking for links, so waiting for that request rather
+  // than a fixed time keeps a slow runner from failing the checks.
+  const linksAsked = () =>
+    page
+      .waitForResponse((response) => new URL(response.url()).pathname === "/api/links", { timeout: 10000 })
+      .catch(() => null)
+  page.on("request", countSweeps)
+  let swept = linksAsked()
+  await page.keyboard.press("Control+End")
+  await page.keyboard.type("and [[TODO]]")
+  await swept
+  page.off("request", countSweeps)
+  check(readFileSync(watchedFile, "utf8").endsWith("and [[TODO]]"), "a save of nib's own is written")
+  check(sweeps.walks.length === 0, "and does not have the vault read again", JSON.stringify(sweeps.walks))
+  check(onlyThisNote(), "only the saved note's links are", JSON.stringify(sweeps.links))
+
+  // Another program's save of a note the index already has is the same.
+  sweeps.walks = []
+  sweeps.links = []
+  page.on("request", countSweeps)
+  swept = linksAsked()
+  writeFileSync(watchedFile, "changed by something else\nonce more\n")
+  await swept
+  page.off("request", countSweeps)
+  check(
+    (await page.evaluate(() => (window as any).__view.state.doc.toString())) === "changed by something else\nonce more\n",
+    "an outside edit of a note already listed lands in it",
+    await page.evaluate(() => (window as any).__view.state.doc.toString()),
+  )
+  check(sweeps.walks.length === 0, "without the vault being read again", JSON.stringify(sweeps.walks))
+  check(onlyThisNote(), "only that note's links", JSON.stringify(sweeps.links))
+
+  // And its links count at once: opening a note or the palette reads the
+  // vault again anyway, so the note it now links to is showing already.
+  await openSwitcher()
+  await page.keyboard.type("TODO")
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(900)
+  writeFileSync(watchedFile, "changed by something else\nnow pointing at [[TODO]]\n")
+  await page.waitForTimeout(1500)
+  check(
+    (await page.locator(".nib-backlinks .nib-tree-file").allTextContents()).includes(WATCHED),
+    "and the note it starts linking to lists it as a backlink",
+    JSON.stringify(await page.locator(".nib-backlinks .nib-tree-file").allTextContents()),
+  )
+
+  // A read of every note's links that began before that note's own read
+  // brings back its old links, and must not put them back over the new ones.
+  // On a phone that read takes seconds, so a save often lands inside it.
+  let fullFetched = () => {}
+  let releaseFull = () => {}
+  const fullCame = new Promise<void>((resolve) => (fullFetched = resolve))
+  const fullReleased = new Promise<void>((resolve) => (releaseFull = resolve))
+  let fullAnswered = () => {}
+  const fullDone = new Promise<void>((resolve) => (fullAnswered = resolve))
+  let holdingFull = true
+  const holdFullRead = async (route: Route) => {
+    if (!holdingFull || (route.request().postDataJSON()?.notes ?? []).length < 2) return route.continue()
+    holdingFull = false
+    try {
+      const response = await route.fetch()
+      fullFetched()
+      await fullReleased
+      await route.fulfill({ response })
+    } finally {
+      fullAnswered()
+    }
+  }
+  await page.route("**/api/links", holdFullRead)
+  await openSwitcher()
+  await page.keyboard.press("Escape")
+  const fullHeld = await Promise.race([fullCame.then(() => true), page.waitForTimeout(5000).then(() => false)])
+  swept = linksAsked()
+  writeFileSync(watchedFile, "changed by something else\nno longer pointing anywhere\n")
+  await swept
+  releaseFull()
+  holdingFull = false
+  if (fullHeld) await fullDone
+  await page.unroute("**/api/links", holdFullRead)
+  await page.waitForTimeout(500)
+  check(fullHeld, "the palette reads every note's links")
+  check(
+    !(await page.locator(".nib-backlinks .nib-tree-file").allTextContents()).includes(WATCHED),
+    "and a read of them begun before a note's edit does not bring back the link it dropped",
+    JSON.stringify(await page.locator(".nib-backlinks .nib-tree-file").allTextContents()),
+  )
+  await openSwitcher()
+  await page.keyboard.type(WATCHED)
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(900)
+
   // A folder made outside, with a note in it.
   const walks: string[] = []
   const linksAskedFor: string[][] = []
