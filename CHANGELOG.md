@@ -7,6 +7,9 @@ line along.
 
 ## 2026-10-21
 
+- Search in a browser lists its hits in the same order every time, by path
+  as the desktop app does. Before, the same query could list the notes in
+  a different order on each search.
 - Saving a note no longer reads the whole vault again. A change to a note's
   text, nib's own save or another program's, rereads only that note and its
   links; the vault is walked again only when notes or folders come, go or
