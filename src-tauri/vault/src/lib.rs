@@ -666,6 +666,20 @@ mod tests {
     }
 
     #[test]
+    fn search_lists_hits_by_path() {
+        // The dev server's search sorts ripgrep's hits to match this, and
+        // its browser check expects `x-c.md` before `x/b.md`.
+        let f = Fixture::new("order");
+        f.put("x/b.md", "needle\n");
+        f.put("x-c.md", "needle\nneedle\n");
+        f.put("a.md", "needle\n");
+
+        let hits = f.vault.search("needle", 10).unwrap();
+        let order: Vec<_> = hits.iter().map(|hit| (hit.path.as_str(), hit.line)).collect();
+        assert_eq!(order, [("a.md", 1), ("x-c.md", 1), ("x-c.md", 2), ("x/b.md", 1)]);
+    }
+
+    #[test]
     fn search_is_smart_about_case() {
         let f = Fixture::new("case");
         f.put("a.md", "Needle\nneedle\n");

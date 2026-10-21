@@ -252,16 +252,25 @@ export function vault(root: string): Plugin {
         ],
         { maxBuffer: 8 << 20 },
       )
+      // ripgrep's threads report files as they finish, so the order changes
+      // from one search to the next. Sorted here by path, as the desktop's
+      // vault sorts its notes, rather than with `--sort=path`: that walks on
+      // one thread, and sorts each folder's entries as it goes, which puts
+      // `x/b.md` before `x-c.md` where the desktop puts it after. A sort is
+      // stable, so a note's own lines keep ripgrep's order, which is theirs.
+      // Compared as UTF-8 bytes, as Rust compares strings: `<` compares
+      // UTF-16 code units, which order some characters differently.
       return stdout
         .split("\n")
         .filter(Boolean)
-        .slice(0, limit)
         .flatMap((row) => {
           // path:line:text, and a path can contain a colon.
           const match = /^(.*?):(\d+):(.*)$/.exec(row)
           if (!match) return []
           return [{ path: relative(rootDir, match[1]!), line: Number(match[2]), text: match[3]! }]
         })
+        .sort((a, b) => Buffer.compare(Buffer.from(a.path), Buffer.from(b.path)))
+        .slice(0, limit)
     } catch (err) {
       // ripgrep exits 1 when nothing matched, which is not an error here.
       if ((err as { code?: number }).code === 1) return []

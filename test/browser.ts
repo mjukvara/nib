@@ -3358,6 +3358,36 @@ try {
   }
 }
 
+// Search lists its hits in the same order every time, by path, as the
+// desktop's vault does: `order-x-c.md` before `order-x/b.md`, which a walk
+// that sorts each folder as it goes puts the other way round. ripgrep's
+// threads report files as they finish, so the order used to change from one
+// search to the next. `order-z.md`, last by path, takes the hits past the
+// server's limit of 200, which must cut the sorted hits, not ripgrep's.
+{
+  const dir = `${VAULT}/order-x`
+  const notes = ["order-x-c.md", "order-x/b.md", ...Array.from({ length: 16 }, (_, i) => `order-x/n${i}.md`), "order-z.md"]
+  const lines = (note: string) => (note === "order-z.md" ? 200 : 2)
+  try {
+    mkdirSync(dir, { recursive: true })
+    for (const note of notes) writeFileSync(`${VAULT}/${note}`, "browser-check-order-word\n".repeat(lines(note)))
+    const expected = [...notes]
+      .sort()
+      .flatMap((path) => Array.from({ length: lines(path) }, (_, i) => `${path}:${i + 1}`))
+      .slice(0, 200)
+    const orders = new Set<string>()
+    for (let i = 0; i < 8; i++) {
+      const hits = await (await page.request.get(`${APP_URL}api/search?q=browser-check-order-word`)).json()
+      orders.add(hits.map((hit: { path: string; line: number }) => `${hit.path}:${hit.line}`).join(" "))
+    }
+    check(orders.size === 1, "search lists its hits in the same order every time", [...orders].join("\n"))
+    check([...orders][0] === expected.join(" "), "by path, as the desktop does", [...orders][0])
+  } finally {
+    for (const note of notes) rmSync(`${VAULT}/${note}`, { force: true })
+    rmSync(dir, { recursive: true, force: true })
+  }
+}
+
 // The freeze watchdog. A stall leaves nothing behind of its own, so what is
 // checked is that a main thread taken away for a second is noticed, named,
 // and kept -- with a call in flight, which is the case worth telling apart.
