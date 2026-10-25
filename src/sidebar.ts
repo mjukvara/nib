@@ -156,6 +156,12 @@ function menuOn(element: HTMLElement, open: (x: number, y: number) => void) {
  */
 let filter = ""
 let field: HTMLInputElement | null = null
+/**
+ * Whether the field is showing with nothing typed in it yet. One with
+ * something in it shows regardless: a filter you cannot see is a tree
+ * missing notes for no reason anyone can tell.
+ */
+let filterOpen = false
 
 /**
  * Folders shut by hand while a filter is on.
@@ -333,10 +339,6 @@ interface Options {
   /** Every folder, so that empty ones still appear. */
   folders: string[]
   current: string
-  /** The vault's own name, shown above the tree. */
-  vault: string
-  /** Absent in a browser, where the vault cannot be changed. */
-  onChangeVault?: () => void
   /** Notes that link to the one open, shown under the tree. */
   backlinks: string[]
   onOpen: (path: string, newTab: boolean) => void
@@ -346,6 +348,9 @@ interface Options {
   onFolderMenu: (path: string, x: number, y: number) => void
   /** Notes dragged onto a folder, in the order shown; the vault's root is "". */
   onMove: (notes: string[], folder: string) => void
+  /** The toolbar's buttons, which ask where as the menu's do. */
+  onNewNote: () => void
+  onNewFolder: () => void
 }
 
 /**
@@ -398,8 +403,8 @@ function filterField(): HTMLInputElement {
   input.addEventListener("keydown", (event) => {
     if (event.key !== "Escape") return
     event.preventDefault()
-    // Once to clear it, again to leave: the tree is still where you were.
-    if (input.value === "") input.blur()
+    // Once to clear it, again to put it away: the tree is still where you were.
+    if (input.value === "") closeFilter()
     else clearFilter()
   })
   field = input
@@ -411,6 +416,69 @@ function clearFilter() {
   shutWhileFiltering.clear()
   if (field) field.value = ""
   if (latest) renderSidebar(latest)
+}
+
+function closeFilter() {
+  filterOpen = false
+  field?.blur()
+  clearFilter()
+}
+
+function openFilter() {
+  filterOpen = true
+  if (latest) renderSidebar(latest)
+  field?.focus()
+}
+
+/** Inline paths rather than an icon font: they take the text colour, and nothing has to load. */
+const ICONS = {
+  filter: '<circle cx="7" cy="7" r="4.5"/><path d="m10.5 10.5 3.5 3.5"/>',
+  note: '<path d="M9.25 1.75h-5.5v12.5h8.5v-9.5z"/><path d="M9.25 1.75v3h3M8 7.5v4M6 9.5h4"/>',
+  folder:
+    '<path d="M1.75 4.5c0-.7.55-1.25 1.25-1.25h3l1.5 1.5h5.5c.7 0 1.25.55 1.25 1.25v6c0 .7-.55 1.25-1.25 1.25H3c-.7 0-1.25-.55-1.25-1.25z"/>' +
+    '<path d="M8 7.25v3.5M6.25 9h3.5"/>',
+  shut: '<path d="M1.75 4.5c0-.7.55-1.25 1.25-1.25h3l1.5 1.5h5.5c.7 0 1.25.55 1.25 1.25v6c0 .7-.55 1.25-1.25 1.25H3c-.7 0-1.25-.55-1.25-1.25z"/>',
+  open:
+    '<path d="M1.75 4.5c0-.7.55-1.25 1.25-1.25h3l1.5 1.5h5.5c.7 0 1.25.55 1.25 1.25v.75H4.2L1.75 12.25z"/>' +
+    '<path d="M1.75 12.75 4.2 6.75h10.55l-2.3 6z"/>',
+  linked: '<path d="M6 4 2.5 7.5 6 11"/><path d="M2.5 7.5h7a4 4 0 0 1 4 4v1"/>',
+}
+
+function icon(name: keyof typeof ICONS): string {
+  return (
+    '<svg class="nib-icon" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"' +
+    ' fill="none" stroke="currentColor" stroke-width="1.25" stroke-linecap="round"' +
+    ` stroke-linejoin="round">${ICONS[name]}</svg>`
+  )
+}
+
+/**
+ * New note, new folder and the filter, along the top. The button that hides
+ * the panel sits at the end of the same row, though it is not part of it:
+ * it has to stay put when the panel is gone.
+ */
+function toolbar(options: Options): HTMLElement {
+  const bar = document.createElement("div")
+  bar.className = "nib-tree-toolbar"
+  const button = (name: keyof typeof ICONS, label: string, run: () => void) => {
+    const b = document.createElement("button")
+    b.type = "button"
+    b.className = "nib-tree-tool"
+    b.title = label
+    b.setAttribute("aria-label", label)
+    b.innerHTML = icon(name)
+    b.addEventListener("click", run)
+    bar.appendChild(b)
+    return b
+  }
+  const showing = filterOpen || filter !== ""
+  const search = button("filter", showing ? "Put the filter away" : "Filter the tree", () =>
+    showing ? closeFilter() : openFilter(),
+  )
+  search.setAttribute("aria-pressed", String(showing))
+  button("note", "New note (Mod-N)", options.onNewNote)
+  button("folder", "New folder", options.onNewFolder)
+  return bar
 }
 
 let latest: Options | null = null
@@ -563,27 +631,6 @@ export function renderSidebar(options: Options) {
     list.appendChild(empty)
   }
 
-  const heading = document.createElement("div")
-  heading.className = "nib-tree-heading nib-vault-heading"
-  // The vault's root is the heading rather than a row of its own.
-  if (marked === "") heading.classList.add("is-revealed")
-
-  const name = document.createElement("span")
-  name.className = "nib-vault-name"
-  name.textContent = options.vault
-  name.title = options.vault
-  heading.appendChild(name)
-
-  if (options.onChangeVault) {
-    const change = document.createElement("button")
-    change.type = "button"
-    change.className = "nib-vault-change"
-    change.textContent = "change"
-    change.title = "Open another vault"
-    change.addEventListener("click", options.onChangeVault)
-    heading.appendChild(change)
-  }
-
   // The tree scrolls; the backlinks stay put at the bottom. Below a long
   // tree they would be off screen, which is the same as not being there.
   const filterRow = document.createElement("div")
@@ -604,7 +651,8 @@ export function renderSidebar(options: Options) {
 
   const tree = document.createElement("div")
   tree.className = "nib-tree-pane"
-  tree.append(heading, filterRow, list)
+  if (filterOpen || filter !== "") tree.append(filterRow)
+  tree.append(list)
   // The empty space below the tree is the vault's own root, which is how a
   // folder gets made when there is no folder to make it in.
   menuOn(tree, (x, y) => options.onFolderMenu("", x, y))
@@ -612,7 +660,7 @@ export function renderSidebar(options: Options) {
   // which is otherwise somewhere a note can be dragged out of but not into.
   acceptDrops(tree, "", options)
 
-  host.replaceChildren(tree, backlinkSection(options))
+  host.replaceChildren(toolbar(options), tree, backlinkSection(options))
 
   if (typing && field) {
     field.focus()
@@ -626,14 +674,15 @@ export function renderSidebar(options: Options) {
   if (pendingFolder !== null) {
     const wanted = pendingFolder
     pendingFolder = null
-    // The vault's own root is the heading rather than a row, and the top of
-    // the tree rather than somewhere in it.
-    const row = wanted
-      ? tree.querySelector<HTMLElement>(`.nib-tree-dir[data-path="${CSS.escape(wanted)}"]`)
-      : tree.querySelector<HTMLElement>(".nib-vault-heading")
+    // The vault's own root has no row: it is the top of the tree rather
+    // than somewhere in it.
+    if (!wanted) {
+      tree.scrollTop = 0
+      return
+    }
+    const row = tree.querySelector<HTMLElement>(`.nib-tree-dir[data-path="${CSS.escape(wanted)}"]`)
     if (row) {
-      if (!wanted) tree.scrollTop = 0
-      else revealInPane(tree, row)
+      revealInPane(tree, row)
       return
     }
   }
@@ -685,8 +734,11 @@ function item(node: TreeNode, options: Options): HTMLLIElement {
   if (marked === node.path) row.classList.add("is-revealed")
   row.dataset.path = node.path
   row.setAttribute("aria-expanded", String(isOpen))
-  // A caret rather than an icon font: it has to survive a missing font.
-  row.textContent = `${isOpen ? "▾" : "▸"} ${node.name}`
+  const label = document.createElement("span")
+  label.className = "nib-tree-label"
+  label.textContent = node.name
+  row.innerHTML = icon(isOpen ? "open" : "shut")
+  row.appendChild(label)
   row.addEventListener("click", () => {
     if (endingALongPress()) return
     if (filtering) {
@@ -729,7 +781,8 @@ function backlinkSection(options: Options): HTMLElement {
 
   const heading = document.createElement("div")
   heading.className = "nib-tree-heading"
-  heading.textContent = `linked from ${options.backlinks.length}`
+  heading.innerHTML = icon("linked")
+  heading.append(`Linked from ${options.backlinks.length}`)
   section.appendChild(heading)
 
   if (!options.backlinks.length) {

@@ -895,15 +895,6 @@ const FOLDER = "browser-check-folder"
 const folderDir = `${VAULT}/${FOLDER}`
 try {
   check(await page.locator("#sidebar").isVisible(), "the sidebar is shown by default")
-  check(
-    (await page.locator(".nib-vault-name").textContent()) === "notes",
-    "the sidebar names the open vault",
-    (await page.locator(".nib-vault-name").textContent()) ?? "",
-  )
-  check(
-    (await page.locator(".nib-vault-change").count()) === 0,
-    "no vault picker in a browser, where the vault is fixed",
-  )
   const files = await page.locator(".nib-tree-file").allTextContents()
   check(files.includes("TODO"), "the sidebar lists the vault", JSON.stringify(files))
   // The invariant is that the tree marks whatever is open, not that any
@@ -919,7 +910,7 @@ try {
 
   // The shortcut has to work with the focus anywhere, not only in the text:
   // clicking the tree and pressing it gave the browser's bookmark bar.
-  await page.locator(".nib-tree-pane .nib-tree-heading").click()
+  await page.locator(".nib-backlinks .nib-tree-heading").click()
   await page.waitForTimeout(150)
   const focusedOutside = await page.evaluate(
     () => !document.querySelector(".cm-content")?.contains(document.activeElement),
@@ -936,7 +927,7 @@ try {
   check(await page.locator("#sidebar").isVisible(), "and toggles back")
 
   // Same for the palette, which would otherwise be the browser's file dialog.
-  await page.locator(".nib-tree-pane .nib-tree-heading").click()
+  await page.locator(".nib-backlinks .nib-tree-heading").click()
   await page.keyboard.press("Control+o")
   await page.waitForTimeout(250)
   check(
@@ -1194,10 +1185,14 @@ try {
   const rows = () => page.locator(".nib-tree-pane .nib-tree-file").allTextContents()
   const folders = () => page.locator(".nib-tree-dir").allTextContents()
   const everything = await rows()
-  check((await page.locator(".nib-tree-filter").count()) === 1, "the tree has a filter field")
-
+  check((await page.locator(".nib-tree-filter").count()) === 0, "the filter is put away until asked for")
+  await page.locator(".nib-tree-tool[aria-pressed]").click()
+  await page.waitForTimeout(200)
   const field = page.locator(".nib-tree-filter")
-  await field.click()
+  check(
+    await page.evaluate(() => document.activeElement?.className.includes("nib-tree-filter")),
+    "the toolbar's button brings it out, ready to type into",
+  )
   // One character at a time: every keystroke rebuilds the tree, and the
   // field is inside the part being rebuilt.
   await page.keyboard.type("testy", { delay: 40 })
@@ -1224,7 +1219,9 @@ try {
     JSON.stringify(await folders()),
   )
   check(
-    (await folders()).every((name) => name.startsWith("▾")),
+    (await page.locator(".nib-tree-dir").evaluateAll((rows) =>
+      rows.every((row) => row.getAttribute("aria-expanded") === "true"),
+    )),
     "and opened, since a match in a shut folder is one nobody sees",
   )
 
@@ -1257,6 +1254,9 @@ try {
   await page.waitForTimeout(200)
   check((await field.inputValue()) === "", "escape clears the filter")
   check((await rows()).includes("TODO"), "and the tree is whole again")
+  await page.keyboard.press("Escape")
+  await page.waitForTimeout(200)
+  check((await page.locator(".nib-tree-filter").count()) === 0, "and a second one puts the field away")
 }
 
 // The title is the file name, and editing it renames the file.
@@ -2199,10 +2199,12 @@ try {
   // Typing in the filter drops it too: a note it hides would go unseen.
   await pickRow(2).click({ modifiers: ["Control"] })
   await page.waitForTimeout(300)
+  await page.locator(".nib-tree-tool[aria-pressed]").click()
   await page.locator(".nib-tree-filter").fill("pick")
   await page.waitForTimeout(300)
   check((await picked()).length === 0, "typing in the filter drops the selection", JSON.stringify(await picked()))
-  await page.locator(".nib-tree-filter").fill("")
+  await page.locator(".nib-tree-filter").press("Escape")
+  await page.locator(".nib-tree-filter").press("Escape")
   await page.waitForTimeout(300)
 
   // A folder shut over a selected note hides it, and the menu leaves it be.
@@ -2228,7 +2230,9 @@ try {
 
   // Dragging a selected note onto a folder moves every selected note there,
   // the open one among them.
-  const heading = ".nib-tree-pane .nib-vault-heading"
+  // A note at the root, which is not a folder of its own: what it is dropped
+  // on is the pane behind it, which is the vault's root.
+  const root = `.nib-tree-pane > .nib-tree > li > .nib-tree-file:text-is("TODO")`
   const inPickDir = PICK.map((name) => `${pickDir}/${name}.md`)
   const where = () =>
     PICK.map((name, i) => (existsSync(inPickDir[i]) ? `${PICK_DIR}/${name}` : existsSync(pickFiles[i]) ? name : "?"))
@@ -2256,14 +2260,14 @@ try {
   }
   await pickRow(1).click({ modifiers: ["Control"] })
   await page.waitForTimeout(300)
-  await page.dragAndDrop(`.nib-tree-pane .nib-tree-file:text-is("${PICK[2]}")`, heading)
+  await page.dragAndDrop(`.nib-tree-pane .nib-tree-file:text-is("${PICK[2]}")`, root)
   await page.waitForTimeout(1500)
   check(
     existsSync(pickFiles[2]) && existsSync(inPickDir[0]) && existsSync(inPickDir[1]),
     "dragging a note outside the selection moves that note alone",
     JSON.stringify(where()),
   )
-  await page.dragAndDrop(`.nib-tree-pane .nib-tree-file:text-is("${PICK[1]}")`, heading)
+  await page.dragAndDrop(`.nib-tree-pane .nib-tree-file:text-is("${PICK[1]}")`, root)
   await page.waitForTimeout(2000)
   check(
     pickFiles.every((f) => existsSync(f)),
@@ -2277,7 +2281,7 @@ try {
   await page.waitForTimeout(300)
   await pickDirRow.click()
   await page.waitForTimeout(300)
-  await page.dragAndDrop(`.nib-tree-pane .nib-tree-file:text-is("${PICK[2]}")`, heading)
+  await page.dragAndDrop(`.nib-tree-pane .nib-tree-file:text-is("${PICK[2]}")`, root)
   await page.waitForTimeout(1500)
   check(
     existsSync(`${pickDir}/inside.md`) && !existsSync(`${VAULT}/inside.md`),
@@ -2294,7 +2298,7 @@ try {
     document.querySelector(selector)!.dispatchEvent(
       new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }),
     )
-  }, heading)
+  }, ".nib-tree-pane")
   await page.waitForTimeout(300)
   check(
     pageErrors.length === errorsBefore,
@@ -2451,7 +2455,7 @@ try {
 // The backlinks section is there even with nothing in it, or nobody finds it.
 check(
   (await page.locator(".nib-backlinks").isVisible()) &&
-    ((await page.locator(".nib-backlinks .nib-tree-heading").textContent()) ?? "").startsWith("linked from"),
+    ((await page.locator(".nib-backlinks .nib-tree-heading").textContent()) ?? "").startsWith("Linked from"),
   "the backlinks section is always present",
   (await page.locator(".nib-backlinks .nib-tree-heading").textContent()) ?? "",
 )
