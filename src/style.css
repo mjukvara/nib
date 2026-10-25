@@ -643,6 +643,7 @@ body.nib-resizing-sidebar * {
 /* --- filtering the tree -------------------------------------------------- */
 
 .nib-tree-filter-row {
+  flex: none;
   display: flex;
   align-items: center;
   gap: 0.2rem;
