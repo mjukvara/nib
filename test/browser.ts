@@ -1193,6 +1193,10 @@ try {
     await page.evaluate(() => document.activeElement?.className.includes("nib-tree-filter")),
     "the toolbar's button brings it out, ready to type into",
   )
+  check(
+    (await page.locator(".nib-tree-pane .nib-tree-filter").count()) === 0,
+    "outside the part that scrolls, so it stays in sight",
+  )
   // One character at a time: every keystroke rebuilds the tree, and the
   // field is inside the part being rebuilt.
   await page.keyboard.type("testy", { delay: 40 })

@@ -651,7 +651,6 @@ export function renderSidebar(options: Options) {
 
   const tree = document.createElement("div")
   tree.className = "nib-tree-pane"
-  if (filterOpen || filter !== "") tree.append(filterRow)
   tree.append(list)
   // The empty space below the tree is the vault's own root, which is how a
   // folder gets made when there is no folder to make it in.
@@ -660,7 +659,10 @@ export function renderSidebar(options: Options) {
   // which is otherwise somewhere a note can be dragged out of but not into.
   acceptDrops(tree, "", options)
 
-  host.replaceChildren(toolbar(options), tree, backlinkSection(options))
+  // The filter stays under the toolbar rather than scrolling with the tree:
+  // what it is filtered to is worth seeing from anywhere in it.
+  const top = filterOpen || filter !== "" ? [toolbar(options), filterRow] : [toolbar(options)]
+  host.replaceChildren(...top, tree, backlinkSection(options))
 
   if (typing && field) {
     field.focus()
