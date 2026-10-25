@@ -564,7 +564,8 @@ async function moveInto(notes: string[], folder: string) {
 
 /**
  * Right click on a folder, or on the tree's empty space, where the folder
- * is the vault's own root and there is nothing to delete.
+ * is the vault's own root: nothing to delete there, and on the desktop
+ * another vault to open instead.
  */
 function folderMenu(path: string, x: number, y: number) {
   openMenu(x, y, [
@@ -579,6 +580,8 @@ function folderMenu(path: string, x: number, y: number) {
           },
         ]
       : []),
+    // Not in a browser, where the vault is the one the dev server serves.
+    ...(!path && desktop ? [{ label: "Open another vault…", run: () => void switchVault() }] : []),
   ])
 }
 
@@ -905,9 +908,6 @@ function drawSidebar() {
     notes: knownNotes,
     folders: knownFolders,
     current: currentNote,
-    vault: vaultName(),
-    // Absent in a browser, where the vault is the one the dev server serves.
-    onChangeVault: desktop ? () => void switchVault() : undefined,
     backlinks: backlinksFor(knownLinks, knownNotes, currentNote),
     onOpen: (path, newTab) => {
       openNote(path, newTab)
@@ -916,6 +916,9 @@ function drawSidebar() {
     onMenu: (path, x, y) => noteMenu(path, x, y),
     onFolderMenu: (path, x, y) => folderMenu(path, x, y),
     onMove: (notes, folder) => void moveInto(notes, folder),
+    // Where Mod-N puts one, and for the same reason.
+    onNewNote: () => void newNoteIn(folderOf(currentNote)),
+    onNewFolder: () => void newFolderIn(folderOf(currentNote)),
   })
 }
 

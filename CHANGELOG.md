@@ -5,6 +5,17 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-10-25
+
+- The file tree is a panel of its own, a shade off the page, with larger
+  rows, folder icons in place of the `▸` carets, and notes in a quieter
+  colour than the one open, which is marked by a fill rather than in bold
+  blue. A row of buttons along its top makes a note or a folder beside the
+  one open, and brings out the filter, which is otherwise put away; Escape
+  in an empty filter puts it away again. The vault's name is no longer above
+  the tree, since the path already starts with it, and on the desktop
+  "Open another vault…" is in the menu on the tree's empty space.
+
 ## 2026-10-19
 
 - Reading the vault's notes and folders, at start and after every change to

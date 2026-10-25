@@ -24,6 +24,13 @@
   --code-property: #3b6ea5;
   --code-punctuation: #6f6a62;
   --code-meta: #a8560a;
+  /* The tree: a panel of its own, a shade off the page, whose notes stay
+     a step quieter than the one being written. */
+  --panel: #f3f1ec;
+  --tree-note: #3f3c37;
+  --tree-dir: #6b675f;
+  --tree-hover: #ebe8e1;
+  --tree-current: #e4e0d7;
   /* Dragged wider or narrower by hand; `sidebar.ts` sets it. */
   --sidebar-width: 15rem;
   color-scheme: light dark;
@@ -47,6 +54,11 @@
     --code-property: #9ec4e8;
     --code-punctuation: #8a857c;
     --code-meta: #e0a86a;
+    --panel: #201f1c;
+    --tree-note: #cdc8be;
+    --tree-dir: #9a958c;
+    --tree-hover: #2a2925;
+    --tree-current: #33312c;
   }
 }
 
@@ -398,11 +410,11 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  padding: calc(1.4rem + var(--inset-top)) 0.6rem calc(1rem + var(--inset-bottom));
+  padding: calc(1.4rem + var(--inset-top)) 0.5rem calc(0.6rem + var(--inset-bottom));
   border-right: 1px solid var(--rule);
-  background: var(--bg);
+  background: var(--panel);
   font-family: var(--font-ui);
-  font-size: 13px;
+  font-size: 14.5px;
   z-index: 5;
   /* The panel is chrome rather than text. Saying so on the rows alone was
      not enough: a long press on a row Android cannot select from reaches
@@ -420,20 +432,53 @@ html, body { margin: 0; height: 100%; background: var(--bg); }
 
 body.nib-with-sidebar { padding-left: var(--sidebar-width); }
 
-.nib-tree-heading {
-  padding: 0 0.5rem 0.6rem;
-  font-size: 11px;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: var(--muted);
+.nib-icon { flex: none; }
+
+/* New note, new folder and the filter; the toggle sits at the end of the row. */
+.nib-tree-toolbar {
+  flex: none;
+  display: flex;
+  gap: 2px;
+  height: 1.9rem;
+  margin-bottom: 0.6rem;
 }
+.nib-tree-tool {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.9rem;
+  height: 1.9rem;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--tree-dir);
+  cursor: pointer;
+}
+.nib-tree-tool:hover,
+.nib-tree-tool[aria-pressed="true"] {
+  background: var(--tree-hover);
+  color: var(--fg);
+}
+
+.nib-tree-heading {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.3rem 0.5rem;
+  font-size: 13px;
+  color: var(--tree-dir);
+}
+.nib-tree-heading .nib-icon { width: 15px; height: 15px; }
 
 .nib-tree {
   list-style: none;
   margin: 0;
   padding: 0;
 }
-.nib-tree .nib-tree { padding-left: 0.75rem; }
+/* Under the folder's name rather than its icon, so a folder's notes line up
+   with what they are in. */
+.nib-tree .nib-tree { padding-left: 1.5rem; }
 
 .nib-tree-file,
 .nib-tree-dir {
@@ -447,23 +492,33 @@ body.nib-with-sidebar { padding-left: var(--sidebar-width); }
   border: 0;
   background: none;
   font: inherit;
-  color: var(--fg);
-  padding: 0.22rem 0.5rem;
-  border-radius: 4px;
+  color: var(--tree-note);
+  padding: 0.3rem 0.5rem;
+  border-radius: 6px;
   cursor: pointer;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 .nib-tree-file:hover,
-.nib-tree-dir:hover { background: var(--code-bg); }
+.nib-tree-dir:hover { background: var(--tree-hover); }
 
-.nib-tree-dir { color: var(--muted); }
+.nib-tree-dir {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  color: var(--tree-dir);
+}
+.nib-tree-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
 
 .nib-tree-file.is-current {
-  background: var(--code-bg);
-  color: var(--accent);
-  font-weight: 600;
+  background: var(--tree-current);
+  color: var(--fg);
+  font-weight: 500;
 }
 
 /* The editor's own selection colour: these are the notes a menu acts on. */
@@ -500,7 +555,8 @@ body.nib-with-sidebar { padding-left: var(--sidebar-width); }
 #sidebar-toggle.is-open .nib-toggle-fill { display: inline; }
 
 body.nib-with-sidebar #sidebar-toggle { left: calc(var(--sidebar-width) - 2.45rem); }
-body.nib-with-sidebar #sidebar { padding-top: calc(2.6rem + var(--inset-top)); }
+/* Level with the toggle, whose row the toolbar shares. */
+body.nib-with-sidebar #sidebar { padding-top: calc(0.55rem + var(--inset-top)); }
 
 /* The sidebar's right edge, held and dragged to make the tree wider. A strip
    astride the border rather than the border itself, which is a pixel wide
@@ -571,9 +627,9 @@ body.nib-resizing-sidebar * {
 
 .nib-backlinks {
   flex: none;
-  margin-top: 0.8rem;
+  margin-top: 0.5rem;
   border-top: 1px solid var(--rule);
-  padding-top: 0.8rem;
+  padding-top: 0.5rem;
   max-height: 40%;
   overflow-y: auto;
 }
@@ -583,31 +639,6 @@ body.nib-resizing-sidebar * {
   font-size: 12px;
   color: var(--muted);
 }
-
-.nib-vault-heading {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-.nib-vault-name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.nib-vault-change {
-  flex: none;
-  border: 0;
-  background: none;
-  padding: 0;
-  font: inherit;
-  font-size: 11px;
-  letter-spacing: 0.04em;
-  color: var(--accent);
-  cursor: pointer;
-  text-transform: none;
-}
-.nib-vault-change:hover { text-decoration: underline; }
 
 /* --- filtering the tree -------------------------------------------------- */
 
@@ -622,8 +653,9 @@ body.nib-resizing-sidebar * {
   flex: 1;
   min-width: 0;
   border: 1px solid var(--rule);
-  border-radius: 5px;
-  background: transparent;
+  border-radius: 6px;
+  /* The page's own colour: it is somewhere to type, like the note. */
+  background: var(--bg);
   color: var(--fg);
   font: inherit;
   /* Bigger than the rows it filters: this one is typed into, and on a phone
@@ -658,7 +690,7 @@ body.nib-resizing-sidebar * {
 
 @media (min-width: 701px) {
   /* A mouse is not a thumb, and the panel is narrower than a drawer. */
-  .nib-tree-filter { font-size: 13px; padding: 0.25rem 0.4rem; }
+  .nib-tree-filter { font-size: 14px; padding: 0.3rem 0.5rem; }
 }
 
 /* --- the note's name ----------------------------------------------------- */
@@ -1068,8 +1100,7 @@ body.nib-with-sidebar #tabs { left: var(--sidebar-width); padding-left: 0.35rem;
     outline-color: transparent;
   }
 }
-.nib-tree-dir.is-revealed,
-.nib-vault-heading.is-revealed {
+.nib-tree-dir.is-revealed {
   outline: 1px solid transparent;
   outline-offset: -1px;
   border-radius: 4px;
