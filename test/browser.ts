@@ -3914,8 +3914,17 @@ try {
     ].join("\n"),
   )
   await page.goto(`${APP_URL}#${encodeURIComponent(`${PICTURES}/sub/pictures.md`)}`, { waitUntil: "networkidle" })
+  // Only the hash changes, so the goto is back before the note is read. Wait
+  // for all six images, or the wait is over at once with none drawn yet.
   await page
-    .waitForFunction(() => [...document.querySelectorAll<HTMLImageElement>("img.cm-md-image")].every((img) => img.complete), null, { timeout: 3000 })
+    .waitForFunction(
+      () => {
+        const imgs = [...document.querySelectorAll<HTMLImageElement>("img.cm-md-image")]
+        return imgs.length === 6 && imgs.every((img) => img.complete)
+      },
+      null,
+      { timeout: 3000 },
+    )
     .catch(() => {})
   const widths = Object.fromEntries(
     await page.locator("img.cm-md-image").evaluateAll((imgs) =>
