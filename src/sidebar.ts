@@ -721,7 +721,9 @@ function item(node: TreeNode, options: Options): HTMLLIElement {
       event.dataTransfer?.setData(NOTES_TYPE, JSON.stringify(paths))
       event.dataTransfer?.setData("text/plain", node.path)
       if (event.dataTransfer) event.dataTransfer.effectAllowed = "move"
+      liftLabel(event, paths.length > 1 ? `${paths.length} notes` : stripExtension(node.name))
     })
+    row.addEventListener("dragend", dropLabel)
     li.appendChild(row)
     return li
   }
@@ -927,6 +929,58 @@ function markDrop(element: HTMLElement | null) {
   dropTarget = element
   element?.classList.add("is-drop-target")
 }
+
+/**
+ * What follows the pointer while notes are dragged: the note's name, or how
+ * many notes go.
+ *
+ * The desktop app on Linux draws no drag image of its own, so a drag showed
+ * nothing at all. This is drawn by the page instead, everywhere, with the
+ * browser's own image blanked so that Chromium does not show both. It is
+ * moved on `dragover`, which fires wherever the pointer is over the page.
+ */
+let dragLabel: HTMLElement | null = null
+
+/** A transparent pixel, loaded ahead so it is ready when a drag begins. */
+const BLANK = new Image()
+BLANK.src = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7"
+
+function liftLabel(event: DragEvent, text: string) {
+  dropLabel()
+  event.dataTransfer?.setDragImage(BLANK, 0, 0)
+  dragLabel = document.createElement("div")
+  dragLabel.className = "nib-drag-label"
+  dragLabel.textContent = text
+  document.body.appendChild(dragLabel)
+  moveLabel(event)
+}
+
+function moveLabel(event: DragEvent) {
+  if (!dragLabel) return
+  dragLabel.hidden = false
+  dragLabel.style.left = `${event.clientX + 12}px`
+  dragLabel.style.top = `${event.clientY + 12}px`
+}
+
+/**
+ * Out of the window, where nothing moves it any more. WebKit names no
+ * related target between elements either, but the `dragover` that follows
+ * at once shows it again.
+ */
+function hideLabel(event: DragEvent) {
+  if (dragLabel && event.relatedTarget === null) dragLabel.hidden = true
+}
+
+function dropLabel() {
+  dragLabel?.remove()
+  dragLabel = null
+}
+
+document.addEventListener("dragover", moveLabel, true)
+document.addEventListener("dragleave", hideLabel, true)
+// A drop re-renders the tree, so the dragged row may be gone before its
+// `dragend` could reach anything but the row itself.
+document.addEventListener("drop", dropLabel, true)
 
 /** What a dragged row carries besides plain text: the paths it moves, as JSON. */
 const NOTES_TYPE = "application/x-nib-notes"

@@ -21,7 +21,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { chromium, type Request, type Route } from "playwright"
+import { chromium, type Locator, type Request, type Route } from "playwright"
 import { createServer } from "vite"
 import { seed, vault } from "../server/vault.ts"
 import { imagePath } from "../src/image.ts"
@@ -2256,8 +2256,53 @@ try {
   await pickRow(1).click({ modifiers: ["Control"] })
   await pickRow(2).click({ modifiers: ["Control"] })
   await page.waitForTimeout(300)
-  await page.dragAndDrop(`.nib-tree-pane .nib-tree-file:text-is("${PICK[1]}")`, `.nib-tree-pane .nib-tree-dir:has-text("${PICK_DIR}")`)
-  await page.waitForTimeout(2000)
+  // By hand rather than with `dragAndDrop`, to look at what follows the
+  // pointer on the way: the desktop app on Linux draws nothing there itself.
+  // It names how many notes go, the open one among them, and is never in the
+  // way of the folder below.
+  const label = page.locator(".nib-drag-label")
+  const labelSeen = async () => {
+    const box = (await label.count()) ? await label.boundingBox() : null
+    return box && { text: await label.textContent(), x: Math.round(box.x), y: Math.round(box.y) }
+  }
+  const dragByHand = async (from: Locator, to: Locator) => {
+    await to.scrollIntoViewIfNeeded()
+    await from.scrollIntoViewIfNeeded()
+    const a = (await from.boundingBox())!
+    const b = (await to.boundingBox())!
+    await page.mouse.move(a.x + a.width / 2, a.y + a.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(a.x + a.width / 2 + 10, a.y + a.height / 2 + 10, { steps: 4 })
+    const pointer = { x: Math.round(b.x + 30), y: Math.round(b.y + b.height / 2) }
+    await page.mouse.move(pointer.x, pointer.y, { steps: 8 })
+    // Chromium sends one `dragover` at a time and keeps the latest back until
+    // the pointer moves again, as a real one goes on doing; so rest it there.
+    for (let i = 0; i < 3; i++) {
+      await page.waitForTimeout(100)
+      await page.mouse.move(pointer.x, pointer.y)
+    }
+    await page.waitForTimeout(200)
+    const seen = { pointer, label: await labelSeen(), lit: await to.evaluate((row) => !!row.closest(".is-drop-target")) }
+    await page.mouse.up()
+    await page.waitForTimeout(300)
+    return { ...seen, after: await label.count() }
+  }
+  const handDrag = await dragByHand(pickRow(1), pickDirRow)
+  check(
+    handDrag.label?.text === "3 notes",
+    "dragging the selection shows how many notes go",
+    JSON.stringify(handDrag.label),
+  )
+  check(
+    !!handDrag.label &&
+      handDrag.label.x - handDrag.pointer.x >= 0 && handDrag.label.x - handDrag.pointer.x <= 20 &&
+      handDrag.label.y - handDrag.pointer.y >= 0 && handDrag.label.y - handDrag.pointer.y <= 20,
+    "beside the pointer",
+    `${JSON.stringify(handDrag.label)} pointer ${JSON.stringify(handDrag.pointer)}`,
+  )
+  check(handDrag.lit, "and the folder under it is still lit as the drop")
+  check(!!handDrag.label && handDrag.after === 0, "and it is gone once the notes are dropped", `${handDrag.after} left`)
+  await page.waitForTimeout(1700)
   check(
     inPickDir.every((f) => existsSync(f)) && pickFiles.every((f) => !existsSync(f)),
     "dragging a selected note onto a folder moves every selected note",
@@ -2277,8 +2322,13 @@ try {
   }
   await pickRow(1).click({ modifiers: ["Control"] })
   await page.waitForTimeout(300)
-  await page.dragAndDrop(`.nib-tree-pane .nib-tree-file:text-is("${PICK[2]}")`, root)
-  await page.waitForTimeout(1500)
+  const aloneDrag = await dragByHand(pickRow(2), page.locator(root))
+  check(
+    aloneDrag.label?.text === PICK[2],
+    "a note dragged alone shows its name",
+    JSON.stringify(aloneDrag.label),
+  )
+  await page.waitForTimeout(1200)
   check(
     existsSync(pickFiles[2]) && existsSync(inPickDir[0]) && existsSync(inPickDir[1]),
     "dragging a note outside the selection moves that note alone",

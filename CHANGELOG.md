@@ -5,6 +5,12 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-10-31
+
+- Dragging notes in the file tree shows a label beside the pointer with
+  the note's name, or how many notes go when a selection is dragged. The
+  desktop app on Linux showed nothing there at all.
+
 ## 2026-10-25
 
 - The file tree is a panel of its own, a shade off the page, with larger

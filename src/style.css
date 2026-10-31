@@ -1089,6 +1089,27 @@ body.nib-with-sidebar #tabs { left: var(--sidebar-width); padding-left: 0.35rem;
 }
 .nib-tree-file[draggable="true"] { cursor: grab; }
 
+/* What follows the pointer while notes are dragged. It must never be what
+   the pointer is over, or it would take the drop from the folder below. */
+.nib-drag-label {
+  position: fixed;
+  z-index: 30;
+  pointer-events: none;
+  max-width: 16rem;
+  padding: 0.2rem 0.5rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--bg);
+  border: 1px solid var(--rule);
+  border-radius: 4px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.2);
+  color: var(--fg);
+  font-family: var(--font-ui);
+  font-size: 13px;
+}
+.nib-drag-label[hidden] { display: none; }
+
 /* Where the path along the top has just sent the tree. Long enough to catch
    the eye on a tree that had to scroll to get there, and gone on its own. */
 @keyframes nib-revealed {
