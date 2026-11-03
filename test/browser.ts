@@ -1910,6 +1910,11 @@ try {
   await page.keyboard.type(`points at [[${DRAGGED}]]`)
   await page.waitForTimeout(1300)
 
+  const noteCursor = await page
+    .locator(`.nib-tree-file:text-is("${DRAGGED}")`)
+    .evaluate((el) => getComputedStyle(el).cursor)
+  check(noteCursor === "default", "a note row that can be dragged has the regular cursor", noteCursor)
+
   await page.dragAndDrop(
     `.nib-tree-file:text-is("${DRAGGED}")`,
     `.nib-tree-dir:has-text("${SHELF}")`,
@@ -2594,6 +2599,11 @@ try {
   const heading = await page.locator(".nib-backlinks .nib-tree-heading").textContent()
   const listed = await page.locator(".nib-backlinks .nib-tree-file").allTextContents()
   check(listed.includes(LINKER), "a note linking here is listed as a backlink", `${heading}: ${JSON.stringify(listed)}`)
+
+  const backlinkCursor = await page
+    .locator(".nib-backlinks .nib-tree-file", { hasText: LINKER })
+    .evaluate((el) => getComputedStyle(el).cursor)
+  check(backlinkCursor === "pointer", "a backlink keeps the pointing hand", backlinkCursor)
 
   await page.locator(".nib-backlinks .nib-tree-file", { hasText: LINKER }).click()
   await page.waitForTimeout(500)

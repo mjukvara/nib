@@ -5,6 +5,10 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-11-03
+
+- Notes in the file tree show the regular cursor rather than a hand.
+
 ## 2026-10-31
 
 - Dragging notes in the file tree shows a label beside the pointer with

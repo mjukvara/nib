@@ -1087,7 +1087,7 @@ body.nib-with-sidebar #tabs { left: var(--sidebar-width); padding-left: 0.35rem;
   outline-offset: -1px;
   border-radius: 4px;
 }
-.nib-tree-file[draggable="true"] { cursor: grab; }
+.nib-tree-file[draggable="true"] { cursor: default; }
 
 /* What follows the pointer while notes are dragged. It must never be what
    the pointer is over, or it would take the drop from the folder below. */
