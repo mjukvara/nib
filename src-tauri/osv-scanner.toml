@@ -1,0 +1,32 @@
+# Findings accepted after looking at them. Each says why, and each ends, so
+# that it gets looked at again.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0429"
+ignoreUntil = 2027-02-03
+reason = "glib 0.18 comes with Tauri's GTK3 bindings and the fix cannot be taken until Tauri leaves GTK3. nib never calls VariantStrIter"
+
+[[IgnoredVulns]]
+id = "GHSA-wrw7-89jp-8q8g"
+ignoreUntil = 2027-02-03
+reason = "The same advisory as RUSTSEC-2024-0429"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2024-0370"
+ignoreUntil = 2027-02-03
+reason = "proc-macro-error is unmaintained, with no known vulnerability. It comes with Tauri's GTK3 bindings"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0370"
+ignoreUntil = 2027-02-03
+reason = "zvariant is unmaintained, with no known vulnerability. It comes with zbus 5, through tauri-plugin-opener"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0371"
+ignoreUntil = 2027-02-03
+reason = "zbus_names is unmaintained, with no known vulnerability. It comes with zbus 5, through tauri-plugin-opener"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0372"
+ignoreUntil = 2027-02-03
+reason = "zvariant_derive is unmaintained, with no known vulnerability. It comes with zbus 5, through tauri-plugin-opener"
