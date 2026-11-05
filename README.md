@@ -86,7 +86,8 @@ offers to move or delete them all; on any other note, the menu is about that
 note and the selection goes. Moving asks for the folder in the palette, the
 vault's root first as `/`, and leaves out the folder the notes are already
 in. Dragging one of them onto a folder moves them all there, and dragging
-any other note moves that note alone. A plain click opens a note and drops
+any other note moves that note alone; holding a drag near the top or bottom
+of the tree scrolls it. A plain click opens a note and drops
 the selection, and so does typing in the filter. The menu and a drag act
 only on the selected notes in sight, so one in a folder shut since is not
 deleted or moved unseen.

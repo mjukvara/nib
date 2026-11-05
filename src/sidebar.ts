@@ -974,9 +974,72 @@ function hideLabel(event: DragEvent) {
 function dropLabel() {
   dragLabel?.remove()
   dragLabel = null
+  heldAt = null
+}
+
+const EDGE_REACH = 32
+const EDGE_SPEED = 600
+
+let heldAt: { x: number; y: number } | null = null
+let edgeFrame = 0
+let lastEdgeFrame = 0
+/** Pixels asked for but not yet scrolled, or the slow end would round up to one a frame. */
+let edgeOwed = 0
+
+/** Pixels a second to scroll `pane`, faster nearer its edge and past it. */
+function edgeSpeed(pane: HTMLElement, { x, y }: { x: number; y: number }): number {
+  const box = pane.getBoundingClientRect()
+  if (x < box.left || x > box.right) return 0
+  const fromTop = y - box.top
+  const fromBottom = box.bottom - y
+  const near = Math.min(fromTop, fromBottom)
+  if (near >= EDGE_REACH || near <= -EDGE_REACH) return 0
+  const speed = EDGE_SPEED * Math.min(1, (EDGE_REACH - near) / EDGE_REACH)
+  return fromTop < fromBottom ? -speed : speed
+}
+
+/**
+ * A drag held near the top or bottom of the tree scrolls it, or a folder off
+ * screen could not be reached: the desktop app on Linux does not do this by
+ * itself. It goes on from frame to frame, since a pointer at rest sends no
+ * `dragover` to go by there, and stops at the end of the tree, so that a drag
+ * called off unseen after a re-render scrolls no further than that. A
+ * `dragleave` does not stop it: WebKit sends one between rows too, with no
+ * related target, and no `dragover` would start it again at rest.
+ */
+function holdDrag(event: DragEvent) {
+  if (!dragLabel) return
+  heldAt = { x: event.clientX, y: event.clientY }
+  if (edgeFrame) return
+  lastEdgeFrame = performance.now()
+  edgeOwed = 0
+  edgeFrame = requestAnimationFrame(scrollAtEdge)
+}
+
+function scrollAtEdge(now: number) {
+  edgeFrame = 0
+  // Looked up each time: a save landing during the drag rebuilds the tree.
+  const pane = document.querySelector<HTMLElement>(".nib-tree-pane")
+  const speed = pane && heldAt ? edgeSpeed(pane, heldAt) : 0
+  if (!pane || !heldAt || speed === 0) return
+  const elapsed = Math.max(1, Math.min(now - lastEdgeFrame, 50))
+  lastEdgeFrame = now
+  edgeOwed += (speed * elapsed) / 1000
+  const whole = Math.trunc(edgeOwed)
+  if (whole !== 0) {
+    edgeOwed -= whole
+    const before = pane.scrollTop
+    pane.scrollTop += whole
+    if (pane.scrollTop === before) return
+    // The rows moved under a pointer at rest, and a drop goes to the one there.
+    const under = document.elementFromPoint(heldAt.x, heldAt.y)
+    markDrop(under?.closest<HTMLElement>("[data-drop]") ?? null)
+  }
+  edgeFrame = requestAnimationFrame(scrollAtEdge)
 }
 
 document.addEventListener("dragover", moveLabel, true)
+document.addEventListener("dragover", holdDrag, true)
 document.addEventListener("dragleave", hideLabel, true)
 // A drop re-renders the tree, so the dragged row may be gone before its
 // `dragend` could reach anything but the row itself.
@@ -987,6 +1050,7 @@ const NOTES_TYPE = "application/x-nib-notes"
 
 /** Let notes be dropped on `element` to move them into `folder`. */
 function acceptDrops(element: HTMLElement, folder: string, options: Options) {
+  element.dataset.drop = folder
   element.addEventListener("dragover", (event) => {
     // Without this the drop never happens: the default is to refuse. The
     // innermost target claims it, which is the folder being pointed at.

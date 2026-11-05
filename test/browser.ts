@@ -2377,6 +2377,153 @@ try {
     "a drop carrying something other than paths is ignored",
     pageErrors.slice(errorsBefore).join("; "),
   )
+  // Holding a drag near the tree's edge scrolls it, with the pointer at rest,
+  // so a folder off screen can be reached. In a window too short for the tree,
+  // with the note lifted at the tree's end and its folder up off screen.
+  await pickRow(0).click()
+  await page.waitForTimeout(300)
+  if ((await pickDirRow.getAttribute("aria-expanded")) !== "true") {
+    await pickDirRow.click()
+    await page.waitForTimeout(300)
+  }
+  const viewportWas = page.viewportSize()!
+  await page.setViewportSize({ width: viewportWas.width, height: 320 })
+  await page.waitForTimeout(300)
+  const pane = page.locator(".nib-tree-pane")
+  const paneScroll = () => pane.evaluate((el) => el.scrollTop)
+  const paneBox = (await pane.boundingBox())!
+  const paneX = Math.round(paneBox.x + paneBox.width / 2)
+  const nearTop = Math.round(paneBox.y + 26)
+  const nearBottom = Math.round(paneBox.y + paneBox.height - 26)
+  const middle = Math.round(paneBox.y + paneBox.height / 2)
+  // One more move at the place, for the `dragover` Chromium keeps back.
+  const restAt = async (y: number) => {
+    await page.mouse.move(paneX, y, { steps: 4 })
+    await page.waitForTimeout(60)
+    await page.mouse.move(paneX, y)
+    await page.waitForTimeout(60)
+  }
+  await pickRow(2).scrollIntoViewIfNeeded()
+  const liftBox = (await pickRow(2).boundingBox())!
+  await page.mouse.move(liftBox.x + 30, liftBox.y + liftBox.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(liftBox.x + 40, liftBox.y + liftBox.height / 2 + 4, { steps: 4 })
+  await restAt(middle)
+  await pane.evaluate((el) => { el.scrollTop = 0 })
+  await page.waitForTimeout(400)
+  check((await paneScroll()) === 0, "a drag in the middle of the tree does not scroll it", `${await paneScroll()}`)
+
+  await restAt(nearBottom)
+  const downFrom = await paneScroll()
+  await page.waitForTimeout(300)
+  const downTo = await paneScroll()
+  check(downTo > downFrom, "a drag held near the bottom of the tree scrolls it", `${downFrom} to ${downTo}`)
+  const reachedEnd = await page
+    .waitForFunction(() => {
+      const el = document.querySelector(".nib-tree-pane")!
+      return el.scrollTop + el.clientHeight >= el.scrollHeight - 1
+    }, undefined, { timeout: 5000 })
+    .then(() => true, () => false)
+  check(reachedEnd, "and it goes on to the end of the tree")
+
+  await restAt(middle)
+  const leftAt = await paneScroll()
+  await page.waitForTimeout(300)
+  check((await paneScroll()) === leftAt, "moving away from the edge stops it", `${leftAt} to ${await paneScroll()}`)
+  const dirOffScreen = await pickDirRow.evaluate((row) => {
+    const box = row.getBoundingClientRect()
+    return box.bottom <= row.closest(".nib-tree-pane")!.getBoundingClientRect().top
+  })
+  check(dirOffScreen, "the folder is off screen above")
+
+  await restAt(nearTop)
+  const reachedTop = await page
+    .waitForFunction(() => document.querySelector(".nib-tree-pane")!.scrollTop === 0, undefined, { timeout: 5000 })
+    .then(() => true, () => false)
+  const dirInView = await pickDirRow.evaluate((row) => {
+    return row.getBoundingClientRect().top >= row.closest(".nib-tree-pane")!.getBoundingClientRect().top
+  })
+  check(reachedTop && dirInView, "a drag held near the top brings the folder into reach", `${await paneScroll()}`)
+  // The rows went by under a pointer at rest, with no `dragover` since the
+  // pane was lit: a drop now goes to the folder there, so that is what is lit.
+  const litFolder = await page.evaluate(([x, y]) => {
+    const lit = document.querySelector(".is-drop-target")
+    return !!lit && lit.tagName === "LI" && lit.contains(document.elementFromPoint(x, y))
+  }, [paneX, nearTop])
+  check(litFolder, "and the folder that comes under the pointer is lit as the drop")
+  const dirBox = (await pickDirRow.boundingBox())!
+  const dirY = Math.round(dirBox.y + dirBox.height / 2)
+  await restAt(dirY)
+  await page.mouse.up()
+  await page.waitForTimeout(1500)
+  check(
+    existsSync(inPickDir[2]) && !existsSync(pickFiles[2]),
+    "and a drop there moves the note into it",
+    JSON.stringify(where()),
+  )
+  await page.setViewportSize(viewportWas)
+  await page.waitForTimeout(300)
+  await page.dragAndDrop(`.nib-tree-pane .nib-tree-file:text-is("${PICK[2]}")`, root)
+  await page.waitForTimeout(1500)
+  check(existsSync(pickFiles[2]), "and it can be dragged back", JSON.stringify(where()))
+
+  // With room to scroll for a while: how fast it goes, and what stops it.
+  await page.setViewportSize({ width: viewportWas.width, height: 320 })
+  await page.waitForTimeout(300)
+  await pane.evaluate((el) => {
+    const room = document.createElement("div")
+    room.className = "browser-check-room"
+    room.style.height = "4000px"
+    el.append(room)
+    el.scrollTop = 0
+  })
+  await pickRow(0).scrollIntoViewIfNeeded()
+  const holdBox = (await pickRow(0).boundingBox())!
+  await page.mouse.move(holdBox.x + 30, holdBox.y + holdBox.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(holdBox.x + 40, holdBox.y + holdBox.height / 2 + 4, { steps: 4 })
+  // Pixels a second, held this far inside the bottom edge. Not closer than 21:
+  // Chromium's own autoscroll starts 20 from the edge and would hide the speed.
+  const speedAt = async (y: number) => {
+    await restAt(middle)
+    await restAt(y)
+    const from = await paneScroll()
+    const since = Date.now()
+    await page.waitForTimeout(500)
+    return ((await paneScroll()) - from) * 1000 / (Date.now() - since)
+  }
+  const fromBottom = (inside: number) => Math.round(paneBox.y + paneBox.height - inside)
+  const slowly = await speedAt(fromBottom(30))
+  const quickly = await speedAt(fromBottom(21))
+  check(slowly > 0 && quickly > slowly * 2, "it scrolls faster nearer the edge", `${slowly} then ${quickly}`)
+  // About 19 a second, not one pixel a frame.
+  const slowest = await speedAt(fromBottom(31))
+  check(slowest > 0 && slowest < 40, "and slowly enough to stop on a row at the far side", `${slowest}`)
+  const pastTop = Math.round(paneBox.y - 10)
+  const upward = pastTop >= 0 ? await speedAt(pastTop) : -1
+  check(upward < 0, "and on past the edge, up here", `${upward} from y ${pastTop}`)
+
+  // WebKit sends this between rows, and then nothing while the pointer rests.
+  await restAt(middle)
+  await restAt(nearBottom)
+  await page.evaluate(() => document.dispatchEvent(new DragEvent("dragleave", { bubbles: true })))
+  await page.waitForTimeout(100)
+  const afterLeave = await paneScroll()
+  await page.waitForTimeout(300)
+  check((await paneScroll()) > afterLeave, "a dragleave between rows does not stop it", `${afterLeave} to ${await paneScroll()}`)
+
+  await page.mouse.up()
+  await page.waitForTimeout(100)
+  const droppedAt = await paneScroll()
+  await page.waitForTimeout(300)
+  check((await paneScroll()) === droppedAt, "a drop stops it", `${droppedAt} to ${await paneScroll()}`)
+  await pane.evaluate((el) => {
+    el.querySelector(".browser-check-room")?.remove()
+    el.scrollTop = 0
+  })
+  await page.setViewportSize(viewportWas)
+  await page.waitForTimeout(300)
+
   await pickRow(0).click()
   await page.waitForTimeout(300)
 
