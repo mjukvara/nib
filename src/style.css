@@ -81,7 +81,7 @@
 }
 
 /* A finger is wider than a pointer and lands less exactly. Android asks for
-   48dp; 44px keeps seven buttons and the path on one row of a phone, and two
+   48dp; 44px keeps six buttons and the path on one row of a phone, and two
    bars from taking a ninth of its height. The button sits in the corner
    rather than in from it: a corner is the easiest place for a thumb to find. */
 @media (pointer: coarse) {
@@ -815,6 +815,8 @@ body.nib-with-path.nib-with-tabs {
   padding-right: 0.35rem;
 }
 .nib-path-marks[hidden] { display: none; }
+.nib-path-away { display: flex; align-items: center; gap: inherit; }
+.nib-path-away[hidden] { display: none; }
 .nib-path-button {
   display: flex;
   align-items: center;
@@ -833,6 +835,8 @@ body.nib-with-path.nib-with-tabs {
   user-select: none;
 }
 .nib-path-button:active { background: var(--code-bg); color: var(--fg); }
+.nib-path-button:disabled { opacity: 0.35; cursor: default; }
+.nib-path-button:disabled:active { background: transparent; color: var(--muted); }
 .nib-path-button.is-bold { font-weight: 700; }
 .nib-path-button.is-italic { font-style: italic; }
 .nib-path-button.is-strike { text-decoration: line-through; }

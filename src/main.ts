@@ -1,5 +1,5 @@
 import { autocompletion } from "@codemirror/autocomplete"
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands"
+import { defaultKeymap, history, historyKeymap, redo, redoDepth, undo, undoDepth } from "@codemirror/commands"
 import { markdown, markdownLanguage } from "@codemirror/lang-markdown"
 import { syntaxHighlighting } from "@codemirror/language"
 import { languages } from "@codemirror/language-data"
@@ -41,7 +41,7 @@ import { describeStall, watchForStalls } from "./stall"
 import { askText, chooseAction, confirmAction, openMenu } from "./menu"
 import { rewriteWikiLinks } from "./rewrite"
 import { mountTabs, openTabs, showTabs } from "./tabs"
-import { mountPath, showFormatting, showModified, showPath } from "./path"
+import { mountPath, showFormatting, showHistory, showModified, showPath } from "./path"
 import { dailyNote } from "./daily"
 import { focusTitle, mountTitle, showTitle } from "./title"
 import { openSwitcher } from "./switcher"
@@ -1147,6 +1147,12 @@ function buildState(doc: string) {
         if (update.selectionSet || update.docChanged) {
           showFormatting(update.state.selection.ranges.some((range) => !range.empty))
         }
+        // Every transaction, since opening a note replaces the history and
+        // is followed by one. Two numbers read, and the buttons are touched
+        // only when one of them crosses zero.
+        if (update.transactions.length > 0) {
+          showHistory(undoDepth(update.state) > 0, redoDepth(update.state) > 0)
+        }
       }),
       // markdown() installs its Enter binding at high precedence, so leaving
       // a list, and continuing one without blank lines, have to sit above that.
@@ -1313,6 +1319,10 @@ async function main() {
       // inside what was just marked.
       view.focus()
     },
+    // Not focused: the change shows where it happened, and the keyboard
+    // comes up only if it was up already.
+    onUndo: () => void undo(view),
+    onRedo: () => void redo(view),
   })
   mountTabs({
     onSelect: (path) => openNote(path),

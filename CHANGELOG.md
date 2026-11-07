@@ -7,6 +7,10 @@ line along.
 
 ## 2026-11-07
 
+- On a phone, the bar along the top has undo and redo buttons, greyed out
+  when there is nothing to undo or redo, and leaving the keyboard down.
+  While text is selected, the bold, italic, strikethrough and code buttons
+  take the place of today's note, the palette and search.
 - On a touch screen, opening a note no longer brings up the keyboard: it
   waits for a tap in the text. A new note and today's note still put the
   cursor in them, ready to type.

@@ -12,9 +12,11 @@ import type { MarkName } from "./format"
  * already are, and the title under it is the thing that edits its name.
  *
  * On a phone the row carries buttons as well, for the things that are
- * otherwise only a keyboard shortcut and so not there at all: today's note,
- * the palette, search, and the inline marks. The marks appear only while
- * something is selected, since that is the only time they mean anything.
+ * otherwise only a keyboard shortcut and so not there at all: undo and redo,
+ * today's note, the palette, search, and the inline marks. The marks appear
+ * only while something is selected, since that is the only time they mean
+ * anything, and they take the place of the ways to another note while they
+ * are out: a row of nine buttons would leave no room for the path.
  */
 
 interface Options {
@@ -28,6 +30,10 @@ interface Options {
   onSearch: () => void
   /** Put a mark on the selection, or take it off again. */
   onFormat: (mark: MarkName) => void
+  /** Undo the last change, which is `Mod-Z` where there are keys. */
+  onUndo: () => void
+  /** Redo what was undone, which is `Mod-Shift-Z` where there are keys. */
+  onRedo: () => void
 }
 
 let bar: HTMLElement | null = null
@@ -35,6 +41,9 @@ let crumbs: HTMLElement | null = null
 let modified: HTMLElement | null = null
 let modifiedRedraw: ReturnType<typeof setTimeout> | undefined
 let marks: HTMLElement | null = null
+let away: HTMLElement | null = null
+let undoButton: HTMLButtonElement | null = null
+let redoButton: HTMLButtonElement | null = null
 let onFolder: ((path: string) => void) | null = null
 
 /** Drawn rather than an icon font, so they take the text colour and cannot go missing. */
@@ -52,6 +61,14 @@ const ICONS: Record<string, string> = {
     '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">' +
     '<circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" stroke-width="1.4"/>' +
     '<path d="M10.2 10.2 13.6 13.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  undo:
+    '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">' +
+    '<path d="M5.6 3.4 2.6 6.4l3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<path d="M2.8 6.4h6.4a3.6 3.6 0 0 1 0 7.2H6.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  redo:
+    '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">' +
+    '<path d="M10.4 3.4l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>' +
+    '<path d="M13.2 6.4H6.8a3.6 3.6 0 0 0 0 7.2h2.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
 }
 
 function iconButton(icon: string, title: string, run: () => void): HTMLButtonElement {
@@ -108,20 +125,43 @@ export function mountPath(options: Options) {
     markButton("code", "‹›", "Code", () => options.onFormat("code")),
   )
 
-  actions.append(
-    marks,
+  // Like the marks, these leave the focus where it is: an undo should not
+  // raise the keyboard over a note that was only being read, nor take the
+  // selection away from the marks beside it.
+  undoButton = iconButton("undo", "Undo", options.onUndo)
+  redoButton = iconButton("redo", "Redo", options.onRedo)
+  for (const button of [undoButton, redoButton]) {
+    button.addEventListener("mousedown", (event) => event.preventDefault())
+    button.disabled = true
+  }
+
+  away = document.createElement("div")
+  away.className = "nib-path-away"
+  away.append(
     // Beside the palette's, both being ways to a note rather than ways
     // around the one open.
     iconButton("daily", "Today's note", options.onDaily),
     iconButton("palette", "Open a note", options.onPalette),
     iconButton("search", "Search the vault", options.onSearch),
   )
+
+  actions.append(marks, undoButton, redoButton, away)
   bar.append(actions)
 }
 
-/** Show the mark buttons, which are only worth having while there is a selection. */
+/**
+ * Show the mark buttons, which are only worth having while there is a
+ * selection, in place of the ways to another note.
+ */
 export function showFormatting(anySelection: boolean) {
   if (marks) marks.hidden = !anySelection
+  if (away) away.hidden = anySelection
+}
+
+/** Grey out undo and redo when there is nothing for them to do. */
+export function showHistory(canUndo: boolean, canRedo: boolean) {
+  if (undoButton && undoButton.disabled === canUndo) undoButton.disabled = !canUndo
+  if (redoButton && redoButton.disabled === canRedo) redoButton.disabled = !canRedo
 }
 
 function crumb(label: string, folder: string | null): HTMLElement {

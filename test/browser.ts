@@ -3890,7 +3890,7 @@ try {
     (await app.locator(".nib-path-button").evaluateAll((els) =>
       els.map((el) => el.getAttribute("aria-label")),
     )).join(", ") ===
-      "Bold, Italic, Strikethrough, Code, Today's note, Open a note, Search the vault",
+      "Bold, Italic, Strikethrough, Code, Undo, Redo, Today's note, Open a note, Search the vault",
     "the path carries the keys a phone does not have",
     (await app.locator(".nib-path-button").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")))).join(", "),
   )
@@ -3898,6 +3898,70 @@ try {
     await app.locator(".nib-path-marks").isHidden(),
     "with the marks put away until something is selected",
   )
+  const shownButtons = () =>
+    app.locator(".nib-path-button:visible").evaluateAll((els) =>
+      els.map((el) => el.getAttribute("aria-label")).join(", "),
+    )
+  check(
+    (await shownButtons()) === "Undo, Redo, Today's note, Open a note, Search the vault",
+    "so undo, redo and the ways to another note are what shows",
+    await shownButtons(),
+  )
+  const undoButton = app.locator('.nib-path-button[aria-label="Undo"]')
+  const redoButton = app.locator('.nib-path-button[aria-label="Redo"]')
+  check(
+    (await undoButton.isDisabled()) && (await redoButton.isDisabled()),
+    "and undo and redo are greyed out with nothing to undo",
+  )
+
+  // Undo and redo, with the cursor left out of the note, as a note opened
+  // to be read has it: a tap on either must not raise the keyboard.
+  const firstLine = () => app.evaluate(() => (window as any).__view.state.doc.line(1).text)
+  const editorFocused = () => app.evaluate(() => (window as any).__view.hasFocus)
+  await app.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({ changes: { from: 0, insert: "very " }, userEvent: "input.type" })
+    view.contentDOM.blur()
+  })
+  await app.waitForTimeout(300)
+  check(
+    (await firstLine()) === "very plain words here" &&
+      !(await undoButton.isDisabled()) &&
+      (await redoButton.isDisabled()),
+    "after typing, undo can be pressed and redo still cannot",
+    await firstLine(),
+  )
+  await undoButton.tap()
+  await app.waitForTimeout(300)
+  check((await firstLine()) === "plain words here", "the undo button takes the typing back", await firstLine())
+  check(!(await editorFocused()), "without putting the cursor in the note")
+  check(
+    (await undoButton.isDisabled()) && !(await redoButton.isDisabled()),
+    "and then only redo can be pressed",
+  )
+  await redoButton.tap()
+  await app.waitForTimeout(300)
+  check((await firstLine()) === "very plain words here", "the redo button puts it back", await firstLine())
+  check(!(await editorFocused()), "without the cursor either")
+  await undoButton.tap()
+  await app.waitForTimeout(300)
+
+  // And while typing, a tap on undo leaves the cursor, and so the keyboard,
+  // in the note.
+  await app.evaluate(() => {
+    const view = (window as any).__view
+    view.focus()
+    view.dispatch({ changes: { from: 0, insert: "very " }, userEvent: "input.type" })
+  })
+  await app.waitForTimeout(300)
+  await undoButton.tap()
+  await app.waitForTimeout(300)
+  check(
+    (await firstLine()) === "plain words here" && (await editorFocused()),
+    "and while typing, an undo leaves the cursor in the note",
+    `${await firstLine()}, focused: ${await editorFocused()}`,
+  )
+  await app.evaluate(() => (window as any).__view.contentDOM.blur())
 
   await app.evaluate(() => {
     const view = (window as any).__view
@@ -3906,6 +3970,11 @@ try {
   })
   await app.waitForTimeout(300)
   check(await app.locator(".nib-path-marks").isVisible(), "and out again when something is")
+  check(
+    (await shownButtons()) === "Bold, Italic, Strikethrough, Code, Undo, Redo",
+    "in place of the ways to another note",
+    await shownButtons(),
+  )
 
   await app.locator(".nib-path-button.is-bold").click()
   await app.waitForTimeout(400)
@@ -3923,6 +3992,8 @@ try {
     await app.evaluate(() => (window as any).__view.state.doc.line(1).text),
   )
 
+  await app.evaluate(() => (window as any).__view.dispatch({ selection: { anchor: 0 } }))
+  await app.waitForTimeout(300)
   await app.locator('.nib-path-button[aria-label="Open a note"]').click()
   await app.waitForTimeout(400)
   check(await app.locator(".nib-switcher").isVisible(), "the palette has a button")
@@ -3970,8 +4041,8 @@ try {
     boxes.map((box) => `${box.label} ${Math.round(box.w)}x${Math.round(box.h)}`).join(", ")
   const pathButtons = await sizes(".nib-path-button")
   check(
-    pathButtons.length === 7 && thumbSized(pathButtons),
-    "the path's seven buttons are each big enough for a thumb",
+    pathButtons.length === 6 && thumbSized(pathButtons),
+    "the path's six buttons with a selection are each big enough for a thumb",
     show(pathButtons),
   )
   check(
@@ -3992,11 +4063,13 @@ try {
   check(thumbSized(closes), "so is each tab's close button", show(closes))
   const toggle = await sizes("#sidebar-toggle")
   check(thumbSized(toggle), "and the button for the tree", show(toggle))
-  const icons = await app.locator(".nib-path-button svg, #sidebar-toggle svg").evaluateAll((els) =>
+  // Undo, redo and the tree's: the ways to another note are put away
+  // while something is selected, and their icons are checked below.
+  const icons = await app.locator(".nib-path-button svg:visible, #sidebar-toggle svg").evaluateAll((els) =>
     els.map((el) => el.getBoundingClientRect().width),
   )
   check(
-    icons.length === 4 && icons.every((w) => w >= 20),
+    icons.length === 3 && icons.every((w) => w >= 20),
     "with icons drawn larger than for a pointer",
     icons.join(", "),
   )
@@ -4012,13 +4085,46 @@ try {
   await app.locator("#sidebar-toggle").click()
   await app.waitForTimeout(400)
 
+  // Without a selection the other five show, and fit too.
+  await app.evaluate(() => (window as any).__view.dispatch({ selection: { anchor: 0 } }))
+  await app.waitForTimeout(300)
+  const plainButtons = await sizes(".nib-path-button")
+  check(
+    plainButtons.length === 5 && thumbSized(plainButtons) && plainButtons.every((box) => box.right <= 390),
+    "and the five without one are as big, and on the screen",
+    show(plainButtons),
+  )
+  const plainIcons = await app.locator(".nib-path-button svg").evaluateAll((els) =>
+    els.map((el) => el.getBoundingClientRect().width),
+  )
+  check(
+    plainIcons.length === 5 && plainIcons.every((w) => w >= 20),
+    "with their icons as large",
+    plainIcons.join(", "),
+  )
+
   // Today's note is the third thing here that is a key everywhere else.
+  await app.locator(".nib-tab-label", { hasText: FORMAT }).click()
+  await app.waitForTimeout(600)
+  await app.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({ changes: { from: 0, insert: "x" }, userEvent: "input.type" })
+    view.contentDOM.blur()
+  })
+  await app.waitForTimeout(300)
+  const undoBefore = !(await undoButton.isDisabled())
   await app.locator(`.nib-path-button[aria-label="Today's note"]`).click()
   await app.waitForTimeout(900)
   check(
     decodeURIComponent(app.url().split("#")[1] ?? "") === `Daily/${TODAY}.md`,
     "and today's note has a button beside the palette's",
     app.url().split("#")[1] ?? "",
+  )
+  // Each note has a history of its own, and the buttons follow it.
+  check(
+    undoBefore && (await undoButton.isDisabled()) && (await redoButton.isDisabled()),
+    "and in another note, undo and redo are greyed out again",
+    `before: ${undoBefore}`,
   )
   await phone.close()
 } finally {
