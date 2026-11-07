@@ -5,6 +5,11 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-11-07
+
+- On a phone, the note no longer shows through the strip behind the status
+  bar, above the tabs, when it is scrolled.
+
 ## 2026-11-05
 
 - Holding a dragged note near the top or bottom of the file tree scrolls the

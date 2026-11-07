@@ -3829,6 +3829,35 @@ try {
     opened && !(await page.locator("#sidebar").isVisible()),
     "touching the note closes the drawer over it",
   )
+
+  // A phone drawn edge to edge has a status bar over the top of the page,
+  // and the bars start below it. Headless Chromium has no inset to report,
+  // so one is given by hand, as the variable everything else reads it from.
+  await page.goto(`${APP_URL}#TODO.md`)
+  await page.waitForSelector(".cm-content")
+  await page.waitForTimeout(700)
+  await page.evaluate(() => {
+    document.documentElement.style.setProperty("--inset-top", "24px")
+    window.scrollTo(0, 600)
+  })
+  await page.waitForTimeout(300)
+  const behindStatus = await page.evaluate(() => ({
+    scrolled: window.scrollY,
+    note: !!document.elementFromPoint(200, 12)?.closest("#app"),
+    tabs: !!document.elementFromPoint(200, 30)?.closest("#tabs"),
+  }))
+  check(behindStatus.scrolled > 100, "a scrolled note to look at the status bar over", String(behindStatus.scrolled))
+  check(!behindStatus.note, "the note scrolled up does not show behind the status bar")
+  check(behindStatus.tabs, "and the tabs still show just below it")
+  await page.evaluate(() => {
+    document.documentElement.style.removeProperty("--inset-top")
+    window.scrollTo(0, 0)
+  })
+  await page.waitForTimeout(200)
+  check(
+    !!(await page.evaluate(() => document.elementFromPoint(200, 2)?.closest("#tabs"))),
+    "with no inset, the tabs are at the very top",
+  )
 }
 
 // Android, where there is no modifier to hold and no key to press: opening

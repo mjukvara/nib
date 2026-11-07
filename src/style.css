@@ -72,6 +72,21 @@
 
 html, body { margin: 0; height: 100%; background: var(--bg); }
 
+/* The bars at the top start below the status bar, which leaves the strip
+   behind it open, and the note scrolled through it. Covered in the page's
+   own colour, under the drawer and anything opened over the page. Nothing
+   to cover where there is no inset. */
+body::before {
+  content: "";
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: var(--inset-top);
+  z-index: 4;
+  background: var(--bg);
+}
+
 #app { max-width: 44rem; margin: 0 auto; padding: 4rem 2rem; }
 
 .cm-editor { background: transparent; }
