@@ -358,7 +358,31 @@ let knownFolders: string[] = []
 let vaultRoot = "notes"
 // Consumed by the next note that opens, so a search hit lands on its line.
 let pendingLine: number | null = null
+// Consumed by the next note that opens: it was opened to be written in, so
+// the cursor goes into it even where that raises a keyboard.
+let pendingWrite = false
 let view: EditorView
+
+/**
+ * Whether typing means a keyboard that comes up over the note.
+ *
+ * Where it does, putting the cursor in a note is not free: half the screen
+ * goes, and a note opened to be read is then read through the gap above the
+ * keyboard. A touch screen is the test rather than Android or a narrow
+ * window, since a phone's browser has the same keyboard and a narrow
+ * desktop window has none.
+ */
+const keyboardOnScreen = () => matchMedia("(pointer: coarse)").matches
+
+/**
+ * Put the cursor back in the note, unless that would raise a keyboard.
+ *
+ * For whatever hands the note back after being somewhere else, the palette
+ * or the tree: on a touch screen, tapping the text is how typing starts.
+ */
+function backToNote() {
+  if (!keyboardOnScreen()) view.focus()
+}
 
 function openAt(path: string, line: number, newTab = false) {
   pendingLine = line
@@ -414,6 +438,10 @@ function placeTab(path: string, newTab: boolean) {
 }
 
 async function showNote(path: string) {
+  // Taken before anything can return early: a note that fails to load must
+  // not leave it for the next one, which would then raise the keyboard.
+  const opened = pendingWrite
+  pendingWrite = false
   await flushSave()
   if (loadedNote !== null) {
     savePosition(loadedNote, view)
@@ -450,8 +478,11 @@ async function showNote(path: string) {
   showPath(vaultName(), path)
   showEdited()
   // Focus first: focusing scrolls the caret into view, which would undo a
-  // scroll position restored before it.
-  view.focus()
+  // scroll position restored before it. Not where that raises a keyboard,
+  // unless the note was opened to be written in -- one just made, or one
+  // that does not exist yet -- since otherwise it is there to be read.
+  const writing = opened || (doc === null && !held)
+  if (writing || !keyboardOnScreen()) view.focus()
 
   if (held) {
     // A held state already has its selection; only the scroll needs putting
@@ -482,7 +513,7 @@ async function showSwitcher() {
     // is always the newest entry, so it would otherwise sit at the top.
     recent: recentNotes().filter((note) => note !== currentNote),
     onPick: (path, newTab) => void createNote(path, newTab),
-    onClose: () => view.focus(),
+    onClose: backToNote,
   })
 }
 
@@ -545,7 +576,7 @@ async function moveFromMenu(paths: string[]) {
     placeholder: paths.length > 1 ? `Move ${paths.length} notes to…` : `Move "${titleOf(paths[0])}" to…`,
     create: false,
     onPick: (folder) => void moveInto(paths, folder === ROOT ? "" : folder),
-    onClose: () => view.focus(),
+    onClose: backToNote,
   })
 }
 
@@ -612,7 +643,7 @@ async function newNoteIn(folder: string) {
  * does not is not, which is why that stays lazy: looking at a link should
  * not leave a file behind.
  */
-async function createNote(path: string, newTab = false) {
+async function createNote(path: string, newTab = false, write = false) {
   if (!knownNotes.includes(path)) {
     try {
       stamps.set(path, await saveNote(path, "", null))
@@ -621,7 +652,9 @@ async function createNote(path: string, newTab = false) {
       status(String(err), "error")
       return
     }
+    write = true
   }
+  pendingWrite = write
   openNote(path, newTab)
 }
 
@@ -637,7 +670,9 @@ async function createNote(path: string, newTab = false) {
  * live.
  */
 async function openDailyNote() {
-  await createNote(dailyNote())
+  // Written in whether or not it was there already: today's note is opened
+  // to put something down, not to read back.
+  await createNote(dailyNote(), false, true)
 }
 
 async function newFolderIn(parent: string) {
@@ -928,7 +963,7 @@ function drawSidebar() {
     backlinks: backlinksFor(knownLinks, knownNotes, currentNote),
     onOpen: (path, newTab) => {
       openNote(path, newTab)
-      view.focus()
+      backToNote()
     },
     onMenu: (path, x, y) => noteMenu(path, x, y),
     onFolderMenu: (path, x, y) => folderMenu(path, x, y),
@@ -1255,7 +1290,7 @@ async function main() {
       // it is no loss: the editor draws the lines around the viewport and
       // nothing else, so a match further down the note is not in the page
       // for the browser to find.
-      if (event.shiftKey) openSearch({ onOpen: openAt, onClose: () => view.focus() })
+      if (event.shiftKey) openSearch({ onOpen: openAt, onClose: backToNote })
       else openFind(view)
     }
   })
@@ -1271,7 +1306,7 @@ async function main() {
     },
     onDaily: () => void openDailyNote(),
     onPalette: () => void showSwitcher(),
-    onSearch: () => openSearch({ onOpen: openAt, onClose: () => view.focus() }),
+    onSearch: () => openSearch({ onOpen: openAt, onClose: backToNote }),
     onFormat: (mark: MarkName) => {
       toggleMark(MARKS[mark])(view)
       // The selection is still there and still the point: typing carries on

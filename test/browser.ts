@@ -4026,6 +4026,186 @@ try {
   clearDaily()
 }
 
+// The keyboard on a phone comes up wherever the cursor goes, over half the
+// note. A note opened to be read leaves the cursor out of it, every way in;
+// one opened to be written in -- just made, not there yet, or today's --
+// takes it.
+const READ_A = "browser-check-keyboard-a"
+const READ_B = "browser-check-keyboard-b"
+const NEW_ONE = "browser-check-keyboard-new"
+const NEW_TWO = "browser-check-keyboard-picked"
+const MISSING = "browser-check-keyboard-missing"
+const readFiles = [READ_A, READ_B, NEW_ONE, NEW_TWO, MISSING].map((name) => `${VAULT}/${name}.md`)
+writeFileSync(readFiles[0], `# A\n\nsee [[${READ_B}]] for more\n\nand [[${MISSING}]] to come\n`)
+writeFileSync(readFiles[1], "# B\n\nkeyboard needle here\n")
+try {
+  const phone = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    userAgent:
+      "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
+  })
+  const app = await phone.newPage()
+  app.on("pageerror", (e) => pageErrors.push(`keyboard: ${e}`))
+  const typing = () => app.evaluate(() => (window as any).__view.hasFocus as boolean)
+  const showing = () => decodeURIComponent(app.url().split("#")[1] ?? "")
+  // The status names the note as the last thing `showNote` does, after it
+  // has or has not focused the editor, so this is the moment to look.
+  const shown = (path: string) =>
+    app
+      .waitForFunction(
+        (p) =>
+          decodeURIComponent(location.hash.slice(1)) === p &&
+          (document.querySelector("#status")?.textContent ?? "").startsWith(p),
+        path,
+        { timeout: 5000 },
+      )
+      .catch(() => {})
+  const blur = () => app.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+
+  await app.goto(`${APP_URL}#${encodeURIComponent(`${READ_A}.md`)}`)
+  await app.waitForSelector(".cm-content")
+  await shown(`${READ_A}.md`)
+  check(!(await typing()), "on a phone, the note opened at the start is not typed into")
+
+  await app.locator('.nib-path-button[aria-label="Open a note"]').tap()
+  await app.waitForSelector(".nib-switcher-input:focus")
+  await app.keyboard.type(READ_B)
+  await app.waitForSelector(".nib-switcher-item")
+  await app.keyboard.press("Enter")
+  await shown(`${READ_B}.md`)
+  check(
+    showing() === `${READ_B}.md` && !(await typing()),
+    "nor one picked in the palette",
+    `${showing()}, focused: ${await typing()}`,
+  )
+
+  await app.locator(".nib-tab", { hasText: READ_A }).tap()
+  await shown(`${READ_A}.md`)
+  check(
+    showing() === `${READ_A}.md` && !(await typing()),
+    "nor one whose tab is tapped",
+    `${showing()}, focused: ${await typing()}`,
+  )
+
+  await app.locator(".cm-md-wikilink", { hasText: READ_B }).first().tap()
+  await shown(`${READ_B}.md`)
+  check(
+    showing() === `${READ_B}.md` && !(await typing()),
+    "nor one a tapped link leads to",
+    `${showing()}, focused: ${await typing()}`,
+  )
+
+  await app.locator("#sidebar-toggle").tap()
+  const treeRow = app.locator(".nib-tree-file", { hasText: READ_A }).first()
+  await treeRow.waitFor({ timeout: 5000 })
+  await treeRow.tap()
+  await shown(`${READ_A}.md`)
+  check(
+    showing() === `${READ_A}.md` && !(await typing()),
+    "nor one tapped in the tree",
+    `${showing()}, focused: ${await typing()}`,
+  )
+
+  await app.locator('.nib-path-button[aria-label="Search the vault"]').tap()
+  await app.waitForSelector(".nib-switcher-input:focus")
+  await app.keyboard.type("keyboard needle")
+  await app.locator(".nib-search-hit").first().waitFor({ timeout: 5000 })
+  await app.keyboard.press("Enter")
+  await shown(`${READ_B}.md`)
+  check(
+    showing() === `${READ_B}.md` && !(await typing()),
+    "nor one a search hit leads to",
+    `${showing()}, focused: ${await typing()}`,
+  )
+
+  await app.locator(".nib-tab", { hasText: READ_A }).tap()
+  await shown(`${READ_A}.md`)
+  await blur()
+  await app.locator(".cm-md-wikilink", { hasText: MISSING }).first().tap()
+  await shown(`${MISSING}.md`)
+  check(
+    showing() === `${MISSING}.md` && (await typing()),
+    "but one a link leads to that is not there yet is, as it is there to be written",
+    `${showing()}, focused: ${await typing()}`,
+  )
+
+  await app.locator("#sidebar-toggle").tap()
+  const newButton = app.locator('.nib-tree-tool[aria-label^="New note"]')
+  await newButton.waitFor({ timeout: 5000 })
+  await newButton.tap()
+  await app.waitForSelector(".nib-ask-field:focus")
+  await app.keyboard.type(NEW_ONE)
+  await app.keyboard.press("Enter")
+  await shown(`${NEW_ONE}.md`)
+  check(
+    showing() === `${NEW_ONE}.md` && (await typing()),
+    "and so is a new note, as typing is why it was made",
+    `${showing()}, focused: ${await typing()}`,
+  )
+
+  await app.locator(".nib-tab", { hasText: READ_A }).tap()
+  await shown(`${READ_A}.md`)
+  await blur()
+  await app.locator('.nib-path-button[aria-label="Open a note"]').tap()
+  await app.waitForSelector(".nib-switcher-input:focus")
+  await app.keyboard.type(NEW_TWO)
+  await app.waitForSelector(".nib-switcher-item")
+  await app.keyboard.press("Enter")
+  await shown(`${NEW_TWO}.md`)
+  check(
+    showing() === `${NEW_TWO}.md` && existsSync(readFiles[3]) && (await typing()),
+    "and one the palette makes",
+    `${showing()}, on disk: ${existsSync(readFiles[3])}, focused: ${await typing()}`,
+  )
+
+  await blur()
+  await app.locator(`.nib-path-button[aria-label="Today's note"]`).tap()
+  await shown(`Daily/${TODAY}.md`)
+  check(
+    showing() === `Daily/${TODAY}.md` && (await typing()),
+    "and today's note",
+    `${showing()}, focused: ${await typing()}`,
+  )
+  await phone.close()
+
+  // With a mouse there is no keyboard to raise, however narrow the window.
+  const narrowDesk = await browser.newContext({ viewport: { width: 390, height: 844 } })
+  const desk = await narrowDesk.newPage()
+  desk.on("pageerror", (e) => pageErrors.push(`keyboard, mouse: ${e}`))
+  const deskShown = (path: string) =>
+    desk
+      .waitForFunction(
+        (p) =>
+          decodeURIComponent(location.hash.slice(1)) === p &&
+          (document.querySelector("#status")?.textContent ?? "").startsWith(p),
+        path,
+        { timeout: 5000 },
+      )
+      .catch(() => {})
+  await desk.goto(`${APP_URL}#${encodeURIComponent(`${READ_B}.md`)}`)
+  await desk.waitForSelector(".cm-content")
+  await deskShown(`${READ_B}.md`)
+  await desk.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  await desk.keyboard.press("Control+o")
+  await desk.waitForSelector(".nib-switcher-input:focus")
+  await desk.keyboard.type(READ_A)
+  await desk.waitForSelector(".nib-switcher-item")
+  await desk.keyboard.press("Enter")
+  await deskShown(`${READ_A}.md`)
+  const deskTyping = await desk.evaluate(() => (window as any).__view.hasFocus as boolean)
+  check(
+    decodeURIComponent(desk.url().split("#")[1] ?? "") === `${READ_A}.md` && deskTyping,
+    "with a mouse, a note opened is typed into, even in a narrow window",
+    `focused: ${deskTyping}`,
+  )
+  await narrowDesk.close()
+} finally {
+  for (const file of readFiles) if (existsSync(file)) unlinkSync(file)
+  clearDaily()
+}
+
 // Zooming. A browser zooms on these keys itself, so the page leaves them
 // alone there; the desktop app's webview does not, and there `zoomOnKeys`
 // takes them. That is driven here with what it zooms swapped for a record of

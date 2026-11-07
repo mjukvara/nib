@@ -7,6 +7,9 @@ line along.
 
 ## 2026-11-07
 
+- On a touch screen, opening a note no longer brings up the keyboard: it
+  waits for a tap in the text. A new note and today's note still put the
+  cursor in them, ready to type.
 - On a touch screen, the buttons along the top and in the file tree are
   44px across, big enough for a thumb, with larger icons, and the tabs and
   the path bar are taller to hold them.
