@@ -7,6 +7,9 @@ line along.
 
 ## 2026-11-07
 
+- On a touch screen, the buttons along the top and in the file tree are
+  44px across, big enough for a thumb, with larger icons, and the tabs and
+  the path bar are taller to hold them.
 - On a phone, the note no longer shows through the strip behind the status
   bar, above the tabs, when it is scrolled.
 

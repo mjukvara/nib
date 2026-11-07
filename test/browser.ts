@@ -3756,6 +3756,13 @@ try {
     await page.evaluate(() => getComputedStyle(document.body).paddingLeft),
   )
   check(!(await page.locator("#sidebar-resize").isVisible()), "and a drawer has no edge to drag")
+  // A narrow window is not a finger: with a mouse the buttons stay small.
+  const pointerToggle = await page.locator("#sidebar-toggle").boundingBox()
+  check(
+    !!pointerToggle && Math.round(pointerToggle.width) === 30,
+    "and with a pointer its button keeps its size",
+    `${pointerToggle?.width}`,
+  )
 
   // Opening the tree over the note is a reason to put the keyboard away,
   // and to stop showing a selection in something you are looking away from.
@@ -3938,6 +3945,72 @@ try {
     "opening a note keeps the one it was opened from",
     (await app.locator(".nib-tab-label").allTextContents()).join(", "),
   )
+
+  // A finger, not a pointer: every button along the top and in the tree is
+  // big enough to hit, and its icon big enough to see, with all of them out
+  // at once still on the screen and the note starting below them.
+  await app.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({ selection: { anchor: 0, head: 4 } })
+    view.focus()
+  })
+  await app.waitForTimeout(300)
+  const sizes = (selector: string) =>
+    app.locator(selector).evaluateAll((els) =>
+      els
+        .filter((el) => (el as HTMLElement).offsetParent || el.id === "sidebar-toggle")
+        .map((el) => {
+          const box = el.getBoundingClientRect()
+          return { w: box.width, h: box.height, right: box.right, label: el.getAttribute("aria-label") }
+        }),
+    )
+  const thumbSized = (boxes: { w: number; h: number }[]) =>
+    boxes.length > 0 && boxes.every((box) => box.w >= 41 && box.h >= 43)
+  const show = (boxes: { w: number; h: number; label: string | null }[]) =>
+    boxes.map((box) => `${box.label} ${Math.round(box.w)}x${Math.round(box.h)}`).join(", ")
+  const pathButtons = await sizes(".nib-path-button")
+  check(
+    pathButtons.length === 7 && thumbSized(pathButtons),
+    "the path's seven buttons are each big enough for a thumb",
+    show(pathButtons),
+  )
+  check(
+    pathButtons.every((box) => box.right <= 390),
+    "and all of them fit on the screen",
+    pathButtons.map((box) => Math.round(box.right)).join(", "),
+  )
+  const pathBar = await app.locator("#note-path").evaluate((el) => ({
+    client: el.clientHeight,
+    scroll: el.scrollHeight,
+  }))
+  check(
+    pathBar.scroll <= pathBar.client,
+    "and they fit inside the path bar, so it does not scroll up and down",
+    `${pathBar.scroll} in ${pathBar.client}`,
+  )
+  const closes = await sizes(".nib-tab-close")
+  check(thumbSized(closes), "so is each tab's close button", show(closes))
+  const toggle = await sizes("#sidebar-toggle")
+  check(thumbSized(toggle), "and the button for the tree", show(toggle))
+  const icons = await app.locator(".nib-path-button svg, #sidebar-toggle svg").evaluateAll((els) =>
+    els.map((el) => el.getBoundingClientRect().width),
+  )
+  check(
+    icons.length === 4 && icons.every((w) => w >= 20),
+    "with icons drawn larger than for a pointer",
+    icons.join(", "),
+  )
+  const below = await app.evaluate(() => ({
+    path: document.querySelector("#note-path")!.getBoundingClientRect().bottom,
+    title: document.querySelector("#note-title")!.getBoundingClientRect().top,
+  }))
+  check(below.title >= below.path, "and the note starts below the taller bars", JSON.stringify(below))
+  await app.locator("#sidebar-toggle").click()
+  await app.waitForTimeout(400)
+  const tools = await sizes(".nib-tree-tool")
+  check(tools.length === 3 && thumbSized(tools), "the tree's own buttons are too", show(tools))
+  await app.locator("#sidebar-toggle").click()
+  await app.waitForTimeout(400)
 
   // Today's note is the third thing here that is a key everywhere else.
   await app.locator(`.nib-path-button[aria-label="Today's note"]`).click()

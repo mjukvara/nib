@@ -70,6 +70,29 @@
   --inset-bottom: env(safe-area-inset-bottom, 0px);
 }
 
+/* The bars along the top, and the buttons on them and in the tree's
+   toolbar. Sized for a pointer here, and for a thumb below. */
+:root {
+  --tabs-height: 2.3rem;
+  --path-height: 1.9rem;
+  --button-size: 1.9rem;
+  /* How far the sidebar button sits from the top left corner. */
+  --toggle-gap: 0.55rem;
+}
+
+/* A finger is wider than a pointer and lands less exactly. Android asks for
+   48dp; 44px keeps seven buttons and the path on one row of a phone, and two
+   bars from taking a ninth of its height. The button sits in the corner
+   rather than in from it: a corner is the easiest place for a thumb to find. */
+@media (pointer: coarse) {
+  :root {
+    --tabs-height: 2.75rem;
+    --path-height: 2.75rem;
+    --button-size: 2.75rem;
+    --toggle-gap: 0px;
+  }
+}
+
 html, body { margin: 0; height: 100%; background: var(--bg); }
 
 /* The bars at the top start below the status bar, which leaves the strip
@@ -454,15 +477,15 @@ body.nib-with-sidebar { padding-left: var(--sidebar-width); }
   flex: none;
   display: flex;
   gap: 2px;
-  height: 1.9rem;
+  height: var(--button-size);
   margin-bottom: 0.6rem;
 }
 .nib-tree-tool {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 1.9rem;
-  height: 1.9rem;
+  width: var(--button-size);
+  height: var(--button-size);
   padding: 0;
   border: 0;
   border-radius: 6px;
@@ -546,14 +569,14 @@ body.nib-with-sidebar { padding-left: var(--sidebar-width); }
 
 #sidebar-toggle {
   position: fixed;
-  top: calc(0.55rem + var(--inset-top));
-  left: 0.55rem;
+  top: calc(var(--toggle-gap) + var(--inset-top));
+  left: var(--toggle-gap);
   z-index: 6;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 1.9rem;
-  height: 1.9rem;
+  width: var(--button-size);
+  height: var(--button-size);
   padding: 0;
   border: 0;
   border-radius: 5px;
@@ -569,9 +592,9 @@ body.nib-with-sidebar { padding-left: var(--sidebar-width); }
 #sidebar-toggle .nib-toggle-fill { display: none; }
 #sidebar-toggle.is-open .nib-toggle-fill { display: inline; }
 
-body.nib-with-sidebar #sidebar-toggle { left: calc(var(--sidebar-width) - 2.45rem); }
+body.nib-with-sidebar #sidebar-toggle { left: calc(var(--sidebar-width) - var(--button-size) - 0.55rem); }
 /* Level with the toggle, whose row the toolbar shares. */
-body.nib-with-sidebar #sidebar { padding-top: calc(0.55rem + var(--inset-top)); }
+body.nib-with-sidebar #sidebar { padding-top: calc(var(--toggle-gap) + var(--inset-top)); }
 
 /* The sidebar's right edge, held and dragged to make the tree wider. A strip
    astride the border rather than the border itself, which is a pixel wide
@@ -742,7 +765,7 @@ body.nib-resizing-sidebar * {
   display: flex;
   align-items: center;
   gap: 0.25rem;
-  height: 1.9rem;
+  height: var(--path-height);
   box-sizing: border-box;
   /* Clear of the sidebar button, which is at the top left whenever the tree
      is hidden and there is no tab strip above this to hold it. */
@@ -757,11 +780,13 @@ body.nib-resizing-sidebar * {
 }
 #note-path[hidden] { display: none; }
 body.nib-with-sidebar #note-path { left: var(--sidebar-width); padding-left: 0.9rem; }
-body.nib-with-tabs #note-path { top: calc(2.3rem + var(--inset-top)); padding-left: 0.9rem; }
+body.nib-with-tabs #note-path { top: calc(var(--tabs-height) + var(--inset-top)); padding-left: 0.9rem; }
 
 /* The bar is fixed, so the note has to start below it. */
-body.nib-with-path { padding-top: calc(1.9rem + var(--inset-top)); }
-body.nib-with-path.nib-with-tabs { padding-top: calc(4.2rem + var(--inset-top)); }
+body.nib-with-path { padding-top: calc(var(--path-height) + var(--inset-top)); }
+body.nib-with-path.nib-with-tabs {
+  padding-top: calc(var(--tabs-height) + var(--path-height) + var(--inset-top));
+}
 
 .nib-crumbs {
   display: flex;
@@ -813,6 +838,25 @@ body.nib-with-path.nib-with-tabs { padding-top: calc(4.2rem + var(--inset-top));
 .nib-path-button.is-strike { text-decoration: line-through; }
 .nib-path-button.is-code { font-family: var(--font-mono); font-size: 11px; }
 
+/* For a thumb: as high as the bar, about as wide, and icons it can see. */
+@media (pointer: coarse) {
+  /* The last button's own width is margin enough from the screen's edge. */
+  #note-path { padding-right: 0; }
+  .nib-path-actions { gap: 0; }
+  .nib-path-marks { gap: 0; margin-right: 0.2rem; padding-right: 0.2rem; }
+  .nib-path-button {
+    min-width: 2.6rem;
+    /* Inside the bar's bottom rule, so the bar has nothing to scroll. */
+    height: calc(var(--path-height) - 1px);
+    padding: 0;
+    font-size: 17px;
+  }
+  .nib-path-button.is-code { font-size: 15px; }
+  .nib-path-button svg,
+  .nib-tree-tool svg,
+  #sidebar-toggle svg { width: 20px; height: 20px; }
+}
+
 .nib-crumb {
   padding: 0;
   border: 0;
@@ -853,7 +897,7 @@ body.nib-with-path.nib-with-tabs { padding-top: calc(4.2rem + var(--inset-top));
   z-index: 4;
   display: flex;
   align-items: stretch;
-  height: 2.3rem;
+  height: var(--tabs-height);
   /* Clear of the sidebar button, which sits at the top left when the tree
      is hidden. */
   padding-left: 2.8rem;
@@ -865,7 +909,7 @@ body.nib-with-path.nib-with-tabs { padding-top: calc(4.2rem + var(--inset-top));
 }
 #tabs[hidden] { display: none; }
 
-body.nib-with-tabs { padding-top: calc(2.3rem + var(--inset-top)); }
+body.nib-with-tabs { padding-top: calc(var(--tabs-height) + var(--inset-top)); }
 body.nib-with-sidebar #tabs { left: var(--sidebar-width); padding-left: 0.35rem; }
 
 .nib-tab {
@@ -912,6 +956,14 @@ body.nib-with-sidebar #tabs { left: var(--sidebar-width); padding-left: 0.35rem;
 .nib-tab:hover .nib-tab-close,
 .nib-tab.is-active .nib-tab-close { opacity: 1; }
 .nib-tab-close:hover { color: var(--fg); }
+@media (pointer: coarse) {
+  .nib-tab-close {
+    align-self: stretch;
+    width: var(--tabs-height);
+    padding: 0;
+    font-size: 20px;
+  }
+}
 
 /* A tab on its way somewhere else in the strip. It stays where it was and
    is carried by a transform, so the tabs it passes do not shuffle about
@@ -1161,7 +1213,9 @@ body.nib-with-sidebar #tabs { left: var(--sidebar-width); padding-left: 0.35rem;
   body.nib-with-sidebar #sidebar-resize { display: none; }
   body.nib-with-sidebar #tabs { left: 0; padding-left: 2.8rem; }
   body.nib-with-sidebar #note-path { left: 0; }
-  body.nib-with-sidebar #sidebar-toggle { left: calc(min(80vw, 17rem) - 2.45rem); }
+  body.nib-with-sidebar #sidebar-toggle {
+    left: calc(min(80vw, 17rem) - var(--button-size) - 0.55rem);
+  }
 
   /* The column is the screen now, and its desktop margins are most of it. */
   #app { padding: 2.2rem 1.1rem 4rem; }
