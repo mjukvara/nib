@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A page with a plus, drawn to match the other two shortcuts, on a disc. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M24,0a24,24 0 1,0 0,48a24,24 0 1,0 0,-48z" />
+    <group
+        android:scaleX="1.5"
+        android:scaleY="1.5"
+        android:translateX="12"
+        android:translateY="12">
+        <path
+            android:pathData="M4,2.4h5l3,3v7.2a1,1 0 0 1 -1,1H4a1,1 0 0 1 -1,-1V3.4a1,1 0 0 1 1,-1z"
+            android:strokeColor="#FF333333"
+            android:strokeWidth="1.4"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M7.5,6.8v4.4M5.3,9h4.4"
+            android:strokeColor="#FF333333"
+            android:strokeWidth="1.4"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

@@ -25,6 +25,7 @@ import {
 } from "./notes"
 import { positionRenamed, restorePosition, savePosition } from "./position"
 import { openSearch } from "./search"
+import { followShortcuts } from "./shortcut"
 import { findInNote, openFind } from "./find"
 import {
   applySidebarLayout,
@@ -1422,19 +1423,25 @@ async function main() {
   const named = noteFromHash()
   if (named) {
     await showNote(named)
-    return
+  } else {
+    // Nothing named: which note to open depends on what the vault holds, so
+    // the index has to be read before there is an answer. Only this branch
+    // waits for it -- a named note is on screen sooner without it, and
+    // `showNote` asks for the index anyway.
+    await refreshIndex()
+    const opening = startupNote()
+    // Name it in the address bar, so that coming back to this first history
+    // entry later asks for a note rather than for nothing.
+    window.history.replaceState(null, "", `#${encodeURIComponent(opening)}`)
+    await showNote(opening)
   }
 
-  // Nothing named: which note to open depends on what the vault holds, so
-  // the index has to be read before there is an answer. Only this branch
-  // waits for it -- a named note is on screen sooner without it, and
-  // `showNote` asks for the index anyway.
-  await refreshIndex()
-  const opening = startupNote()
-  // Name it in the address bar, so that coming back to this first history
-  // entry later asks for a note rather than for nothing.
-  window.history.replaceState(null, "", `#${encodeURIComponent(opening)}`)
-  await showNote(opening)
+  // Last, so a shortcut that started the app acts on an editor that is there.
+  followShortcuts({
+    today: () => void openDailyNote(),
+    new: () => void newNoteIn(folderOf(currentNote)),
+    search: () => openSearch({ onOpen: openAt, onClose: backToNote }),
+  })
 }
 
 void main()

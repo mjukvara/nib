@@ -4552,6 +4552,100 @@ try {
   rmSync(TOP_IMAGE, { force: true })
 }
 
+// The home-screen shortcuts. The app holds the one picked until the page
+// takes it; this stands in for that, and test/android.ts for the app itself.
+{
+  const phone = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    userAgent:
+      "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
+  })
+  await phone.addInitScript(() => {
+    const w = window as any
+    w.__shortcut = "today"
+    w.nibAndroid = {
+      takeShortcut() {
+        const taken = w.__shortcut
+        w.__shortcut = null
+        return taken
+      },
+    }
+  })
+  const app = await phone.newPage()
+  app.on("pageerror", (e) => pageErrors.push(`shortcuts: ${e}`))
+  const picked = (word: string) =>
+    app.evaluate((w) => {
+      ;(window as any).__shortcut = w
+      window.dispatchEvent(new Event("nib-shortcut"))
+    }, word)
+  const today = `Daily/${TODAY}.md`
+
+  await app.goto(APP_URL)
+  await app.waitForFunction((p) => decodeURIComponent(location.hash.slice(1)) === p, today, { timeout: 10000 }).catch(() => {})
+  check(
+    decodeURIComponent(app.url().split("#")[1] ?? "") === today,
+    "a shortcut that started the app opens today's note once the editor is there",
+    app.url(),
+  )
+  check(
+    (await app.evaluate(() => (window as any).__shortcut)) === null,
+    "and is taken, so it does not happen twice",
+  )
+
+  await picked("search")
+  check(
+    await app.locator(".nib-search").waitFor({ timeout: 3000 }).then(() => true, () => false),
+    "the search shortcut, with nib already open, opens the vault's search",
+  )
+  await app.keyboard.press("Escape")
+  await app.locator(".nib-search").waitFor({ state: "detached", timeout: 3000 }).catch(() => {})
+
+  await picked("new")
+  check(
+    await app.locator(".nib-ask").waitFor({ timeout: 3000 }).then(() => true, () => false),
+    "the new-note shortcut asks for the note's name",
+  )
+  await app.keyboard.press("Escape")
+  await app.locator(".nib-ask").waitFor({ state: "detached", timeout: 3000 }).catch(() => {})
+
+  // Whatever is open gives way, since a shortcut is picked from outside it.
+  await picked("search")
+  await app.locator(".nib-search").waitFor({ timeout: 3000 }).catch(() => {})
+  await picked("new")
+  check(
+    await app.locator(".nib-ask").waitFor({ timeout: 3000 }).then(() => true, () => false) &&
+      (await app.locator(".nib-search").count()) === 0,
+    "a shortcut closes the panel that was open",
+  )
+  await picked("new")
+  await app.waitForTimeout(200)
+  check((await app.locator(".nib-ask").count()) === 1, "and picking a new note twice asks once")
+  await app.keyboard.press("Escape")
+  await app.locator(".nib-ask").waitFor({ state: "detached", timeout: 3000 }).catch(() => {})
+
+  // A question with no way out has a backdrop that ignores a tap beside it.
+  await app.evaluate(() => {
+    const question = document.createElement("div")
+    question.className = "nib-switcher-backdrop"
+    document.body.append(question)
+  })
+  await picked("search")
+  await app.waitForTimeout(200)
+  check((await app.locator(".nib-search").count()) === 0, "but a question that must be answered stays in front")
+  await app.evaluate(() => document.querySelector(".nib-switcher-backdrop")?.remove())
+
+  await picked("no-such-shortcut")
+  await app.evaluate(() => window.dispatchEvent(new Event("nib-shortcut")))
+  await app.waitForTimeout(200)
+  check(
+    (await app.locator(".nib-switcher-backdrop").count()) === 0,
+    "and a word it does not know, or nothing waiting, does nothing",
+  )
+  await phone.close()
+}
+
 const roadmapIs = readFileSync(ROADMAP, "utf8")
 const roadmapDrift = (() => {
   const was = roadmapWas.split("\n")

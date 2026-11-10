@@ -1,4 +1,7 @@
 <resources>
     <string name="app_name">"nib"</string>
     <string name="main_activity_title">"nib"</string>
+    <string name="shortcut_today">Today\'s note</string>
+    <string name="shortcut_new">New note</string>
+    <string name="shortcut_search">Search</string>
 </resources>

@@ -187,10 +187,66 @@ const drawn = await waitFor("the editor in the accessibility tree", 30, () => {
   const ui = Bun.spawnSync([ADB, "-s", DEVICE, "shell", "cat", UI_DUMP]).stdout.toString()
   return ui.includes('content-desc="Open a note"')
 }).then(() => true, () => false)
-Bun.spawnSync([ADB, "-s", DEVICE, "shell", "rm", "-f", UI_DUMP])
 check(drawn, "the editor has drawn")
 const crashes = adb("logcat", "-d", "-b", "crash").trim()
 check(crashes === "", "nothing in the crash log", crashes.split("\n").slice(0, 5).join("; "))
+
+// The home-screen shortcuts: what the launcher is offered, then what its
+// intent does, in the window already open and then from nothing. A launcher
+// starts a published shortcut with just this flag, FLAG_ACTIVITY_NEW_TASK.
+const SHORTCUT = (word: string) => [
+  "shell", "am", "start", "-W", "-f", "0x10000000", "-n", ACTIVITY, "-a", `${PACKAGE}.shortcut.${word}`,
+]
+const published = adb("shell", "dumpsys", "shortcut")
+const offered = ["today", "new", "search"].filter((word) =>
+  new RegExp(`id=${word}\\b[^\\n]*`).test(published.slice(published.indexOf(`Package: ${PACKAGE}`))),
+)
+check(offered.length === 3, "the launcher is offered three shortcuts", offered.join(", "))
+
+const DAY = adb("shell", "date", "+%F").trim()
+const NOTE = `/sdcard/nib/notes/Daily/${DAY}.md`
+const noteThere = () => Bun.spawnSync([ADB, "-s", DEVICE, "shell", "ls", NOTE]).exitCode === 0
+const appears = (what: string) =>
+  waitFor(what, 20, noteThere).then(() => true, () => false)
+const onScreen = () => {
+  Bun.spawnSync([ADB, "-s", DEVICE, "shell", "uiautomator", "dump", UI_DUMP])
+  return Bun.spawnSync([ADB, "-s", DEVICE, "shell", "cat", UI_DUMP]).stdout.toString()
+}
+const showsLabel = (text: string) =>
+  waitFor(text, 20, () => onScreen().includes(text)).then(() => true, () => false)
+
+const pid = () => Bun.spawnSync([ADB, "-s", DEVICE, "shell", "pidof", PACKAGE]).stdout.toString().trim()
+const before = pid()
+adb("shell", "rm", "-f", NOTE)
+adb(...SHORTCUT("today"))
+check(await appears("today's note"), "with nib open, today's shortcut writes today's note", NOTE)
+check(pid() === before, "in the same process", `${before} then ${pid()}`)
+// What only the opened panels show: the path bar always has a button called
+// "Search the vault", and an input's placeholder is not in this tree.
+adb(...SHORTCUT("search"))
+check(await showsLabel("Type to search"), "the search shortcut opens search")
+adb(...SHORTCUT("new"))
+check(await showsLabel("Create"), "the new-note shortcut asks for a name")
+check(!onScreen().includes("Type to search"), "in place of the search that was open")
+
+adb("shell", "am", "force-stop", PACKAGE)
+adb("shell", "rm", "-f", NOTE)
+adb(...SHORTCUT("today"))
+check(await appears("today's note from a cold start"), "from a cold start too")
+adb("shell", "rm", "-f", NOTE)
+
+// Recents starts a task that has gone again with the intent that began it,
+// flagged FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY. Nobody picked anything then.
+adb("shell", "am", "force-stop", PACKAGE)
+adb(
+  "shell", "am", "start", "-W", "-f", "0x10100000", "-n", ACTIVITY, "-a", `${PACKAGE}.shortcut.new`,
+)
+await showsLabel('content-desc="Open a note"')
+await sleep(4000)
+check(!onScreen().includes("Create"), "reopening from Recents does not act on the shortcut again")
+Bun.spawnSync([ADB, "-s", DEVICE, "shell", "rm", "-f", UI_DUMP])
+const crashesAfter = adb("logcat", "-d", "-b", "crash").trim()
+check(crashesAfter === "", "and still nothing in the crash log", crashesAfter.split("\n").slice(0, 5).join("; "))
 
 const shot = `${OUT}/nib.png`
 writeFileSync(shot, Bun.spawnSync([ADB, "-s", DEVICE, "exec-out", "screencap", "-p"]).stdout)

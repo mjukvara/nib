@@ -5,6 +5,11 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-11-10
+
+- On a phone, a long press on nib's icon offers today's note, a new note and
+  search. Picking one while nib is open keeps its tabs.
+
 ## 2026-11-07
 
 - On a phone, the bar along the top has undo and redo buttons, greyed out
