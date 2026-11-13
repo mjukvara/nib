@@ -3713,6 +3713,207 @@ try {
   )
 }
 
+// Replace, in the same panel: Mod-H shows its row, Enter replaces the match
+// the cursor is on and moves on, Mod-Enter replaces them all, and each is
+// one undo.
+{
+  const docText = () => page.evaluate(() => (window as any).__view.state.doc.toString() as string)
+  const countText = async () => (await page.locator(".nib-find-count").textContent()) ?? ""
+  const focused = () => page.evaluate(() => document.activeElement?.className ?? "")
+  const original = await docText()
+  const vaults = (original.match(/vault/gi) ?? []).length
+  check(vaults >= 2, "the note has matches to replace", `${vaults}`)
+
+  await page.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({ selection: { anchor: 0 }, scrollIntoView: true })
+    view.focus()
+  })
+  await page.keyboard.press("Control+f")
+  await page.waitForTimeout(200)
+  check(
+    (await page.locator(".nib-replace-row").isHidden()) === true,
+    "mod-f leaves the replace row out",
+  )
+  await page.keyboard.press("Escape")
+  await page.waitForTimeout(150)
+
+  await page.keyboard.press("Control+h")
+  await page.waitForTimeout(200)
+  check(
+    (await page.locator(".nib-replace-row").isVisible()) === true,
+    "mod-h opens find with the replace row",
+  )
+  check(
+    (await focused()).includes("nib-find-field"),
+    "with nothing to find yet, the find field has the cursor",
+  )
+  const [findBox, replaceBox] = await Promise.all([
+    page.locator(".nib-find-field").boundingBox(),
+    page.locator(".nib-replace-field").boundingBox(),
+  ])
+  check(
+    findBox !== null &&
+      replaceBox !== null &&
+      findBox.x === replaceBox.x &&
+      findBox.width === replaceBox.width &&
+      replaceBox.y > findBox.y,
+    "the replace field lines up under the find field",
+    JSON.stringify([findBox, replaceBox]),
+  )
+
+  await page.keyboard.type("vault")
+  await page.waitForTimeout(250)
+  check((await countText()).startsWith("1 of "), "typing finds as before", await countText())
+  await page.keyboard.press("Control+h")
+  await page.waitForTimeout(200)
+  check(
+    (await focused()).includes("nib-replace-field"),
+    "mod-h again, with something found, goes to the replacement",
+  )
+
+  await page.keyboard.type("tresor")
+  const selection = () =>
+    page.evaluate(() => {
+      const { from, to } = (window as any).__view.state.selection.main
+      return { from, to }
+    })
+  const on = await selection()
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(200)
+  const once = await docText()
+  check(
+    once.slice(on.from, on.from + "tresor".length) === "tresor" &&
+      (once.match(/vault/gi) ?? []).length === vaults - 1,
+    "enter replaces the match the cursor is on",
+  )
+  const next = await selection()
+  check(
+    next.from > on.from && /^vault$/i.test(once.slice(next.from, next.to)),
+    "and moves to the next one",
+    JSON.stringify(next),
+  )
+  check(
+    (await countText()).endsWith(`of ${vaults - 1}`),
+    "the count follows",
+    await countText(),
+  )
+
+  // Shift-Enter goes back, as in the find field, and replaces nothing.
+  await page.keyboard.press("Shift+Enter")
+  await page.waitForTimeout(200)
+  const back = await selection()
+  check(
+    (await docText()) === once &&
+      back.from !== next.from &&
+      /^vault$/i.test(once.slice(back.from, back.to)),
+    "shift-enter in the replacement goes back without replacing",
+    JSON.stringify(back),
+  )
+
+  // Off a match, Replace only goes to the next: nothing is replaced
+  // that has not been seen first.
+  await page.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({ selection: { anchor: 0 } })
+  })
+  await page.locator(".nib-find-button", { hasText: /^Replace$/ }).click()
+  await page.waitForTimeout(200)
+  check((await docText()) === once, "replace off a match only moves to one")
+
+  await page.locator(".nib-replace-field").focus()
+  await page.keyboard.press("Control+Enter")
+  await page.waitForTimeout(200)
+  const all = await docText()
+  check(
+    (all.match(/vault/gi) ?? []).length === 0 &&
+      (all.match(/tresor/g) ?? []).length - (original.match(/tresor/g) ?? []).length === vaults,
+    "mod-enter replaces every match",
+  )
+  check((await countText()) === "no matches", "and the count says so", await countText())
+
+  await page.locator(".nib-find-toggle").click()
+  await page.waitForTimeout(150)
+  check(
+    (await page.locator(".nib-replace-row").isHidden()) === true &&
+      (await focused()).includes("nib-find-field"),
+    "the arrow puts the replace row away",
+  )
+
+  await page.keyboard.press("Escape")
+  await page.waitForTimeout(150)
+  await page.keyboard.press("Control+z")
+  await page.waitForTimeout(150)
+  check((await docText()) === once, "one undo takes back replacing them all")
+  await page.keyboard.press("Control+z")
+  await page.waitForTimeout(150)
+  check((await docText()) === original, "and one more the first replacement")
+  check(await diskHolds(ROADMAP, original, 5000), "and the note is saved as it was")
+
+  // A selection seeds the search. A panel just opened has no replacement
+  // left from before; one already open keeps what was typed in it.
+  const selectVault = (nth: number) =>
+    page.evaluate((nth) => {
+      const view = (window as any).__view
+      const text = view.state.doc.toString() as string
+      let at = -1
+      for (let i = 0; i <= nth; i++) at = text.toLowerCase().indexOf("vault", at + 1)
+      view.dispatch({ selection: { anchor: at, head: at + 5 } })
+      view.focus()
+    }, nth)
+  const replacement = () =>
+    page.evaluate(() => {
+      return (document.querySelector(".nib-replace-field") as HTMLInputElement).value
+    })
+  await selectVault(0)
+  await page.keyboard.press("Control+h")
+  await page.waitForTimeout(200)
+  check((await replacement()) === "", "a new panel starts with no replacement", await replacement())
+  await page.keyboard.type("tresor")
+  await selectVault(1)
+  await page.keyboard.press("Control+h")
+  await page.waitForTimeout(200)
+  check(
+    (await replacement()) === "tresor" && (await focused()).includes("nib-replace-field"),
+    "an open panel keeps its replacement for the next selection",
+    await replacement(),
+  )
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(200)
+  const reseeded = await docText()
+  check(
+    (reseeded.match(/vault/gi) ?? []).length === vaults - 1 &&
+      reseeded.includes("tresor"),
+    "and replaces with it",
+  )
+  await page.keyboard.press("Escape")
+  await page.waitForTimeout(150)
+  await page.keyboard.press("Control+z")
+  await page.waitForTimeout(150)
+  check((await docText()) === original, "one undo puts that back")
+  check(await diskHolds(ROADMAP, original, 5000), "and the note is saved as it was again")
+
+  // The editor still holds that search and replacement after the panel
+  // closed; a panel opened again shows neither, so it uses neither.
+  await page.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({ selection: { anchor: 0 } })
+    view.focus()
+  })
+  await page.keyboard.press("Control+h")
+  await page.waitForTimeout(200)
+  await page.locator(".nib-replace-field").focus()
+  await page.keyboard.press("Enter")
+  await page.keyboard.press("Control+Enter")
+  await page.waitForTimeout(200)
+  check(
+    (await docText()) === original,
+    "a panel opened again replaces nothing it does not show",
+  )
+  await page.keyboard.press("Escape")
+  await page.waitForTimeout(150)
+}
+
 // A phone-shaped window. The tree cannot take a third of the screen there,
 // so it stops pushing the note aside and slides over it instead.
 {

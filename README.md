@@ -46,6 +46,7 @@ point: everything else is kept small and out of its way.
 | `Mod-N` | a new note, in the folder the one open is in |
 | `Mod-D` | today's note, `Daily/2026-09-26.md` |
 | `Mod-F` | find in the note showing; `Enter` and `Shift-Enter` walk the matches |
+| `Mod-H` | find and replace in the note showing; `Enter` replaces the match the cursor is on and moves to the next, `Mod-Enter` replaces them all |
 | `Mod-Shift-F` | search the vault; a hit opens its note at its line |
 | `Mod-B`, `Mod-I` | bold and italic, on the selection or at the cursor |
 | `Mod-Shift-B` | show or hide the file tree |

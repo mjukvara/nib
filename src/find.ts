@@ -13,6 +13,10 @@
  * so that it looks like the rest of the app rather than like CodeMirror's
  * default, and the smart case, so that the two searches in this app agree
  * about what a capital letter means.
+ *
+ * Replacing is a second row of the same panel, there when asked for: on
+ * `Mod-H`, or the arrow at the panel's left. The matching stays the find
+ * row's, so what is replaced is exactly what is highlighted.
  */
 
 import {
@@ -20,7 +24,10 @@ import {
   closeSearchPanel,
   findNext,
   findPrevious,
+  getSearchQuery,
   openSearchPanel,
+  replaceAll,
+  replaceNext,
   search,
   searchPanelOpen,
   setSearchQuery,
@@ -45,8 +52,8 @@ const COUNT_LIMIT = 500
  * searches in one app that disagreed about that would be worse than either
  * rule on its own.
  */
-function queryFor(text: string): SearchQuery {
-  return new SearchQuery({ search: text, caseSensitive: /[A-Z]/.test(text) })
+function queryFor(text: string, replace = ""): SearchQuery {
+  return new SearchQuery({ search: text, caseSensitive: /[A-Z]/.test(text), replace })
 }
 
 interface Count {
@@ -98,6 +105,14 @@ function jump(view: EditorView, query: SearchQuery, from: number) {
   })
 }
 
+/** What `openFind` needs of a panel that is already open. */
+interface FindPanel {
+  seed(text: string): void
+  showReplace(): void
+}
+
+const panels = new WeakMap<EditorView, FindPanel>()
+
 function findPanel(view: EditorView): Panel {
   const dom = document.createElement("div")
   dom.className = "nib-find"
@@ -109,6 +124,11 @@ function findPanel(view: EditorView): Panel {
   // How CodeMirror's `openSearchPanel` finds the field to focus when the
   // panel is already open, which is what pressing the shortcut again does.
   field.setAttribute("main-field", "true")
+
+  const replaceField = document.createElement("input")
+  replaceField.className = "nib-replace-field"
+  replaceField.placeholder = "Replace with…"
+  replaceField.spellcheck = false
 
   const count = document.createElement("span")
   count.className = "nib-find-count"
@@ -129,8 +149,11 @@ function findPanel(view: EditorView): Panel {
     return element
   }
 
+  /** The query both fields describe, as the editor is to search for it. */
+  const current = () => queryFor(field.value, replaceField.value)
+
   function show() {
-    const query = queryFor(field.value)
+    const query = current()
     if (!query.valid) {
       count.textContent = ""
       return
@@ -140,8 +163,68 @@ function findPanel(view: EditorView): Panel {
     count.textContent = total === 0 ? "no matches" : at === null ? many : `${at} of ${many}`
   }
 
+  /**
+   * Hand the editor the query the fields show before acting on it. CodeMirror
+   * keeps its last query when the panel closes, and a panel opened again
+   * starts empty, so without this Enter could replace with text not shown.
+   */
+  function sync() {
+    const query = current()
+    if (!query.eq(getSearchQuery(view.state))) {
+      view.dispatch({ effects: setSearchQuery.of(query) })
+    }
+  }
+
   function step(move: (view: EditorView) => boolean) {
+    sync()
     move(view)
+    show()
+  }
+
+  // The rows are a grid, so that the two fields line up and are as wide as
+  // each other, and the replace row is hidden rather than built on demand,
+  // so what was typed into it is still there when it comes back.
+  const findRow = document.createElement("div")
+  findRow.className = "nib-find-row"
+  const replaceRow = document.createElement("div")
+  replaceRow.className = "nib-find-row nib-replace-row"
+  replaceRow.hidden = true
+
+  const toggle = button("▸", "Replace (Mod-H)", () => {
+    if (replaceRow.hidden) showReplace()
+    else {
+      replaceRow.hidden = true
+      toggle.textContent = "▸"
+      field.focus()
+    }
+  })
+  toggle.classList.add("nib-find-toggle")
+
+  function showReplace() {
+    replaceRow.hidden = false
+    toggle.textContent = "▾"
+    // Into the field still to be filled: with something already being
+    // found, that is the replacement.
+    const into = field.value ? replaceField : field
+    into.focus()
+    into.select()
+  }
+
+  /**
+   * Replace the match the cursor is on and move to the next, or, when the
+   * cursor is not on one, only move to it -- so that what is about to be
+   * replaced has always been seen first.
+   */
+  function replaceOne() {
+    sync()
+    replaceNext(view)
+    show()
+  }
+
+  function replaceEvery() {
+    // One transaction, so one undo puts every match back.
+    sync()
+    replaceAll(view)
     show()
   }
 
@@ -151,7 +234,7 @@ function findPanel(view: EditorView): Panel {
   }
 
   field.addEventListener("input", () => {
-    const query = queryFor(field.value)
+    const query = current()
     view.dispatch({ effects: setSearchQuery.of(query) })
     jump(view, query, anchor)
     show()
@@ -165,14 +248,64 @@ function findPanel(view: EditorView): Panel {
       dismiss()
     }
   })
+  replaceField.addEventListener("input", () => {
+    view.dispatch({ effects: setSearchQuery.of(current()) })
+  })
+  replaceField.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault()
+      replaceEvery()
+    } else if (event.key === "Enter" && event.shiftKey) {
+      // Back, as in the find field; there is nothing to replace backwards.
+      event.preventDefault()
+      step(findPrevious)
+    } else if (event.key === "Enter") {
+      event.preventDefault()
+      replaceOne()
+    } else if (event.key === "Escape") {
+      event.preventDefault()
+      dismiss()
+    }
+  })
 
-  dom.append(
+  const controls = (...children: HTMLElement[]) => {
+    const group = document.createElement("div")
+    group.className = "nib-find-controls"
+    group.append(...children)
+    return group
+  }
+  findRow.append(
+    toggle,
     field,
-    count,
-    button("‹", "Previous match (Shift-Enter)", () => step(findPrevious)),
-    button("›", "Next match (Enter)", () => step(findNext)),
-    button("✕", "Close (Escape)", dismiss),
+    controls(
+      count,
+      button("‹", "Previous match (Shift-Enter)", () => step(findPrevious)),
+      button("›", "Next match (Enter)", () => step(findNext)),
+      button("✕", "Close (Escape)", dismiss),
+    ),
   )
+  const spacer = document.createElement("span")
+  replaceRow.append(
+    spacer,
+    replaceField,
+    controls(
+      button("Replace", "Replace this match and go to the next (Enter)", replaceOne),
+      button("All", "Replace every match (Mod-Enter)", replaceEvery),
+    ),
+  )
+  dom.append(findRow, replaceRow)
+
+  panels.set(view, {
+    seed(text) {
+      field.value = text
+      field.select()
+      // What the fields show is what is searched for and put in: the
+      // replacement typed in an open panel stays for the next search, and
+      // a panel just opened has none.
+      view.dispatch({ effects: setSearchQuery.of(current()) })
+    },
+    showReplace,
+  })
 
   return {
     dom,
@@ -182,6 +315,9 @@ function findPanel(view: EditorView): Panel {
       field.focus()
       field.select()
       show()
+    },
+    destroy() {
+      panels.delete(view)
     },
     update(update) {
       // The count is of what the note says now and where in it the cursor
@@ -194,12 +330,14 @@ function findPanel(view: EditorView): Panel {
 /**
  * Find in the note, on the shortcut every editor uses for it.
  *
+ * `withReplace` is `Mod-H`: the same, with the replace row showing.
+ *
  * Opens the panel, or focuses the field again when it is already open --
  * which is CodeMirror's own behaviour, and why the field is marked for it.
  * A selection inside one line is what was meant to be searched for, so it
  * starts the search rather than being typed out again.
  */
-export function openFind(view: EditorView) {
+export function openFind(view: EditorView, withReplace = false) {
   const selected = view.state.selection.main
   const oneLine =
     !selected.empty &&
@@ -207,14 +345,13 @@ export function openFind(view: EditorView) {
   const seed = oneLine ? view.state.sliceDoc(selected.from, selected.to) : null
 
   openSearchPanel(view)
+  const panel = panels.get(view)
   if (seed) {
-    const field = view.dom.querySelector<HTMLInputElement>(".nib-find-field")
-    if (field) {
-      field.value = seed
-      field.select()
-    }
-    view.dispatch({ effects: setSearchQuery.of(queryFor(seed)) })
+    // CodeMirror has just made a query of the selection with no
+    // replacement, even when the panel shows one; the panel puts its own.
+    panel?.seed(seed)
   }
+  if (withReplace) panel?.showReplace()
 }
 
 /** The find panel, and the one key that reaches it from the note. */

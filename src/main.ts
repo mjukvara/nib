@@ -1333,6 +1333,9 @@ async function main() {
       // for the browser to find.
       if (event.shiftKey) openSearch({ onOpen: openAt, onClose: backToNote })
       else openFind(view)
+    } else if (key === "h" && !event.shiftKey) {
+      event.preventDefault()
+      openFind(view, true)
     }
   })
 

@@ -7,6 +7,9 @@ line along.
 
 ## 2026-11-13
 
+- `Mod-H`, or the arrow at the left of the find panel, replaces in the
+  note: `Enter` replaces the match the cursor is on and moves to the next,
+  `Mod-Enter` replaces every match, and one undo takes either back.
 - On a phone, bold, italic, strikethrough, code, undo and redo are in a bar
   on top of the keyboard while the cursor is in the note, instead of in the
   bar under the tabs, and the marks are there with nothing selected too.

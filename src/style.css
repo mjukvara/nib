@@ -1022,14 +1022,25 @@ body.nib-with-sidebar #tabs { left: var(--sidebar-width); padding-left: 0.35rem;
 .cm-panels-top { border-bottom: 1px solid var(--rule); }
 
 .nib-find {
-  display: flex;
+  display: grid;
+  /* The arrow, the field, then the row's buttons. One grid for both rows,
+     so the find and replace fields start and end in the same place. */
+  grid-template-columns: auto 1fr auto;
   align-items: center;
-  gap: 0.4rem;
+  gap: 0.35rem 0.4rem;
   padding: 0.35rem 0.5rem;
   font-family: var(--font-ui);
 }
+.nib-find-row { display: contents; }
+/* A class setting `display` outranks the browser's `[hidden]`. */
+.nib-find-row[hidden] { display: none; }
+.nib-find-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+}
 
-.nib-find-field {
+.nib-find-field, .nib-replace-field {
   flex: 1;
   min-width: 0;
   border: 1px solid var(--rule);
@@ -1041,7 +1052,7 @@ body.nib-with-sidebar #tabs { left: var(--sidebar-width); padding-left: 0.35rem;
   padding: 0.3rem 0.5rem;
   outline: none;
 }
-.nib-find-field:focus { border-color: var(--accent); }
+.nib-find-field:focus, .nib-replace-field:focus { border-color: var(--accent); }
 
 .nib-find-count {
   flex: none;
@@ -1066,6 +1077,7 @@ body.nib-with-sidebar #tabs { left: var(--sidebar-width); padding-left: 0.35rem;
   cursor: pointer;
 }
 .nib-find-button:hover { background: var(--code-bg); color: var(--fg); }
+.nib-find-toggle { font-size: 12px; width: 1.4rem; }
 
 /* Every match, and the one the cursor is on. The selection colour is what
    the note already uses for text that has been picked out, so the match
