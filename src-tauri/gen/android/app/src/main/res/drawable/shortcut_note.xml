@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A page with lines of text: one note pinned to the home screen, drawn as nib's
+     other shortcuts are, on a disc. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M24,0a24,24 0 1,0 0,48a24,24 0 1,0 0,-48z" />
+    <group
+        android:scaleX="1.5"
+        android:scaleY="1.5"
+        android:translateX="12"
+        android:translateY="12">
+        <path
+            android:pathData="M4,2.4h5l3,3v7.2a1,1 0 0 1 -1,1H4a1,1 0 0 1 -1,-1V3.4a1,1 0 0 1 1,-1z"
+            android:strokeColor="#FF333333"
+            android:strokeWidth="1.4"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+        <path
+            android:pathData="M5.5,7.5h4M5.5,10h4"
+            android:strokeColor="#FF333333"
+            android:strokeWidth="1.4"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round" />
+    </group>
+</vector>

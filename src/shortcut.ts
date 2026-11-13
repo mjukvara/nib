@@ -1,5 +1,6 @@
 /**
- * The home-screen shortcuts on Android: a long press on nib's icon.
+ * The home-screen shortcuts on Android: a long press on nib's icon, and a
+ * note pinned to the home screen.
  *
  * The app holds the one that was picked until the page takes it, so a
  * shortcut that started the app waits for the editor, and one picked while
@@ -8,16 +9,26 @@
  */
 declare global {
   interface Window {
-    nibAndroid?: { takeShortcut(): string | null }
+    nibAndroid?: {
+      /** A word, or `note:` and a pinned note's path. */
+      takeShortcut(): string | null
+      canPinNotes?(): boolean
+      /** Whether the launcher was asked; it asks the user in turn. */
+      pinNote?(path: string, title: string): boolean
+    }
   }
 }
 
-export function followShortcuts(actions: Record<string, () => void>) {
+export function followShortcuts(actions: Record<string, (argument: string) => void>) {
   const bridge = window.nibAndroid
   if (!bridge) return
   const take = () => {
-    const action = actions[bridge.takeShortcut() ?? ""]
-    if (action && clearPanels()) action()
+    const taken = bridge.takeShortcut() ?? ""
+    // Only the first colon: a note's path can hold more.
+    const colon = taken.indexOf(":")
+    const word = colon < 0 ? taken : taken.slice(0, colon)
+    const action = Object.hasOwn(actions, word) ? actions[word] : undefined
+    if (action && clearPanels()) action(colon < 0 ? "" : taken.slice(colon + 1))
   }
   window.addEventListener("nib-shortcut", take)
   take()
@@ -33,4 +44,13 @@ function clearPanels(): boolean {
   const open = () => document.querySelectorAll(".nib-switcher-backdrop")
   open().forEach((backdrop) => backdrop.dispatchEvent(new MouseEvent("mousedown")))
   return open().length === 0
+}
+
+/** Whether a note can be put on the home screen here: Android, with a launcher that takes it. */
+export function canPinNotes(): boolean {
+  return window.nibAndroid?.canPinNotes?.() ?? false
+}
+
+export function pinNote(path: string, title: string): boolean {
+  return window.nibAndroid?.pinNote?.(path, title) ?? false
 }

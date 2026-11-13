@@ -1,5 +1,6 @@
 package org.dlon.nib
 
+import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.pm.ShortcutInfo
@@ -16,15 +17,61 @@ import androidx.activity.enableEdgeToEdge
 import java.util.concurrent.atomic.AtomicReference
 
 /**
- * What the page asks for the home-screen shortcut waiting for it.
+ * What the page asks of the app: the home-screen shortcut waiting for it,
+ * and a note pinned to the home screen.
  *
  * The page asks rather than being told, so that a shortcut which started the
  * app waits until the editor is there to act on it. Taking it clears it: the
  * page calls this from a thread of the webview's, hence the atomic.
  */
-class ShortcutBridge(private val waiting: AtomicReference<String?>) {
+class ShortcutBridge(
+  private val waiting: AtomicReference<String?>,
+  private val pins: NotePins,
+) {
   @JavascriptInterface
   fun takeShortcut(): String? = waiting.getAndSet(null)
+
+  @JavascriptInterface
+  fun canPinNotes(): Boolean = pins.supported()
+
+  @JavascriptInterface
+  fun pinNote(path: String, title: String): Boolean = pins.request(path, title)
+}
+
+/**
+ * One note on the home screen, which opens it.
+ *
+ * Android asks the launcher, and the launcher asks the user, so this only
+ * says whether the question was put. The shortcut names the note by its
+ * path, so one pinned before a rename still opens the old path.
+ */
+class NotePins(private val activity: Activity) {
+  fun supported(): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+      activity.getSystemService(ShortcutManager::class.java).isRequestPinShortcutSupported
+
+  fun request(path: String, title: String): Boolean {
+    if (!supported() || path.isEmpty()) return false
+    val shortcut = ShortcutInfo.Builder(activity, NOTE_PREFIX + path)
+      .setShortLabel(title.ifEmpty { path })
+      .setLongLabel(path)
+      .setIcon(Icon.createWithResource(activity, R.drawable.shortcut_note))
+      .setIntent(
+        Intent(activity, MainActivity::class.java)
+          .setAction(MainActivity.SHORTCUT_ACTION + NOTE)
+          .putExtra(NOTE_PATH, path)
+      )
+      .build()
+    return activity.getSystemService(ShortcutManager::class.java).requestPinShortcut(shortcut, null)
+  }
+
+  companion object {
+    /** The word a pinned note's intent carries, beside the note's path. */
+    const val NOTE = "note"
+    const val NOTE_PATH = "org.dlon.nib.note"
+    /** Its id: a note pinned twice is one shortcut, not two. */
+    const val NOTE_PREFIX = "note:"
+  }
 }
 
 class MainActivity : TauriActivity() {
@@ -43,7 +90,7 @@ class MainActivity : TauriActivity() {
 
   override fun onWebViewCreate(webView: WebView) {
     page = webView
-    webView.addJavascriptInterface(ShortcutBridge(waitingShortcut), "nibAndroid")
+    webView.addJavascriptInterface(ShortcutBridge(waitingShortcut, NotePins(this)), "nibAndroid")
   }
 
   override fun onNewIntent(intent: Intent) {
@@ -54,18 +101,24 @@ class MainActivity : TauriActivity() {
   }
 
   /**
-   * The shortcut an intent is a fresh pick of, if any.
+   * The shortcut an intent is a fresh pick of, if any: one of the three
+   * words, or `note:` and the path of a note pinned to the home screen.
    *
    * Recents starts a task that has gone again with the intent that began it,
    * flagged as coming from history, so a shortcut that started nib would
    * otherwise be acted on again each time.
    */
-  private fun shortcutIn(intent: Intent?): String? =
-    intent
-      ?.takeIf { (it.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) == 0 }
-      ?.action?.removePrefix(SHORTCUT_ACTION)?.takeIf { word ->
-        SHORTCUTS.any { it.word == word }
-      }
+  private fun shortcutIn(intent: Intent?): String? {
+    if (intent == null) return null
+    if ((intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY) != 0) return null
+    val word = intent.action?.takeIf { it.startsWith(SHORTCUT_ACTION) }
+      ?.removePrefix(SHORTCUT_ACTION) ?: return null
+    if (word == NotePins.NOTE) {
+      val path = intent.getStringExtra(NotePins.NOTE_PATH)
+      return if (path.isNullOrEmpty()) null else NotePins.NOTE_PREFIX + path
+    }
+    return word.takeIf { SHORTCUTS.any { it.word == word } }
+  }
 
   /**
    * Offer today's note, a new note and search on a long press of the icon.
@@ -127,10 +180,10 @@ class MainActivity : TauriActivity() {
 
   private class Shortcut(val word: String, val label: Int, val icon: Int)
 
-  private companion object {
-    const val ASKED_FOR_ALL_FILES = "asked-for-all-files"
+  companion object {
+    private const val ASKED_FOR_ALL_FILES = "asked-for-all-files"
     const val SHORTCUT_ACTION = "org.dlon.nib.shortcut."
-    val SHORTCUTS = listOf(
+    private val SHORTCUTS = listOf(
       Shortcut("today", R.string.shortcut_today, R.drawable.shortcut_today),
       Shortcut("new", R.string.shortcut_new, R.drawable.shortcut_new),
       Shortcut("search", R.string.shortcut_search, R.drawable.shortcut_search),

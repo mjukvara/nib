@@ -229,6 +229,19 @@ adb(...SHORTCUT("new"))
 check(await showsLabel("Create"), "the new-note shortcut asks for a name")
 check(!onScreen().includes("Type to search"), "in place of the search that was open")
 
+// A note pinned to the home screen: its intent names the note by its path.
+// The launcher's own question, which pins it, is not driven here.
+const PINNED = "pinned check"
+const PINNED_FILE = `/sdcard/nib/notes/${PINNED}.md`
+adb("shell", "sh", "-c", `'echo pinned > "${PINNED_FILE}"'`)
+const pinned = (path: string) => [...SHORTCUT("note"), "--es", `${PACKAGE}.note`, `'${path}'`]
+await sleep(1500)
+adb(...pinned(`${PINNED}.md`))
+check(await showsLabel(`text="${PINNED}"`), "a pinned note's shortcut opens that note")
+adb(...pinned("gone since pinned.md"))
+check(await showsLabel("gone since pinned.md is not in the vault any more"), "and one whose note has gone says so")
+adb("shell", "rm", "-f", `"${PINNED_FILE}"`)
+
 adb("shell", "am", "force-stop", PACKAGE)
 adb("shell", "rm", "-f", NOTE)
 adb(...SHORTCUT("today"))

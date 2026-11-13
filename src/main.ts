@@ -25,7 +25,7 @@ import {
 } from "./notes"
 import { positionRenamed, restorePosition, savePosition } from "./position"
 import { openSearch } from "./search"
-import { followShortcuts } from "./shortcut"
+import { canPinNotes, followShortcuts, pinNote } from "./shortcut"
 import { findInNote, openFind } from "./find"
 import {
   applySidebarLayout,
@@ -544,8 +544,40 @@ function noteMenu(paths: string[], x: number, y: number) {
         ]
       : []),
     { label: "Move to…", run: () => void moveFromMenu([path]) },
+    // Asked each time the menu opens: the launcher can change while nib runs.
+    ...(canPinNotes() ? [{ label: "Add to home screen", run: () => pinToHome(path) }] : []),
     { label: "Delete", destructive: true, run: () => void removeNotes([path]) },
   ])
+}
+
+/**
+ * Ask Android to put the note on the home screen. The launcher shows its
+ * own question, so nothing more is said here unless it could not be asked.
+ */
+function pinToHome(path: string) {
+  if (!pinNote(path, titleOf(path))) status("the home screen did not take the note", "error")
+}
+
+/**
+ * Open the note a pinned shortcut names. The shortcut keeps the path it was
+ * pinned with, so the note may have been renamed or deleted since; then say
+ * so, rather than open an empty note under the old name.
+ *
+ * Asking for the note itself rather than walking the vault: on a phone's
+ * storage a walk takes seconds, and every tap on the icon would wait for it.
+ */
+async function openPinned(path: string) {
+  let found = states.has(path)
+  if (!found) {
+    try {
+      found = (await loadNote(path)).text !== null
+    } catch (err) {
+      status(String(err), "error")
+      return
+    }
+  }
+  if (found) openNote(path)
+  else status(`${path} is not in the vault any more`, "error")
 }
 
 /** How the palette names the vault's root among the folders to move to. */
@@ -1441,6 +1473,7 @@ async function main() {
     today: () => void openDailyNote(),
     new: () => void newNoteIn(folderOf(currentNote)),
     search: () => openSearch({ onOpen: openAt, onClose: backToNote }),
+    note: (path) => void openPinned(path),
   })
 }
 

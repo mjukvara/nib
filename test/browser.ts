@@ -4571,6 +4571,11 @@ try {
         w.__shortcut = null
         return taken
       },
+      canPinNotes: () => w.__canPin ?? true,
+      pinNote(path: string, title: string) {
+        w.__pinned = [path, title]
+        return true
+      },
     }
   })
   const app = await phone.newPage()
@@ -4635,6 +4640,66 @@ try {
   await app.waitForTimeout(200)
   check((await app.locator(".nib-search").count()) === 0, "but a question that must be answered stays in front")
   await app.evaluate(() => document.querySelector(".nib-switcher-backdrop")?.remove())
+
+  // A note pinned to the home screen: the tree's menu asks the app, and the
+  // shortcut the app hands back names the note by its path.
+  // On a phone the tree is drawn only while it is shown.
+  const treeButton = app.locator('button[title^="Show the file tree"], button[title^="Hide the file tree"]').first()
+  if (!(await app.locator(".nib-tree-pane .nib-tree-file").count())) await treeButton.click().catch(() => {})
+  const menuOnNote = async (path: string) => {
+    await app.evaluate((p) => {
+      const row = [...document.querySelectorAll<HTMLElement>(".nib-tree-pane .nib-tree-file")].find((r) => r.dataset.path === p)
+      row?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 50, clientY: 200 }))
+    }, path)
+    await app.locator(".nib-menu-item").first().waitFor({ timeout: 3000 }).catch(() => {})
+    return app.locator(".nib-menu-item").allTextContents()
+  }
+  const offeredPin = await menuOnNote("Other ideas.md")
+  check(
+    offeredPin.join(",") === "Duplicate,Rename,Move to…,Add to home screen,Delete",
+    "a note's menu offers to add it to the home screen where the app can pin",
+    JSON.stringify(offeredPin),
+  )
+  await app.locator(".nib-menu-item", { hasText: "Add to home screen" }).click().catch(() => {})
+  check(
+    JSON.stringify(await app.evaluate(() => (window as any).__pinned)) === JSON.stringify(["Other ideas.md", "Other ideas"]),
+    "and asks the app to pin it by its path, under its title",
+    JSON.stringify(await app.evaluate(() => (window as any).__pinned)),
+  )
+  await app.evaluate(() => ((window as any).__canPin = false))
+  const withoutPin = await menuOnNote("Other ideas.md")
+  check(!withoutPin.includes("Add to home screen"), "but not where the launcher cannot pin", JSON.stringify(withoutPin))
+  await app.keyboard.press("Escape")
+  await app.locator(".nib-menu-item").first().waitFor({ state: "detached", timeout: 3000 }).catch(() => {})
+  if (await app.locator(".nib-tree-pane .nib-tree-file").count()) await treeButton.click().catch(() => {})
+
+  // The vault's walk takes seconds on a phone, so a pinned note must not wait
+  // for one: walks are held until the note is checked.
+  let holding = true
+  let release = () => {}
+  const released = new Promise<void>((resolve) => (release = resolve))
+  await app.route("**/api/index", async (route) => {
+    if (holding) await released
+    await route.continue()
+  })
+  await picked("note:Other ideas.md")
+  await app.waitForFunction(() => decodeURIComponent(location.hash.slice(1)) === "Other ideas.md", null, { timeout: 5000 }).catch(() => {})
+  check(
+    decodeURIComponent(app.url().split("#")[1] ?? "") === "Other ideas.md",
+    "a pinned note's shortcut opens that note, without waiting for a walk of the vault",
+    app.url(),
+  )
+  holding = false
+  release()
+  const wasShowing = app.url()
+  await picked("note:Gone: since pinned.md")
+  await app.waitForFunction(() => document.querySelector("#status")?.textContent?.includes("not in the vault"), null, { timeout: 5000 }).catch(() => {})
+  check(
+    app.url() === wasShowing &&
+      ((await app.locator("#status").textContent()) ?? "").includes("Gone: since pinned.md is not in the vault any more"),
+    "and one whose note has gone says so, rather than open an empty note",
+    `${app.url()} ${await app.locator("#status").textContent()}`,
+  )
 
   await picked("no-such-shortcut")
   await app.evaluate(() => window.dispatchEvent(new Event("nib-shortcut")))

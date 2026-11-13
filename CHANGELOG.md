@@ -5,6 +5,12 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-11-13
+
+- On a phone, a note's menu in the tree has "Add to home screen", where the
+  launcher can pin shortcuts. Tapping the pinned note opens it in nib; if it
+  has been renamed or deleted since, nib says so instead.
+
 ## 2026-11-10
 
 - On a phone, a long press on nib's icon offers today's note, a new note and
