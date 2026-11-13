@@ -14,11 +14,13 @@ import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import java.util.concurrent.atomic.AtomicReference
 
 /**
  * What the page asks of the app: the home-screen shortcut waiting for it,
- * and a note pinned to the home screen.
+ * a note pinned to the home screen, and how much of it the keyboard covers.
  *
  * The page asks rather than being told, so that a shortcut which started the
  * app waits until the editor is there to act on it. Taking it clears it: the
@@ -27,6 +29,7 @@ import java.util.concurrent.atomic.AtomicReference
 class ShortcutBridge(
   private val waiting: AtomicReference<String?>,
   private val pins: NotePins,
+  private val keyboard: KeyboardWatch,
 ) {
   @JavascriptInterface
   fun takeShortcut(): String? = waiting.getAndSet(null)
@@ -36,6 +39,9 @@ class ShortcutBridge(
 
   @JavascriptInterface
   fun pinNote(path: String, title: String): Boolean = pins.request(path, title)
+
+  @JavascriptInterface
+  fun keyboard(): Int = keyboard.covered
 }
 
 /**
@@ -74,6 +80,53 @@ class NotePins(private val activity: Activity) {
   }
 }
 
+/**
+ * Tell the page how much of it the on-screen keyboard covers, in CSS pixels.
+ *
+ * The window is drawn edge to edge, so the keyboard is laid over the webview
+ * rather than shrinking it, and the page has no way of its own to know how
+ * tall it is. Its typing keys sit on top of it (`keybar.ts`), so the page is
+ * told each time that changes, as a `nib-keyboard` event.
+ *
+ * What is sent is the overlap with the webview rather than the keyboard's
+ * height, so a webview that is shrunk for the keyboard after all is told
+ * only about what is still under it.
+ *
+ * Only a change is sent, so a page loaded afresh while the keyboard is up
+ * would not hear of it; it asks for `covered` once instead, through the
+ * bridge, from a thread of the webview's.
+ */
+class KeyboardWatch(private val webView: WebView) {
+  private var keyboard = 0
+  @Volatile var covered = 0
+    private set
+
+  fun start() {
+    ViewCompat.setOnApplyWindowInsetsListener(webView) { view, insets ->
+      keyboard = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
+      send()
+      // The webview still gets every inset, for the page's safe areas.
+      ViewCompat.onApplyWindowInsets(view, insets)
+    }
+    // Where the webview ends can move after the insets do.
+    webView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> send() }
+  }
+
+  private fun send() {
+    val place = IntArray(2)
+    webView.getLocationInWindow(place)
+    val belowWebView = webView.rootView.height - (place[1] + webView.height)
+    val over = maxOf(0, keyboard - belowWebView)
+    val css = Math.round(over / webView.resources.displayMetrics.density)
+    if (css == covered) return
+    covered = css
+    webView.evaluateJavascript(
+      "dispatchEvent(new CustomEvent('nib-keyboard', { detail: $css }))",
+      null,
+    )
+  }
+}
+
 class MainActivity : TauriActivity() {
   private val waitingShortcut = AtomicReference<String?>(null)
   private var page: WebView? = null
@@ -90,7 +143,9 @@ class MainActivity : TauriActivity() {
 
   override fun onWebViewCreate(webView: WebView) {
     page = webView
-    webView.addJavascriptInterface(ShortcutBridge(waitingShortcut, NotePins(this)), "nibAndroid")
+    val keyboard = KeyboardWatch(webView)
+    webView.addJavascriptInterface(ShortcutBridge(waitingShortcut, NotePins(this), keyboard), "nibAndroid")
+    keyboard.start()
   }
 
   override fun onNewIntent(intent: Intent) {

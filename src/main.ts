@@ -42,7 +42,8 @@ import { describeStall, watchForStalls } from "./stall"
 import { askText, chooseAction, confirmAction, openMenu } from "./menu"
 import { rewriteWikiLinks } from "./rewrite"
 import { mountTabs, openTabs, showTabs } from "./tabs"
-import { mountPath, showFormatting, showHistory, showModified, showPath } from "./path"
+import { mountPath, showModified, showPath } from "./path"
+import { keyBarMargin, mountKeyBar, showHistory, showKeyBar } from "./keybar"
 import { dailyNote } from "./daily"
 import { focusTitle, mountTitle, showTitle } from "./title"
 import { openSwitcher } from "./switcher"
@@ -1175,11 +1176,9 @@ function buildState(doc: string) {
         const typed = !update.transactions.some((tr) => tr.annotation(fromDisk))
         if (update.docChanged && typed) scheduleSave(currentNote, update.state.doc.toString())
         if (update.selectionSet && loadedNote !== null) savePosition(loadedNote, update.view)
-        // The mark buttons are worth having only while there is something
-        // to mark. On a desktop there are no buttons and this does nothing.
-        if (update.selectionSet || update.docChanged) {
-          showFormatting(update.state.selection.ranges.some((range) => !range.empty))
-        }
+        // The typing keys are on the keyboard while the note has the
+        // cursor. On a desktop there is no such bar and this does nothing.
+        if (update.focusChanged) showKeyBar(update.view.hasFocus)
         // Every transaction, since opening a note replaces the history and
         // is followed by one. Two numbers read, and the buttons are touched
         // only when one of them crosses zero.
@@ -1187,6 +1186,9 @@ function buildState(doc: string) {
           showHistory(undoDepth(update.state) > 0, redoDepth(update.state) > 0)
         }
       }),
+      // A line scrolled into view should not end up behind the keyboard,
+      // which the page is drawn under rather than shrunk by.
+      EditorView.scrollMargins.of(keyBarMargin),
       // markdown() installs its Enter binding at high precedence, so leaving
       // a list, and continuing one without blank lines, have to sit above that.
       Prec.highest(keymap.of([emptyItemOutdent, continueListItem])),
@@ -1346,14 +1348,10 @@ async function main() {
     onDaily: () => void openDailyNote(),
     onPalette: () => void showSwitcher(),
     onSearch: () => openSearch({ onOpen: openAt, onClose: backToNote }),
-    onFormat: (mark: MarkName) => {
-      toggleMark(MARKS[mark])(view)
-      // The selection is still there and still the point: typing carries on
-      // inside what was just marked.
-      view.focus()
-    },
-    // Not focused: the change shows where it happened, and the keyboard
-    // comes up only if it was up already.
+  })
+  // Only shown while the note has the cursor, which the buttons leave there.
+  mountKeyBar({
+    onFormat: (mark: MarkName) => void toggleMark(MARKS[mark])(view),
     onUndo: () => void undo(view),
     onRedo: () => void redo(view),
   })

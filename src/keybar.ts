@@ -1,0 +1,131 @@
+import type { EditorView } from "@codemirror/view"
+import { android } from "./backend"
+import type { MarkName } from "./format"
+import { iconButton } from "./path"
+
+/**
+ * The phone's typing keys, on top of its keyboard.
+ *
+ * An app cannot add keys to the keyboard itself, so this is the nearest
+ * thing: a row that sits on the keyboard's top edge while the cursor is in
+ * the note, where the thumbs already are, instead of up in the path bar.
+ * It holds what is a key everywhere else and is only worth having while
+ * typing: the inline marks, undo and redo.
+ *
+ * It shows while the note has the cursor rather than while the keyboard is
+ * up, which Android does not say directly: with the keyboard put away by
+ * the back gesture the cursor stays, and so does the bar, at the bottom of
+ * the screen, where an undo of what was just typed is still one tap away.
+ *
+ * How much of the page the keyboard covers comes from two places. The app
+ * draws edge to edge, so the keyboard is laid over the webview rather than
+ * shrinking it, and only Android knows its height: `MainActivity` sends it
+ * as a `nib-keyboard` event. A phone's browser shrinks the visual viewport
+ * instead, which is the other half. The larger of the two is used, so a
+ * webview that one day does both is not counted twice.
+ */
+
+interface Options {
+  /** Put a mark on the selection, or take it off again. */
+  onFormat: (mark: MarkName) => void
+  /** Undo the last change, which is `Mod-Z` where there are keys. */
+  onUndo: () => void
+  /** Redo what was undone, which is `Mod-Shift-Z` where there are keys. */
+  onRedo: () => void
+}
+
+let bar: HTMLElement | null = null
+let undoButton: HTMLButtonElement | null = null
+let redoButton: HTMLButtonElement | null = null
+/** In CSS pixels, as the app last said. */
+let fromApp = 0
+let covered = 0
+
+function markButton(mark: MarkName, label: string, title: string, run: () => void) {
+  const button = document.createElement("button")
+  button.type = "button"
+  button.className = `nib-path-button is-${mark}`
+  button.textContent = label
+  button.title = title
+  button.setAttribute("aria-label", title)
+  button.addEventListener("click", run)
+  return button
+}
+
+/** What the keyboard covers of the page's bottom, in CSS pixels. */
+function measure() {
+  const viewport = window.visualViewport
+  const fromViewport = viewport
+    ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
+    : 0
+  const next = Math.round(Math.max(fromApp, fromViewport))
+  if (next === covered) return
+  covered = next
+  document.documentElement.style.setProperty("--keyboard", `${covered}px`)
+}
+
+export function mountKeyBar(options: Options) {
+  if (!android) return
+
+  bar = document.createElement("div")
+  bar.id = "keybar"
+  bar.hidden = true
+
+  const marks = document.createElement("div")
+  marks.className = "nib-keybar-marks"
+  marks.append(
+    markButton("bold", "B", "Bold", () => options.onFormat("bold")),
+    markButton("italic", "I", "Italic", () => options.onFormat("italic")),
+    markButton("strike", "S", "Strikethrough", () => options.onFormat("strike")),
+    markButton("code", "‹›", "Code", () => options.onFormat("code")),
+  )
+
+  undoButton = iconButton("undo", "Undo", options.onUndo)
+  redoButton = iconButton("redo", "Redo", options.onRedo)
+  undoButton.disabled = true
+  redoButton.disabled = true
+
+  bar.append(marks, undoButton, redoButton)
+  // The note keeps the cursor, and so the keyboard: a button that took the
+  // focus would close the keyboard the bar sits on, and leave a mark
+  // nothing to go on.
+  bar.addEventListener("mousedown", (event) => event.preventDefault())
+  document.body.append(bar)
+
+  addEventListener("nib-keyboard", (event) => {
+    const height = (event as CustomEvent<number>).detail
+    fromApp = Number.isFinite(height) && height > 0 ? height : 0
+    measure()
+  })
+  // The app sends only a change, so a page loaded with the keyboard
+  // already up asks where it stands.
+  const now = window.nibAndroid?.keyboard?.()
+  if (typeof now === "number" && Number.isFinite(now) && now > 0) fromApp = now
+  window.visualViewport?.addEventListener("resize", measure)
+  window.visualViewport?.addEventListener("scroll", measure)
+  measure()
+}
+
+/** Show the bar while the note has the cursor, and only then. */
+export function showKeyBar(typing: boolean) {
+  if (!bar || bar.hidden === !typing) return
+  bar.hidden = !typing
+  document.body.classList.toggle("nib-with-keybar", typing)
+}
+
+/** Grey out undo and redo when there is nothing for them to do. */
+export function showHistory(canUndo: boolean, canRedo: boolean) {
+  if (undoButton && undoButton.disabled === canUndo) undoButton.disabled = !canUndo
+  if (redoButton && redoButton.disabled === canRedo) redoButton.disabled = !canRedo
+}
+
+/**
+ * How far from the bottom the cursor must stay to be seen: above the
+ * keyboard and the bar on it. For CodeMirror's `scrollMargins`, which would
+ * otherwise scroll a line into view behind the keyboard, since the page
+ * does not know the keyboard is over it.
+ */
+export function keyBarMargin(view: EditorView) {
+  if (!bar || bar.hidden || !view.hasFocus) return null
+  return { bottom: Math.max(0, window.innerHeight - bar.getBoundingClientRect().top) }
+}

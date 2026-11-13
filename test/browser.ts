@@ -3867,6 +3867,9 @@ try {
   )
 }
 
+// The keys for typing on a phone's keyboard are not on a desktop's screen.
+check((await page.locator("#keybar").count()) === 0, "a desktop has no bar on the keyboard")
+
 // Android, where there is no modifier to hold and no key to press: opening
 // a note keeps the one before it, and what was a shortcut is a button.
 const FORMAT = "browser-check-format"
@@ -3886,114 +3889,143 @@ try {
   await app.waitForSelector(".cm-content")
   await app.waitForTimeout(900)
 
+  const labels = (selector: string) =>
+    app.locator(selector).evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")).join(", "))
   check(
-    (await app.locator(".nib-path-button").evaluateAll((els) =>
-      els.map((el) => el.getAttribute("aria-label")),
-    )).join(", ") ===
-      "Bold, Italic, Strikethrough, Code, Undo, Redo, Today's note, Open a note, Search the vault",
-    "the path carries the keys a phone does not have",
-    (await app.locator(".nib-path-button").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")))).join(", "),
+    (await labels("#note-path .nib-path-button")) === "Today's note, Open a note, Search the vault",
+    "the path carries the ways to another note a phone has no key for",
+    await labels("#note-path .nib-path-button"),
   )
   check(
-    await app.locator(".nib-path-marks").isHidden(),
-    "with the marks put away until something is selected",
+    (await labels("#keybar .nib-path-button")) === "Bold, Italic, Strikethrough, Code, Undo, Redo",
+    "and the bar for the keyboard the keys for typing",
+    await labels("#keybar .nib-path-button"),
   )
-  const shownButtons = () =>
-    app.locator(".nib-path-button:visible").evaluateAll((els) =>
-      els.map((el) => el.getAttribute("aria-label")).join(", "),
-    )
-  check(
-    (await shownButtons()) === "Undo, Redo, Today's note, Open a note, Search the vault",
-    "so undo, redo and the ways to another note are what shows",
-    await shownButtons(),
-  )
-  const undoButton = app.locator('.nib-path-button[aria-label="Undo"]')
-  const redoButton = app.locator('.nib-path-button[aria-label="Redo"]')
+  check(await app.locator("#keybar").isHidden(), "which is put away while the note does not have the cursor")
+
+  const undoButton = app.locator('#keybar .nib-path-button[aria-label="Undo"]')
+  const redoButton = app.locator('#keybar .nib-path-button[aria-label="Redo"]')
   check(
     (await undoButton.isDisabled()) && (await redoButton.isDisabled()),
-    "and undo and redo are greyed out with nothing to undo",
+    "and its undo and redo are greyed out with nothing to undo",
   )
 
-  // Undo and redo, with the cursor left out of the note, as a note opened
-  // to be read has it: a tap on either must not raise the keyboard.
   const firstLine = () => app.evaluate(() => (window as any).__view.state.doc.line(1).text)
   const editorFocused = () => app.evaluate(() => (window as any).__view.hasFocus)
+  const keyBarBox = () =>
+    app.locator("#keybar").evaluate((el) => {
+      const box = el.getBoundingClientRect()
+      return { top: Math.round(box.top), bottom: Math.round(box.bottom) }
+    })
+  await app.evaluate(() => (window as any).__view.focus())
+  await app.waitForTimeout(300)
+  check(await app.locator("#keybar").isVisible(), "the bar comes out when the note takes the cursor")
+  check((await keyBarBox()).bottom === 844, "at the bottom of the screen with no keyboard up", JSON.stringify(await keyBarBox()))
+
+  // The app tells the page how much the keyboard covers; the bar sits on it.
+  await app.evaluate(() => dispatchEvent(new CustomEvent("nib-keyboard", { detail: 300 })))
+  await app.waitForTimeout(200)
+  check(
+    (await keyBarBox()).bottom === 844 - 300,
+    "and on top of the keyboard when the app says one is up",
+    JSON.stringify(await keyBarBox()),
+  )
+
+  // A line scrolled into view lands above the keyboard and the bar, not
+  // behind them: the page is drawn under the keyboard, not shrunk by it.
   await app.evaluate(() => {
     const view = (window as any).__view
-    view.dispatch({ changes: { from: 0, insert: "very " }, userEvent: "input.type" })
-    view.contentDOM.blur()
+    const end = view.state.doc.length
+    view.dispatch({
+      changes: { from: end, insert: "\n" + Array.from({ length: 80 }, (_, i) => `line ${i}`).join("\n") },
+      selection: { anchor: end + 1 + Array.from({ length: 80 }, (_, i) => `line ${i}`).join("\n").length },
+      scrollIntoView: true,
+      userEvent: "input.type",
+    })
+  })
+  await app.waitForTimeout(400)
+  const caretBottom = await app.evaluate(() => {
+    const view = (window as any).__view
+    return Math.round(view.coordsAtPos(view.state.selection.main.head)?.bottom ?? -1)
+  })
+  const barTop = (await keyBarBox()).top
+  check(
+    caretBottom > 0 && caretBottom <= barTop,
+    "and typing at the end of a long note keeps the cursor above the bar",
+    `cursor ends at ${caretBottom}, bar starts at ${barTop}`,
+  )
+  await app.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({ changes: { from: view.state.doc.line(1).to, to: view.state.doc.length }, selection: { anchor: 0 } })
+    // The page stays where the long note had it, and the next note opened
+    // here has no place of its own to go to.
+    window.scrollTo(0, 0)
+  })
+  await app.waitForTimeout(200)
+  await app.evaluate(() => dispatchEvent(new CustomEvent("nib-keyboard", { detail: 0 })))
+  await app.waitForTimeout(200)
+  check((await keyBarBox()).bottom === 844, "and back at the bottom when it goes", JSON.stringify(await keyBarBox()))
+
+  // A tap on undo or redo leaves the cursor, and so the keyboard, in the note.
+  await app.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({ changes: { from: 0, insert: "very " }, selection: { anchor: 5 }, userEvent: "input.type" })
   })
   await app.waitForTimeout(300)
   check(
-    (await firstLine()) === "very plain words here" &&
-      !(await undoButton.isDisabled()) &&
-      (await redoButton.isDisabled()),
-    "after typing, undo can be pressed and redo still cannot",
+    (await firstLine()) === "very plain words here" && !(await undoButton.isDisabled()),
+    "after typing, undo can be pressed",
     await firstLine(),
   )
   await undoButton.tap()
   await app.waitForTimeout(300)
-  check((await firstLine()) === "plain words here", "the undo button takes the typing back", await firstLine())
-  check(!(await editorFocused()), "without putting the cursor in the note")
-  check(
-    (await undoButton.isDisabled()) && !(await redoButton.isDisabled()),
-    "and then only redo can be pressed",
-  )
-  await redoButton.tap()
-  await app.waitForTimeout(300)
-  check((await firstLine()) === "very plain words here", "the redo button puts it back", await firstLine())
-  check(!(await editorFocused()), "without the cursor either")
-  await undoButton.tap()
-  await app.waitForTimeout(300)
-
-  // And while typing, a tap on undo leaves the cursor, and so the keyboard,
-  // in the note.
-  await app.evaluate(() => {
-    const view = (window as any).__view
-    view.focus()
-    view.dispatch({ changes: { from: 0, insert: "very " }, userEvent: "input.type" })
-  })
-  await app.waitForTimeout(300)
-  await undoButton.tap()
-  await app.waitForTimeout(300)
   check(
     (await firstLine()) === "plain words here" && (await editorFocused()),
-    "and while typing, an undo leaves the cursor in the note",
+    "the undo button takes the typing back and leaves the cursor in the note",
     `${await firstLine()}, focused: ${await editorFocused()}`,
   )
-  await app.evaluate(() => (window as any).__view.contentDOM.blur())
+  check(!(await redoButton.isDisabled()), "and then redo can be pressed")
+  await redoButton.tap()
+  await app.waitForTimeout(300)
+  check(
+    (await firstLine()) === "very plain words here" && (await editorFocused()),
+    "the redo button puts it back, the cursor still in the note",
+    `${await firstLine()}, focused: ${await editorFocused()}`,
+  )
+  await undoButton.tap()
+  await app.waitForTimeout(300)
 
+  await app.evaluate(() => (window as any).__view.dispatch({ selection: { anchor: 6, head: 11 } }))
+  await app.waitForTimeout(300)
+  await app.locator("#keybar .is-bold").tap()
+  await app.waitForTimeout(400)
+  check(
+    (await firstLine()) === "plain **words** here" && (await editorFocused()),
+    "the bold button marks the selection, the cursor still in the note",
+    `${await firstLine()}, focused: ${await editorFocused()}`,
+  )
+  await app.locator("#keybar .is-bold").tap()
+  await app.waitForTimeout(400)
+  check((await firstLine()) === "plain words here", "and takes it off again", await firstLine())
+  // With nothing selected, a mark is put down to type into, so the marks
+  // are there whether or not anything is selected.
+  await app.evaluate(() => (window as any).__view.dispatch({ selection: { anchor: 6 } }))
+  await app.waitForTimeout(200)
+  await app.locator("#keybar .is-italic").tap()
+  await app.waitForTimeout(300)
+  await app.keyboard.type("so")
+  await app.waitForTimeout(300)
+  check((await firstLine()) === "plain *so*words here", "and a mark with nothing selected is typed into", await firstLine())
   await app.evaluate(() => {
     const view = (window as any).__view
-    view.dispatch({ selection: { anchor: 6, head: 11 } })
-    view.focus()
+    view.dispatch({ changes: { from: 0, to: view.state.doc.line(1).to, insert: "plain words here" }, selection: { anchor: 0 } })
   })
-  await app.waitForTimeout(300)
-  check(await app.locator(".nib-path-marks").isVisible(), "and out again when something is")
-  check(
-    (await shownButtons()) === "Bold, Italic, Strikethrough, Code, Undo, Redo",
-    "in place of the ways to another note",
-    await shownButtons(),
-  )
+  await app.waitForTimeout(200)
 
-  await app.locator(".nib-path-button.is-bold").click()
-  await app.waitForTimeout(400)
-  check(
-    (await app.evaluate(() => (window as any).__view.state.doc.line(1).text)) ===
-      "plain **words** here",
-    "the bold button marks the selection",
-    await app.evaluate(() => (window as any).__view.state.doc.line(1).text),
-  )
-  await app.locator(".nib-path-button.is-bold").click()
-  await app.waitForTimeout(400)
-  check(
-    (await app.evaluate(() => (window as any).__view.state.doc.line(1).text)) === "plain words here",
-    "and takes it off again",
-    await app.evaluate(() => (window as any).__view.state.doc.line(1).text),
-  )
-
-  await app.evaluate(() => (window as any).__view.dispatch({ selection: { anchor: 0 } }))
+  await app.evaluate(() => (window as any).__view.contentDOM.blur())
   await app.waitForTimeout(300)
+  check(await app.locator("#keybar").isHidden(), "the bar goes again when the note lets the cursor go")
+
   await app.locator('.nib-path-button[aria-label="Open a note"]').click()
   await app.waitForTimeout(400)
   check(await app.locator(".nib-switcher").isVisible(), "the palette has a button")
@@ -4017,9 +4049,10 @@ try {
     (await app.locator(".nib-tab-label").allTextContents()).join(", "),
   )
 
-  // A finger, not a pointer: every button along the top and in the tree is
-  // big enough to hit, and its icon big enough to see, with all of them out
-  // at once still on the screen and the note starting below them.
+  // A finger, not a pointer: every button along the top, on the keyboard
+  // and in the tree is big enough to hit, and its icon big enough to see,
+  // with all of them out at once still on the screen and the note starting
+  // below them.
   await app.evaluate(() => {
     const view = (window as any).__view
     view.dispatch({ selection: { anchor: 0, head: 4 } })
@@ -4039,37 +4072,31 @@ try {
     boxes.length > 0 && boxes.every((box) => box.w >= 41 && box.h >= 43)
   const show = (boxes: { w: number; h: number; label: string | null }[]) =>
     boxes.map((box) => `${box.label} ${Math.round(box.w)}x${Math.round(box.h)}`).join(", ")
-  const pathButtons = await sizes(".nib-path-button")
+  const pathButtons = await sizes("#note-path .nib-path-button")
   check(
-    pathButtons.length === 6 && thumbSized(pathButtons),
-    "the path's six buttons with a selection are each big enough for a thumb",
+    pathButtons.length === 3 && thumbSized(pathButtons) && pathButtons.every((box) => box.right <= 390),
+    "the path's three buttons are each big enough for a thumb, and on the screen",
     show(pathButtons),
   )
+  const keyButtons = await sizes("#keybar .nib-path-button")
   check(
-    pathButtons.every((box) => box.right <= 390),
-    "and all of them fit on the screen",
-    pathButtons.map((box) => Math.round(box.right)).join(", "),
+    keyButtons.length === 6 && thumbSized(keyButtons) && keyButtons.every((box) => box.right <= 390),
+    "and so are the keyboard bar's six",
+    show(keyButtons),
   )
-  const pathBar = await app.locator("#note-path").evaluate((el) => ({
-    client: el.clientHeight,
-    scroll: el.scrollHeight,
-  }))
-  check(
-    pathBar.scroll <= pathBar.client,
-    "and they fit inside the path bar, so it does not scroll up and down",
-    `${pathBar.scroll} in ${pathBar.client}`,
-  )
+  for (const bar of ["#note-path", "#keybar"]) {
+    const box = await app.locator(bar).evaluate((el) => ({ client: el.clientHeight, scroll: el.scrollHeight }))
+    check(box.scroll <= box.client, `and they fit inside ${bar}, so it does not scroll up and down`, `${box.scroll} in ${box.client}`)
+  }
   const closes = await sizes(".nib-tab-close")
   check(thumbSized(closes), "so is each tab's close button", show(closes))
   const toggle = await sizes("#sidebar-toggle")
   check(thumbSized(toggle), "and the button for the tree", show(toggle))
-  // Undo, redo and the tree's: the ways to another note are put away
-  // while something is selected, and their icons are checked below.
   const icons = await app.locator(".nib-path-button svg:visible, #sidebar-toggle svg").evaluateAll((els) =>
     els.map((el) => el.getBoundingClientRect().width),
   )
   check(
-    icons.length === 3 && icons.every((w) => w >= 20),
+    icons.length === 6 && icons.every((w) => w >= 20),
     "with icons drawn larger than for a pointer",
     icons.join(", "),
   )
@@ -4078,31 +4105,15 @@ try {
     title: document.querySelector("#note-title")!.getBoundingClientRect().top,
   }))
   check(below.title >= below.path, "and the note starts below the taller bars", JSON.stringify(below))
+  await app.evaluate(() => (window as any).__view.contentDOM.blur())
   await app.locator("#sidebar-toggle").click()
   await app.waitForTimeout(400)
   const tools = await sizes(".nib-tree-tool")
   check(tools.length === 3 && thumbSized(tools), "the tree's own buttons are too", show(tools))
   await app.locator("#sidebar-toggle").click()
   await app.waitForTimeout(400)
-
-  // Without a selection the other five show, and fit too.
   await app.evaluate(() => (window as any).__view.dispatch({ selection: { anchor: 0 } }))
   await app.waitForTimeout(300)
-  const plainButtons = await sizes(".nib-path-button")
-  check(
-    plainButtons.length === 5 && thumbSized(plainButtons) && plainButtons.every((box) => box.right <= 390),
-    "and the five without one are as big, and on the screen",
-    show(plainButtons),
-  )
-  const plainIcons = await app.locator(".nib-path-button svg").evaluateAll((els) =>
-    els.map((el) => el.getBoundingClientRect().width),
-  )
-  check(
-    plainIcons.length === 5 && plainIcons.every((w) => w >= 20),
-    "with their icons as large",
-    plainIcons.join(", "),
-  )
-
   // Today's note is the third thing here that is a key everywhere else.
   await app.locator(".nib-tab-label", { hasText: FORMAT }).click()
   await app.waitForTimeout(600)
@@ -4126,6 +4137,48 @@ try {
     "and in another note, undo and redo are greyed out again",
     `before: ${undoBefore}`,
   )
+
+  // The app sends only a change of the keyboard's height, so a page loaded
+  // afresh with the keyboard up asks the app instead.
+  const reloaded = await phone.newPage()
+  reloaded.on("pageerror", (e) => pageErrors.push(`android, reloaded: ${e}`))
+  await reloaded.addInitScript(() => {
+    ;(window as any).nibAndroid = { takeShortcut: () => null, keyboard: () => 300 }
+  })
+  await reloaded.goto(`${APP_URL}#${encodeURIComponent(`${FORMAT}.md`)}`)
+  await reloaded.waitForSelector(".cm-content")
+  await reloaded.waitForTimeout(900)
+  await reloaded.evaluate(() => (window as any).__view.focus())
+  await reloaded.waitForTimeout(300)
+  const reloadedBox = await reloaded.locator("#keybar").evaluate((el) => Math.round(el.getBoundingClientRect().bottom))
+  check(reloadedBox === 844 - 300, "a page loaded with the keyboard up puts the bar on it", `bottom ${reloadedBox}`)
+  await reloaded.close()
+
+  // A phone's browser says nothing of the keyboard, but shrinks the visual
+  // viewport for it.
+  const browserTab = await phone.newPage()
+  browserTab.on("pageerror", (e) => pageErrors.push(`android, browser: ${e}`))
+  await browserTab.addInitScript(() => {
+    const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0, scale: 1 })
+    Object.defineProperty(window, "visualViewport", { value: viewport, configurable: true })
+    ;(window as any).__keyboard = (height: number) => {
+      viewport.height = window.innerHeight - height
+      viewport.dispatchEvent(new Event("resize"))
+    }
+  })
+  await browserTab.goto(`${APP_URL}#${encodeURIComponent(`${FORMAT}.md`)}`)
+  await browserTab.waitForSelector(".cm-content")
+  await browserTab.waitForTimeout(900)
+  await browserTab.evaluate(() => (window as any).__view.focus())
+  await browserTab.evaluate(() => (window as any).__keyboard(250))
+  await browserTab.waitForTimeout(300)
+  const browserBox = await browserTab.locator("#keybar").evaluate((el) => Math.round(el.getBoundingClientRect().bottom))
+  check(browserBox === 844 - 250, "in a phone's browser the bar sits on the keyboard too", `bottom ${browserBox}`)
+  await browserTab.evaluate(() => (window as any).__keyboard(0))
+  await browserTab.waitForTimeout(300)
+  const browserGone = await browserTab.locator("#keybar").evaluate((el) => Math.round(el.getBoundingClientRect().bottom))
+  check(browserGone === 844, "and drops to the bottom when the keyboard goes", `bottom ${browserGone}`)
+  await browserTab.close()
   await phone.close()
 } finally {
   if (existsSync(formatFile)) unlinkSync(formatFile)

@@ -24,7 +24,8 @@ point: everything else is kept small and out of its way.
   that filters it. A note changed in another program turns up without a
   reload.
 - **On a phone.** The same editor and the same vault run on Android, with
-  buttons along the top for the keys a phone does not have.
+  buttons for the keys a phone does not have: the ways to another note
+  along the top, and the marks, undo and redo on top of the keyboard.
 
 <p>
   <img src="docs/palette.png" width="49%" alt="The palette, matching three notes under Kitchen and offering to make a new one">

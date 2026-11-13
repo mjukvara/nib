@@ -15,6 +15,8 @@ declare global {
       canPinNotes?(): boolean
       /** Whether the launcher was asked; it asks the user in turn. */
       pinNote?(path: string, title: string): boolean
+      /** How much of the page the keyboard covers now, in CSS pixels. */
+      keyboard?(): number
     }
   }
 }
