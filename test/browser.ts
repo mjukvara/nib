@@ -4259,9 +4259,9 @@ try {
     "with no strip of tabs along the top on a phone",
   )
   await counter.tap()
-  await app.locator(".nib-overview-text").last().filter({ hasText: /\S/ }).waitFor({ timeout: 5000 })
+  await app.locator(".nib-overview-tabs .nib-overview-text").last().filter({ hasText: /\S/ }).waitFor({ timeout: 5000 })
   const tiles = () =>
-    app.locator(".nib-overview-tile").evaluateAll((els) =>
+    app.locator(".nib-overview-tabs .nib-overview-tile").evaluateAll((els) =>
       els.map((el) => ({
         title: el.querySelector(".nib-overview-title")?.textContent ?? "",
         text: el.querySelector(".nib-overview-text")?.textContent ?? "",
@@ -4285,7 +4285,7 @@ try {
     !(await app.evaluate(() => (window as any).__view.hasFocus)),
     "and nothing in the note to type into behind it",
   )
-  const tileBoxes = await app.locator(".nib-overview-tile").evaluateAll((els) =>
+  const tileBoxes = await app.locator(".nib-overview-tabs .nib-overview-tile").evaluateAll((els) =>
     els.map((el) => {
       const box = el.getBoundingClientRect()
       return { left: Math.round(box.left), top: Math.round(box.top), right: Math.round(box.right) }
@@ -4318,7 +4318,7 @@ try {
   )
   await counter.tap()
   await app.locator(".nib-overview").waitFor()
-  await app.locator(".nib-overview-tile", { hasText: FORMAT }).locator(".nib-overview-open").tap()
+  await app.locator(".nib-overview-tabs .nib-overview-tile", { hasText: FORMAT }).locator(".nib-overview-open").tap()
   await app.waitForTimeout(600)
   check(
     decodeURIComponent(app.url().split("#")[1] ?? "") === `${FORMAT}.md` &&
@@ -4340,7 +4340,7 @@ try {
   await app.waitForTimeout(800)
   await counter.tap()
   await app.locator(".nib-overview").waitFor()
-  await app.locator(".nib-overview-tile", { hasText: "TODO" }).locator(".nib-overview-close").tap()
+  await app.locator(".nib-overview-tabs .nib-overview-tile", { hasText: "TODO" }).locator(".nib-overview-close").tap()
   await app.waitForTimeout(600)
   const afterOther = await tiles()
   check(
@@ -4350,7 +4350,7 @@ try {
     "closing another note's tile takes its tile away and leaves the overview up",
     `${JSON.stringify(afterOther.map((tile) => tile.title))}, count ${await counter.textContent()}`,
   )
-  await app.locator(".nib-overview-tile", { hasText: "Abc" }).locator(".nib-overview-close").tap()
+  await app.locator(".nib-overview-tabs .nib-overview-tile", { hasText: "Abc" }).locator(".nib-overview-close").tap()
   await app.waitForTimeout(600)
   const afterShowing = await tiles()
   check(
@@ -4362,6 +4362,70 @@ try {
       (await counter.textContent()) === "1",
     "and so does closing the one showing, which moves to its neighbour",
     `${await app.locator(".nib-overview").count()} overview, ${JSON.stringify(afterShowing)}, ${app.url().split("#")[1]}`,
+  )
+
+  // What was closed is still a tap away, below the open notes, the one
+  // looked at last first; and the note open is not among them.
+  const recentTiles = () =>
+    app.locator(".nib-overview-recent .nib-overview-tile").evaluateAll((els) =>
+      els.map((el) => ({
+        title: el.querySelector(".nib-overview-title")?.textContent ?? "",
+        text: el.querySelector(".nib-overview-text")?.textContent ?? "",
+        close: el.querySelector(".nib-overview-close") !== null,
+      })),
+    )
+  await app.locator(".nib-overview-recent .nib-overview-text").first().filter({ hasText: /\S/ }).waitFor({ timeout: 5000 })
+  const recent = await recentTiles()
+  check(
+    (await app.locator(".nib-overview-recent-head").isVisible()) &&
+      recent.slice(0, 2).map((tile) => tile.title).join(", ") === "Abc, TODO" &&
+      !recent.some((tile) => tile.title === FORMAT),
+    "the closed notes are under Recent, the one looked at last first, the open one not among them",
+    JSON.stringify(recent.map((tile) => tile.title)),
+  )
+  check(
+    recent.length <= 12 && (recent[1]?.text.length ?? 0) > 20 && !recent.some((tile) => tile.close),
+    "each with the start of its text and nothing to close",
+    JSON.stringify(recent.map((tile) => ({ title: tile.title, text: tile.text.slice(0, 20), close: tile.close }))),
+  )
+  const recentBoxes = await app.locator(".nib-overview-recent .nib-overview-tile").evaluateAll((els) =>
+    els.slice(0, 2).map((el) => {
+      const box = el.getBoundingClientRect()
+      return { left: Math.round(box.left), top: Math.round(box.top), right: Math.round(box.right) }
+    }),
+  )
+  check(
+    recentBoxes.length === 2 && recentBoxes[0]!.top === recentBoxes[1]!.top && recentBoxes[1]!.right <= 390,
+    "two to a row, as the open ones",
+    JSON.stringify(recentBoxes),
+  )
+  await app
+    .locator(".nib-overview-recent .nib-overview-tile")
+    .filter({ has: app.locator(".nib-overview-title", { hasText: /^TODO$/ }) }).locator(".nib-overview-open").tap()
+  await app.waitForTimeout(600)
+  check(
+    decodeURIComponent(app.url().split("#")[1] ?? "") === "TODO.md" &&
+      (await app.locator(".nib-overview").count()) === 0 &&
+      (await counter.textContent()) === "2",
+    "tapping a recent note opens it in a tab of its own and puts the overview away",
+    `${app.url().split("#")[1]}, count ${await counter.textContent()}`,
+  )
+  await counter.tap()
+  await app.locator(".nib-overview").waitFor()
+  await app.waitForTimeout(200)
+  const reopened = (await tiles()).map((tile) => tile.title)
+  const recentNow = (await recentTiles()).map((tile) => tile.title)
+  check(
+    reopened.join(", ") === `${FORMAT}, TODO` && recentNow[0] === "Abc" && !recentNow.includes("TODO"),
+    "and then it is among the open notes, not the recent ones",
+    `${JSON.stringify(reopened)}, ${JSON.stringify(recentNow)}`,
+  )
+  await app.locator(".nib-overview-tabs .nib-overview-tile", { hasText: "TODO" }).locator(".nib-overview-close").tap()
+  await app.waitForTimeout(600)
+  check(
+    (await counter.textContent()) === "1" && decodeURIComponent(app.url().split("#")[1] ?? "") === `${FORMAT}.md`,
+    "closing it again goes back to the formatting note",
+    `${app.url().split("#")[1]}, count ${await counter.textContent()}`,
   )
   await app.locator(".nib-overview-done").tap()
   await app.waitForTimeout(200)
@@ -4586,7 +4650,7 @@ try {
   // A phone's tabs are behind the count of them.
   const tapTab = async (name: string) => {
     await app.locator("#note-path .nib-tab-count").tap()
-    await app.locator(".nib-overview-tile", { hasText: name }).locator(".nib-overview-open").tap()
+    await app.locator(".nib-overview-tabs .nib-overview-tile", { hasText: name }).locator(".nib-overview-open").tap()
   }
 
   await app.goto(`${APP_URL}#${encodeURIComponent(`${READ_A}.md`)}`)

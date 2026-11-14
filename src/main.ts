@@ -1369,6 +1369,9 @@ async function main() {
       if (held) return held.doc.sliceString(0, PREVIEW_CHARS)
       return (await loadNote(path)).text ?? ""
     },
+    // The history outlives deletes and renames made elsewhere, as
+    // `startupNote` says; only a note the vault still has gets a tile.
+    recent: () => recentNotes().filter((note) => knownNotes.includes(note)),
     onDismiss: backToNote,
   })
   mountTabs({

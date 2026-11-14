@@ -7,6 +7,8 @@ line along.
 
 ## 2026-11-14
 
+- The Android app's tab overview also shows, under *Recent*, the notes
+  looked at lately and since closed, so a closed note is one tap away.
 - The Android app counts its open notes in a square at the right of the
   path bar instead of drawing a strip of tabs, and tapping it shows every
   open note as a tile with the start of its text, to open or close.

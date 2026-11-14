@@ -8,6 +8,10 @@
  * with the number of tabs in it, which opens a grid of them; this is that.
  * The grid shows the start of each note, since a name alone is what the
  * strip already gave.
+ *
+ * Below the open notes are the ones looked at most recently and since
+ * closed, so closing a tab loses nothing: what a phone's note apps keep
+ * instead of tabs.
  */
 
 const stripExtension = (path: string) => path.replace(/\.md$/, "")
@@ -16,12 +20,20 @@ const titleOf = (path: string) => stripExtension(path.split("/").pop() ?? path)
 /** About what a tile has room for; the rest is cut off by the tile anyway. */
 export const PREVIEW_CHARS = 400
 
+/**
+ * Recent notes shown below the open ones. Each is read from disk for its
+ * tile, so a few screens' worth, not the whole history.
+ */
+export const RECENT_TILES = 12
+
 interface Options {
   onSelect: (path: string) => void
   /** Resolves once the note is closed, with any note it moved to opened. */
   onClose: (path: string) => Promise<void>
   /** The start of a note, for its tile. */
   preview: (path: string) => Promise<string>
+  /** Notes looked at lately and not open, most recent first. */
+  recent: () => string[]
   /** The overview was put away without picking a note. */
   onDismiss: () => void
 }
@@ -92,9 +104,19 @@ function showOverview() {
   done.addEventListener("click", dismiss)
   head.append(document.createElement("span"), done)
 
+  // One scrolling body: the open notes, then the recent ones under a
+  // heading of their own.
+  const body = document.createElement("div")
+  body.className = "nib-overview-body"
   const grid = document.createElement("div")
-  grid.className = "nib-overview-grid"
-  backdrop.append(head, grid)
+  grid.className = "nib-overview-grid nib-overview-tabs"
+  const recentHead = document.createElement("h2")
+  recentHead.className = "nib-overview-recent-head"
+  recentHead.textContent = "Recent"
+  const recentGrid = document.createElement("div")
+  recentGrid.className = "nib-overview-grid nib-overview-recent"
+  body.append(grid, recentHead, recentGrid)
+  backdrop.append(head, body)
 
   // Put away the keyboard: what is behind is a choice of note, not one to
   // type into.
@@ -110,41 +132,16 @@ function drawGrid() {
   if (!backdrop || !options) return
   const head = backdrop.querySelector(".nib-overview-head > span")
   if (head) head.textContent = counter?.title ?? ""
-  const grid = backdrop.querySelector<HTMLElement>(".nib-overview-grid")
-  if (!grid) return
+  const grid = backdrop.querySelector<HTMLElement>(".nib-overview-tabs")
+  const recentHead = backdrop.querySelector<HTMLElement>(".nib-overview-recent-head")
+  const recentGrid = backdrop.querySelector<HTMLElement>(".nib-overview-recent")
+  if (!grid || !recentHead || !recentGrid) return
 
-  const { onSelect, onClose, preview } = options
+  const { onClose } = options
   grid.replaceChildren(
     ...open.map((path) => {
-      const tile = document.createElement("div")
-      tile.className = `nib-overview-tile${path === active ? " is-active" : ""}`
-      tile.dataset.path = path
-
-      const pick = document.createElement("button")
-      pick.type = "button"
-      pick.className = "nib-overview-open"
-      pick.title = path
-      const title = document.createElement("span")
-      title.className = "nib-overview-title"
-      title.textContent = titleOf(path)
-      const text = document.createElement("span")
-      text.className = "nib-overview-text"
-      pick.append(title, text)
-      pick.addEventListener("click", () => {
-        leave()
-        onSelect(path)
-      })
-      // Filled in when read. A note that cannot be read still has its name.
-      let reading = previews.get(path)
-      if (!reading) {
-        reading = preview(path)
-        previews.set(path, reading)
-      }
-      void reading
-        .then((start) => {
-          text.textContent = start.slice(0, PREVIEW_CHARS)
-        })
-        .catch(() => {})
+      const tile = drawTile(path)
+      if (path === active) tile.classList.add("is-active")
 
       const close = document.createElement("button")
       close.type = "button"
@@ -155,16 +152,56 @@ function drawGrid() {
       close.addEventListener("click", async () => {
         const before = location.hash
         await onClose(path)
-        previews.delete(path)
         // The hashchange this caused comes after, as a task of its own.
         closedTo = location.hash === before ? null : location.hash
       })
 
-      tile.append(pick, close)
+      tile.append(close)
       return tile
     }),
   )
+  // A closed note has nothing to close, so its tile is only the note.
+  const recent = options.recent().filter((path) => !open.includes(path)).slice(0, RECENT_TILES)
+  recentHead.hidden = recent.length === 0
+  recentGrid.replaceChildren(...recent.map(drawTile))
   grid.querySelector(".is-active")?.scrollIntoView({ block: "nearest" })
+}
+
+/** A tile for a note: its name and the start of its text, to open it by. */
+function drawTile(path: string): HTMLElement {
+  const { onSelect, preview } = options!
+  const tile = document.createElement("div")
+  tile.className = "nib-overview-tile"
+  tile.dataset.path = path
+
+  const pick = document.createElement("button")
+  pick.type = "button"
+  pick.className = "nib-overview-open"
+  pick.title = path
+  const title = document.createElement("span")
+  title.className = "nib-overview-title"
+  title.textContent = titleOf(path)
+  const text = document.createElement("span")
+  text.className = "nib-overview-text"
+  pick.append(title, text)
+  pick.addEventListener("click", () => {
+    leave()
+    onSelect(path)
+  })
+  // Filled in when read. A note that cannot be read still has its name.
+  let reading = previews.get(path)
+  if (!reading) {
+    reading = preview(path)
+    previews.set(path, reading)
+  }
+  void reading
+    .then((start) => {
+      text.textContent = start.slice(0, PREVIEW_CHARS)
+    })
+    .catch(() => {})
+
+  tile.append(pick)
+  return tile
 }
 
 /** Put the overview away, with nothing else to do. */
