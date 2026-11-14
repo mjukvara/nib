@@ -7,6 +7,7 @@ import { dirname, extname, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import type { Plugin } from "vite"
+import { tagsIn } from "../src/tags.ts"
 
 /** How long changes are collected for before the app is told about them. */
 const SETTLE_MS = 120
@@ -279,14 +280,15 @@ export function vault(root: string): Plugin {
   }
 
   /**
-   * Every `[[wiki link]]` in `notes`, as note -> targets.
+   * Every `[[wiki link]]` and `#tag` in `notes`, as note -> targets and
+   * note -> tags.
    *
    * The notes are the page's index rather than a walk of the vault's own,
-   * as in the desktop's vault. A note that has gone since, or a path that
-   * leaves the vault, has no links.
+   * as in the desktop's vault, and the tags are read in the same pass. A
+   * note that has gone since, or a path that leaves the vault, has neither.
    */
-  async function links(notes: string[]): Promise<Record<string, string[]>> {
-    const out: Record<string, string[]> = {}
+  async function links(notes: string[]) {
+    const out = { links: {} as Record<string, string[]>, tags: {} as Record<string, string[]> }
     // Several at a time, as ripgrep read them, but not the whole vault at
     // once.
     for (let i = 0; i < notes.length; i += READ_AT_ONCE) {
@@ -299,7 +301,11 @@ export function vault(root: string): Plugin {
         }),
       )
       batch.forEach((note, j) => {
-        for (const match of texts[j]?.matchAll(/\[\[([^\]\n|]+)/g) ?? []) (out[note] ??= []).push(match[1]!.trim())
+        const text = texts[j]
+        if (text === undefined) return
+        for (const match of text.matchAll(/\[\[([^\]\n|]+)/g)) (out.links[note] ??= []).push(match[1]!.trim())
+        const tags = tagsIn(text)
+        if (tags.length) out.tags[note] = tags
       })
     }
     return out

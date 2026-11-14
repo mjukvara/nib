@@ -81,6 +81,11 @@ interface Options {
   placeholder?: string
   /** Whether a query nothing matches is offered as a new note. */
   create?: boolean
+  /**
+   * Whether the field takes the focus. The keys work either way; on a phone
+   * a focused field raises the keyboard over a list that is there to tap.
+   */
+  focus?: boolean
   onPick: (path: string, newTab: boolean) => void
   /** Hand focus back. Without it the editor's own bindings stay dead. */
   onClose: () => void
@@ -97,6 +102,7 @@ export function openSwitcher({
   recent,
   placeholder = "Open note…",
   create = true,
+  focus = true,
   onPick,
   onClose,
 }: Options) {
@@ -210,6 +216,6 @@ export function openSwitcher({
 
   document.body.appendChild(backdrop)
   render()
-  input.focus()
+  if (focus) input.focus()
   close = dismiss
 }

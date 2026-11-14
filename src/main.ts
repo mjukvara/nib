@@ -5,7 +5,7 @@ import { syntaxHighlighting } from "@codemirror/language"
 import { languages } from "@codemirror/language-data"
 import { Annotation, EditorState, Prec, Transaction } from "@codemirror/state"
 import { EditorView, keymap } from "@codemirror/view"
-import { followLink, openNoteHandler, openUrlHandler } from "./follow"
+import { followLink, openNoteHandler, openTagHandler, openUrlHandler } from "./follow"
 import { MARKS, toggleBold, toggleItalic, toggleMark, type MarkName } from "./format"
 import { codeHighlighting } from "./highlight"
 import { imagePath, imageSource } from "./image"
@@ -41,13 +41,14 @@ import { setStorageNamespace } from "./storage"
 import { describeStall, watchForStalls } from "./stall"
 import { askText, chooseAction, confirmAction, openMenu } from "./menu"
 import { rewriteWikiLinks } from "./rewrite"
+import { tagSyntax, taggedWith } from "./tags"
 import { mountOverview, PREVIEW_CHARS } from "./overview"
 import { mountTabs, openTabs, pinnedTabs, showTabs } from "./tabs"
 import { mountPath, showModified, showPath } from "./path"
 import { keyBarMargin, mountKeyBar, showHistory, showKeyBar } from "./keybar"
 import { dailyNote } from "./daily"
 import { focusTitle, mountTitle, showTitle } from "./title"
-import { openSwitcher } from "./switcher"
+import { openSwitcher, switcherIsOpen } from "./switcher"
 import { pickVault } from "./vaultPicker"
 import {
   adoptSharedVault,
@@ -72,6 +73,7 @@ import {
   watchVault,
   zoomable,
   zoomWindow,
+  type TagMap,
 } from "./backend"
 import { zoomOnKeys } from "./zoom"
 import { wikiLink } from "./wikilink"
@@ -303,7 +305,7 @@ async function repointLinks(notes: string[], from: string, to: string): Promise<
   try {
     // The note itself is read under its new name, for any link it has to
     // itself.
-    const links = await loadLinks(notes.map((note) => (note === from ? to : note)))
+    const { links } = await loadLinks(notes.map((note) => (note === from ? to : note)))
     for (const note of backlinksFor(links, notes, from)) {
       const { text } = await loadNote(note)
       if (text === null) continue
@@ -363,9 +365,19 @@ function showEdited() {
 }
 let knownNotes: string[] = []
 let knownLinks: LinkMap = {}
+let knownTags: TagMap = {}
 // One set per read of every note's links still running: the notes whose links
 // were read on their own after it began.
 const fullLinkReads = new Set<Set<string>>()
+// Every read of links still running, full or of a few notes, so that
+// following a tag can wait for what they bring instead of counting too soon.
+const linkReads = new Set<Promise<unknown>>()
+/** `read`, which stores what it reads, counted among `linkReads` until it settles. */
+function trackLinkRead(read: Promise<void>): Promise<void> {
+  linkReads.add(read)
+  void read.finally(() => linkReads.delete(read)).catch(() => {})
+  return read
+}
 let knownFolders: string[] = []
 let vaultRoot = "notes"
 // Consumed by the next note that opens, so a search hit lands on its line.
@@ -526,6 +538,35 @@ async function showSwitcher() {
     // is always the newest entry, so it would otherwise sit at the top.
     recent: recentNotes().filter((note) => note !== currentNote),
     onPick: (path, newTab) => void createNote(path, newTab),
+    onClose: backToNote,
+  })
+}
+
+/**
+ * The notes tagged `tag`, in the palette, which already lists notes to pick
+ * from on the desktop and the phone and narrows them as one types. The
+ * note on screen is among them if it has the tag, as it was saved last.
+ */
+async function showTag(tag: string) {
+  // Until the reads of tags already out are back, the count would be wrong
+  // rather than late; on a phone the first read of every note takes seconds.
+  // Only those: reads that start meanwhile, as during a sync, would keep it
+  // waiting for as long as changes arrive.
+  const from = currentNote
+  if (linkReads.size) {
+    await Promise.allSettled([...linkReads])
+    // Moved on meanwhile: the palette would open over something else.
+    if (currentNote !== from || switcherIsOpen()) return
+  }
+  const notes = taggedWith(knownTags, tag)
+  openSwitcher({
+    notes,
+    recent: recentNotes().filter((note) => note !== currentNote),
+    placeholder: `#${tag}: ${notes.length === 1 ? "1 note" : `${notes.length} notes`}`,
+    create: false,
+    // On a phone the keyboard would cover the list, which is there to tap.
+    focus: !keyboardOnScreen(),
+    onPick: (path, newTab) => openNote(path, newTab),
     onClose: backToNote,
   })
 }
@@ -994,6 +1035,7 @@ async function openVault(root: string) {
   setStorageNamespace(root)
   reloadSidebarState()
   knownLinks = {}
+  knownTags = {}
   loadedNote = null
   states.clear()
   tabs = []
@@ -1029,17 +1071,15 @@ async function refreshIndex() {
   // own meanwhile has newer ones than this read brings back, so those stay.
   const readSince = new Set<string>()
   fullLinkReads.add(readSince)
-  void loadLinks(knownNotes)
-    .then((links) => {
-      const next = { ...links }
-      for (const note of readSince) {
-        if (knownLinks[note]) next[note] = knownLinks[note]
-        else delete next[note]
-      }
-      knownLinks = next
-      drawSidebar()
-    })
-    .finally(() => fullLinkReads.delete(readSince))
+  void trackLinkRead(
+    loadLinks(knownNotes)
+      .then(({ links, tags }) => {
+        knownLinks = keepNewer(links, knownLinks, readSince)
+        knownTags = keepNewer(tags, knownTags, readSince)
+        drawSidebar()
+      })
+      .finally(() => fullLinkReads.delete(readSince)),
+  )
 }
 
 /** The vault's own name: the last part of wherever it is. */
@@ -1112,18 +1152,27 @@ async function vaultChanged(notes: string[] | null) {
   }
 }
 
-/** Read the links of `notes` again, keeping everyone else's. */
-async function refreshLinks(notes: string[]) {
-  const olderReads = [...fullLinkReads]
-  const links = await loadLinks(notes)
-  for (const readSince of olderReads) for (const note of notes) readSince.add(note)
-  const next = { ...knownLinks }
+/** `base`, with what `newer` has for `notes`, which may be nothing. */
+function keepNewer(base: Record<string, string[]>, newer: Record<string, string[]>, notes: Iterable<string>) {
+  const next = { ...base }
   for (const note of notes) {
-    if (links[note]) next[note] = links[note]
+    if (newer[note]) next[note] = newer[note]
     else delete next[note]
   }
-  knownLinks = next
-  drawSidebar()
+  return next
+}
+
+/** Read the links and tags of `notes` again, keeping everyone else's. */
+function refreshLinks(notes: string[]) {
+  const olderReads = [...fullLinkReads]
+  return trackLinkRead(
+    loadLinks(notes).then(({ links, tags }) => {
+      for (const readSince of olderReads) for (const note of notes) readSince.add(note)
+      knownLinks = keepNewer(knownLinks, links, notes)
+      knownTags = keepNewer(knownTags, tags, notes)
+      drawSidebar()
+    }),
+  )
 }
 
 /**
@@ -1210,7 +1259,7 @@ function buildState(doc: string) {
       markdown({
         base: markdownLanguage,
         codeLanguages: languages,
-        extensions: [wikiLink],
+        extensions: [wikiLink, tagSyntax],
       }),
       markdownLanguage.data.of({ autocomplete: completeWikiLink }),
       syntaxHighlighting(codeHighlighting),
@@ -1220,6 +1269,7 @@ function buildState(doc: string) {
       followLink,
       openNoteHandler.of(openNote),
       openUrlHandler.of(openUrl),
+      openTagHandler.of(showTag),
       // Asked when an image is drawn, which is only ever in the note showing.
       imageSource.of((url) => {
         const path = imagePath(currentNote, url)

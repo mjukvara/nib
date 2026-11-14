@@ -41,6 +41,7 @@ when you first type in it. `[[` on its own offers what the vault already
 has, and a link can carry [[Welcome to nib|its own text]] -- that one points
 here. Rename a note and the links to it follow. An
 [ordinary link](https://codemirror.net) opens in the browser.
+A #tag is a link too: follow it to every note that has it.
 
 An image, small enough to live in this file:
 

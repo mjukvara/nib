@@ -1,0 +1,21 @@
+// What the vaults read as tags. Each case is the note's text, ` => `, and the
+// tags it holds, separated by spaces. In the text, `\n` is a line break.
+// `tags_in` in `src/lib.rs` and `tagsIn` in `src/tags.ts` are both checked
+// against these, so that the two do not drift apart.
+#first, then #two-part/sub and #first again. => first two-part/sub
+# Heading #inside => inside
+no tags, # just a heading =>
+not#glued, C# and #12 are not tags, nor is https://x.org/#frag =>
+- #in-a-list 2026 => in-a-list
+#dagår => dagår
+#Work and #work => Work work
+`#code` and #after-code => after-code
+``a ` #still code`` but #after => after
+an `#unclosed span #after => after
+```\n#fenced\n```\n#after => after
+````\n```\n#fenced\n````\n#after => after
+> ~~~ md\n> #quoted-fence\n> ~~~\n#after => after
+```js``` inline #after\nlater #later => after later
+[[Note #x]] here #y => y
+[[]] #empty-link => empty-link
+[[unclosed #open => open

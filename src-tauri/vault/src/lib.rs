@@ -349,25 +349,131 @@ impl Vault {
         Ok(matches)
     }
 
-    /// Every `[[wiki link]]` target in `notes`, as note -> targets.
+    /// Every `[[wiki link]]` target and `#tag` in `notes`, as note ->
+    /// targets and note -> tags.
     ///
     /// The notes are the caller's index rather than a walk of the vault's
     /// own: the front end has just read the index, and on a phone's
-    /// `/sdcard` a second walk is seconds. A note that has gone since, or a
-    /// path that leaves the vault, has no links.
-    pub fn links(&self, notes: &[String]) -> Result<BTreeMap<String, Vec<String>>> {
-        let mut out = BTreeMap::new();
+    /// `/sdcard` a second walk is seconds. Tags are read in the same pass,
+    /// as reading every note is what costs. A note that has gone since, or
+    /// a path that leaves the vault, has neither.
+    pub fn links(&self, notes: &[String]) -> Result<Mentions> {
+        let mut out = Mentions::default();
         for path in notes {
             let Ok(text) = self.read(path) else {
                 continue;
             };
             let targets = wiki_targets(&text);
             if !targets.is_empty() {
-                out.insert(path.clone(), targets);
+                out.links.insert(path.clone(), targets);
+            }
+            let tags = tags_in(&text);
+            if !tags.is_empty() {
+                out.tags.insert(path.clone(), tags);
             }
         }
         Ok(out)
     }
+}
+
+/// What `Vault::links` reads from each note that has any.
+#[derive(Debug, Default)]
+pub struct Mentions {
+    pub links: BTreeMap<String, Vec<String>>,
+    pub tags: BTreeMap<String, Vec<String>>,
+}
+
+/// Whether `c` can be part of a tag's name.
+fn tag_char(c: char) -> bool {
+    c.is_alphanumeric() || c == '_' || c == '-' || c == '/'
+}
+
+/// The `#tags` in `text`, without the `#`, each once, in the order met.
+///
+/// A tag is a `#` at the start of a line or after whitespace, followed by
+/// letters, digits, `_`, `-` or `/`, with at least one that is not a digit,
+/// so `#12` is an issue number rather than a tag. That leaves out a
+/// heading's `# `, a URL's `#fragment` and `C#`. Fenced code blocks, inline
+/// code and `[[links]]` are skipped, as the editor's parser skips them; an
+/// indented code block is not recognised here. `tagsIn` in `src/tags.ts`,
+/// which `server/vault.ts` uses, reads tags the same way, and both are
+/// checked against the cases in `tags.txt`.
+fn tags_in(text: &str) -> Vec<String> {
+    let mut tags: Vec<String> = Vec::new();
+    let mut fence: Option<(char, usize)> = None;
+    for line in text.lines() {
+        let trimmed = line.trim_start_matches(|c: char| c == ' ' || c == '>');
+        let run = |mark: char| trimmed.chars().take_while(|&c| c == mark).count();
+        if let Some((mark, length)) = fence {
+            if run(mark) >= length && trimmed[run(mark)..].trim().is_empty() {
+                fence = None;
+            }
+            continue;
+        }
+        // A backtick fence's info string has no backtick in it: ```` ```js``` ````
+        // is a code span.
+        let opens = |mark: char| run(mark) >= 3 && !(mark == '`' && trimmed[run(mark)..].contains('`'));
+        if let Some(mark) = ['`', '~'].into_iter().find(|&mark| opens(mark)) {
+            fence = Some((mark, run(mark)));
+            continue;
+        }
+
+        let chars: Vec<char> = line.chars().collect();
+        let mut index = 0;
+        while index < chars.len() {
+            if chars[index] == '`' {
+                // A code span ends at the next run of as many backticks.
+                let start = index;
+                while index < chars.len() && chars[index] == '`' {
+                    index += 1;
+                }
+                let ticks = index - start;
+                let mut end = index;
+                let mut closed = None;
+                while end < chars.len() {
+                    if chars[end] == '`' {
+                        let from = end;
+                        while end < chars.len() && chars[end] == '`' {
+                            end += 1;
+                        }
+                        if end - from == ticks {
+                            closed = Some(end);
+                            break;
+                        }
+                    } else {
+                        end += 1;
+                    }
+                }
+                if let Some(after) = closed {
+                    index = after;
+                }
+                continue;
+            }
+            if chars[index] == '[' && chars.get(index + 1) == Some(&'[') {
+                // A wiki link takes its text, as in the editor: `[[Note #x]]` is a link.
+                let close = (index + 2..chars.len().saturating_sub(1)).find(|&i| chars[i] == ']' && chars[i + 1] == ']');
+                if let Some(close) = close.filter(|&close| close > index + 2) {
+                    index = close + 2;
+                    continue;
+                }
+            }
+            if chars[index] == '#' && (index == 0 || chars[index - 1].is_whitespace()) {
+                let start = index + 1;
+                let mut end = start;
+                while end < chars.len() && tag_char(chars[end]) {
+                    end += 1;
+                }
+                let name: String = chars[start..end].iter().collect();
+                if name.chars().any(|c| !c.is_ascii_digit()) && !tags.contains(&name) {
+                    tags.push(name);
+                }
+                index = end.max(start);
+                continue;
+            }
+            index += 1;
+        }
+    }
+    tags
 }
 
 /// The targets of every `[[…]]` in `text`, taking the part before any `|`.
@@ -650,7 +756,7 @@ mod tests {
         let hits: Vec<String> = f.vault.search("needle", 10).unwrap().into_iter().map(|m| m.path).collect();
         assert_eq!(hits, vec!["a.md"]);
         let notes = f.vault.list().unwrap();
-        assert_eq!(f.vault.links(&notes).unwrap().keys().collect::<Vec<_>>(), vec!["a.md"]);
+        assert_eq!(f.vault.links(&notes).unwrap().links.keys().collect::<Vec<_>>(), vec!["a.md"]);
     }
 
     #[test]
@@ -897,9 +1003,42 @@ mod tests {
         f.put("a.md", "see [[Other]] and [[Note|some alias]] and [[]] and [[unclosed\n");
         f.put("b.md", "no links here\n");
 
-        let links = f.vault.links(&f.vault.list().unwrap()).unwrap();
+        let links = f.vault.links(&f.vault.list().unwrap()).unwrap().links;
         assert_eq!(links.get("a.md").unwrap(), &vec!["Other".to_string(), "Note".to_string()]);
         assert!(!links.contains_key("b.md"), "a note with no links should not appear");
+    }
+
+    #[test]
+    fn tags_are_read_with_the_links() {
+        let f = Fixture::new("tags");
+        f.put(
+            "a.md",
+            "# Heading #inside\n\
+             #first, then #two-part/sub and #first again.\n\
+             not#glued, C# and #12 are not tags, nor is https://x.org/#frag\n\
+             `#code` and ``a ` #still code`` but #after-code is\n\
+             ```\n#fenced\n```\n\
+             > ~~~ md\n> #quoted-fence\n> ~~~\n\
+             - #in-a-list 2026\n\
+             #dag\u{e5}r\n",
+        );
+        f.put("b.md", "no tags, # just a heading\n");
+
+        let tags = f.vault.links(&f.vault.list().unwrap()).unwrap().tags;
+        assert_eq!(
+            tags.get("a.md").unwrap(),
+            &["inside", "first", "two-part/sub", "after-code", "in-a-list", "dag\u{e5}r"].map(String::from).to_vec(),
+        );
+        assert!(!tags.contains_key("b.md"), "a note with no tags should not appear");
+    }
+
+    #[test]
+    fn tags_are_read_as_the_shared_cases_say() {
+        for case in include_str!("../tags.txt").lines().filter(|line| !line.starts_with("//")) {
+            let (text, expected) = case.split_once(" =>").expect("a case is `text => tags`");
+            let expected: Vec<String> = expected.split_whitespace().map(String::from).collect();
+            assert_eq!(tags_in(&text.replace("\\n", "\n")), expected, "in {text:?}");
+        }
     }
 
     #[test]
@@ -919,7 +1058,7 @@ mod tests {
         fs::write(&outside.0, "see [[Outside]]\n").unwrap();
 
         let asked = ["sub/b.md", "gone.md", "../nib-vault-test-links-asked.md"].map(String::from);
-        let links = f.vault.links(&asked).unwrap();
+        let links = f.vault.links(&asked).unwrap().links;
         assert_eq!(links.keys().collect::<Vec<_>>(), vec!["sub/b.md"]);
         assert_eq!(links["sub/b.md"], vec!["B target".to_string()]);
     }

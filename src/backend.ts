@@ -23,6 +23,15 @@ export interface Match {
 
 export type LinkMap = Record<string, string[]>
 
+/** Each note's tags, without the `#`. A note with none is left out. */
+export type TagMap = Record<string, string[]>
+
+/** What reading the notes' links brings back: their links and their tags. */
+export interface Links {
+  links: LinkMap
+  tags: TagMap
+}
+
 /** Tauri v2 puts this on the window before any of our code runs. */
 export const desktop = typeof window !== "undefined" && "__TAURI_INTERNALS__" in window
 
@@ -226,10 +235,10 @@ export function searchVault(query: string): Promise<Match[]> {
 }
 
 /**
- * The links in `notes`, which are the index the caller already holds: the
- * vault does not walk itself again to find them.
+ * The links and tags in `notes`, which are the index the caller already
+ * holds: the vault does not walk itself again to find them.
  */
-export function loadLinks(notes: string[]): Promise<LinkMap> {
+export function loadLinks(notes: string[]): Promise<Links> {
   return desktop
     ? invoke("note_links", { paths: notes })
     : http("note_links", "/api/links", { method: "POST", body: JSON.stringify({ notes }) })

@@ -4,9 +4,11 @@ import { EditorView, keymap } from "@codemirror/view"
 import type { SyntaxNode } from "@lezer/common"
 import { resolveTarget, notesOf, targetPath, wikiTarget } from "./notes"
 import { touchesSelection } from "./reveal"
+import { tagName } from "./tags"
 
 export type OpenNote = (path: string, newTab: boolean) => void
 export type OpenUrl = (url: string, newTab: boolean) => void
+export type OpenTag = (tag: string) => void
 
 /** How the app opens things. Supplied by the shell, used by the bindings here. */
 export const openNoteHandler = Facet.define<OpenNote, OpenNote>({
@@ -17,16 +19,23 @@ export const openUrlHandler = Facet.define<OpenUrl, OpenUrl>({
   combine: (handlers) => handlers[0] ?? (() => {}),
 })
 
+export const openTagHandler = Facet.define<OpenTag, OpenTag>({
+  combine: (handlers) => handlers[0] ?? (() => {}),
+})
+
 /** Schemes safe to hand to the browser. A note is text from anywhere. */
 const EXTERNAL = /^(https?:|mailto:)/i
 
-const LINK_SELECTOR = ".cm-md-wikilink, .cm-md-link"
+const LINK_SELECTOR = ".cm-md-wikilink, .cm-md-link, .cm-md-tag"
 
 const PRIMARY = 0
 const MIDDLE = 1
 
-/** `URL` on its own is a bare autolink; `Autolink` is the `<…>` form. */
-const LINK_NODES = new Set(["WikiLink", "Link", "Autolink", "URL"])
+/**
+ * `URL` on its own is a bare autolink; `Autolink` is the `<…>` form. A tag
+ * is followed as a link is, to the notes that have it.
+ */
+const LINK_NODES = new Set(["Tag", "WikiLink", "Link", "Autolink", "URL"])
 
 function linkAt(state: EditorState, pos: number): SyntaxNode | null {
   for (const side of [1, -1] as const) {
@@ -45,6 +54,12 @@ function urlOf(state: EditorState, link: SyntaxNode): string {
 }
 
 function follow(view: EditorView, link: SyntaxNode, newTab: boolean): boolean {
+  if (link.name === "Tag") {
+    // A list of notes is not a note, so there is no new tab to open it in.
+    view.state.facet(openTagHandler)(tagName(view.state.doc.sliceString(link.from, link.to)))
+    return true
+  }
+
   if (link.name === "WikiLink") {
     const target = wikiTarget(view.state, link)
     if (!target) return false

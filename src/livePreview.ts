@@ -35,6 +35,7 @@ const INLINE_CLASS: Record<string, string> = {
   InlineCode: "cm-md-code",
   Link: "cm-md-link",
   Autolink: "cm-md-link",
+  Tag: "cm-md-tag",
   ListMark: "cm-md-listmark",
 }
 

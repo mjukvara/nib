@@ -7,6 +7,8 @@ line along.
 
 ## 2026-11-14
 
+- A `#tag` in a note is drawn as a link, and following it, with a click or
+  a tap, lists the notes that have that tag in the palette.
 - At most eight tabs stay open: opening one more closes the tab looked at
   longest ago, unless it is pinned. A tab's menu pins and unpins it, and a
   pin is kept across restarts.

@@ -221,9 +221,17 @@ fn search_notes(query: String, notes: State<'_, Notes>) -> Result<Vec<Hit>, Stri
         .collect())
 }
 
+/// The links and the tags of the notes asked for, read in one pass.
+#[derive(Serialize)]
+struct Links {
+    links: BTreeMap<String, Vec<String>>,
+    tags: BTreeMap<String, Vec<String>>,
+}
+
 #[tauri::command(async)]
-fn note_links(paths: Vec<String>, notes: State<'_, Notes>) -> Result<BTreeMap<String, Vec<String>>, String> {
-    timed("note_links", || vault(&notes).links(&paths)).map_err(fail)
+fn note_links(paths: Vec<String>, notes: State<'_, Notes>) -> Result<Links, String> {
+    let read = timed("note_links", || vault(&notes).links(&paths)).map_err(fail)?;
+    Ok(Links { links: read.links, tags: read.tags })
 }
 
 #[tauri::command]

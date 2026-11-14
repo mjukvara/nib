@@ -13,6 +13,9 @@ point: everything else is kept small and out of its way.
 - **Links between notes.** `[[A note]]` links are completed as they are
   typed and followed on a click, a renamed note takes the links to it
   along, and the notes linking to the one open are listed under the tree.
+- **Tags.** A `#tag` in a note's text is followed as a link is, to the
+  palette listing every note with that tag, whatever its case. A heading's
+  `# `, code, a URL's `#fragment` and an issue's `#12` are not tags.
 - **Tabs.** `Mod-click` on a link, or `Mod-Enter` in the palette, opens
   a note beside the others, and a tab is dragged along the strip to move
   it.

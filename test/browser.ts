@@ -25,6 +25,7 @@ import { chromium, type Locator, type Request, type Route } from "playwright"
 import { createServer } from "vite"
 import { seed, vault } from "../server/vault.ts"
 import { imagePath } from "../src/image.ts"
+import { tagsIn } from "../src/tags.ts"
 
 const PORT = 5175
 const APP_URL = `http://127.0.0.1:${PORT}/`
@@ -3631,21 +3632,29 @@ try {
 // and search and link through them. The desktop's vault leaves it out too.
 {
   const modules = [`${VAULT}/node_modules/pkg`, `${VAULT}/test/node_modules/pkg`]
+  const tagged = `${VAULT}/browser-check-modules-tagged.md`
   try {
+    writeFileSync(tagged, "#modules-tag outside node_modules\n")
     for (const dir of modules) {
       mkdirSync(dir, { recursive: true })
-      writeFileSync(`${dir}/README.md`, "browser-check-modules-word, see [[Abc]]\n")
+      writeFileSync(`${dir}/README.md`, "browser-check-modules-word, see [[Abc]] #modules-tag\n")
     }
     const get = async (path: string) => (await page.request.get(`${APP_URL}${path}`)).json()
     const mentions = (value: unknown) => JSON.stringify(value).includes("node_modules")
     const { notes, folders } = await get("api/index")
     const hits = await get(`api/search?q=${encodeURIComponent("browser-check-modules-word")}`)
-    const links = await (await page.request.post(`${APP_URL}api/links`, { data: { notes } })).json()
+    const { links, tags } = await (await page.request.post(`${APP_URL}api/links`, { data: { notes } })).json()
     check(!mentions(notes) && notes.length > 0, "notes in node_modules are not listed", JSON.stringify(notes))
     check(!mentions(folders) && folders.includes("test"), "nor is node_modules a folder", JSON.stringify(folders))
     check(Array.isArray(hits) && hits.length === 0, "nor searched", JSON.stringify(hits))
     check(!mentions(links) && Object.keys(links).length > 0, "nor read for links", JSON.stringify(Object.keys(links)))
+    check(
+      !mentions(tags) && JSON.stringify(tags["browser-check-modules-tagged.md"]) === '["modules-tag"]',
+      "nor for tags",
+      JSON.stringify(Object.keys(tags)),
+    )
   } finally {
+    rmSync(tagged, { force: true })
     rmSync(`${VAULT}/node_modules`, { recursive: true, force: true })
     rmSync(`${VAULT}/test/node_modules`, { recursive: true, force: true })
   }
@@ -5310,6 +5319,207 @@ try {
     "and a word it does not know, or nothing waiting, does nothing",
   )
   await phone.close()
+}
+
+// The dev server reads tags as the desktop's vault does: both are held to the
+// same cases.
+for (const line of readFileSync(`${process.cwd()}/src-tauri/vault/tags.txt`, "utf8").split("\n")) {
+  if (!line || line.startsWith("//")) continue
+  const [text, expected] = line.split(" =>") as [string, string]
+  const got = tagsIn(text.replaceAll("\\n", "\n"))
+  check(
+    JSON.stringify(got) === JSON.stringify(expected.split(" ").filter(Boolean)),
+    `the dev server's tags in ${JSON.stringify(text)} are ${expected.trim() || "none"}`,
+    JSON.stringify(got),
+  )
+}
+
+// Tags. A `#tag` in a note is drawn as a link, and following it lists the
+// notes that have it in the palette, where one is picked. A heading's `# `,
+// code, a URL's fragment and an issue number are not tags, in the editor or
+// in what the vault reads.
+{
+  const TAGGED_A = "browser-check-tag-a"
+  const TAGGED_B = "browser-check-tag-b"
+  const UNTAGGED = "browser-check-tag-none"
+  const TAG = "browser-check-tag"
+  const tagFiles = [TAGGED_A, TAGGED_B, UNTAGGED].map((name) => `${VAULT}/${name}.md`)
+  writeFileSync(
+    tagFiles[0]!,
+    `# Heading\n\nfiled under #${TAG} and #Other-tag\n\nnot \`#in-code\`, https://x.org/#fragment, not#glued, issue #12, C#\n\n\`\`\`\n#fenced\n\`\`\`\n`,
+  )
+  writeFileSync(tagFiles[1]!, `# B\n\nalso #${TAG.toUpperCase()}\n`)
+  writeFileSync(tagFiles[2]!, `# None\n\n\`#${TAG}\` in code only, and #${TAG}-not-quite\n`)
+  const tagItems = () => page.locator(".nib-switcher-item").allTextContents()
+  /** Follow `#tag` and wait for the palette to list `count` notes. */
+  const followTag = async (count: number) => {
+    const tag = page.locator(".cm-md-tag", { hasText: new RegExp(`^#${TAG}$`) }).first()
+    if (!(await tag.waitFor({ timeout: 5000 }).then(() => true, () => false))) {
+      const doc = await page.evaluate(() => (window as any).__view.state.doc.toString())
+      const drawn = await page.locator(".cm-md-tag").allTextContents()
+      return check(false, `#${TAG} is drawn to be followed`, JSON.stringify({ doc, drawn }))
+    }
+    await tag.click()
+    await page.waitForSelector(".nib-switcher-item", { timeout: 5000 }).catch(() => {})
+    await page
+      .waitForFunction((n) => document.querySelectorAll(".nib-switcher-item").length === n, count, { timeout: 5000 })
+      .catch(() => {})
+  }
+  // The next read of every note's tags is held, so a tag can be followed
+  // while one is out, every time, not only on a slow machine.
+  let releaseFullRead = () => {}
+  const fullReadReleased = new Promise<void>((resolve) => (releaseFullRead = resolve))
+  let fullReadAsked = () => {}
+  const fullReadHeld = new Promise<void>((resolve) => (fullReadAsked = resolve))
+  let holdingFullRead = true
+  const holdFullRead = async (route: Route) => {
+    if (!holdingFullRead || (route.request().postDataJSON()?.notes ?? []).length < 2) return route.continue()
+    holdingFullRead = false
+    const response = await route.fetch()
+    fullReadAsked()
+    await fullReadReleased
+    await route.fulfill({ response })
+  }
+  /**
+   * Whether a read of `note`'s links on its own, as a save brings back,
+   * answers with `tag` among its tags within 10 s. A read of every note,
+   * such as the one a page load starts, names it too, but says nothing about
+   * the save; and a save can be read half written, without the tag yet.
+   */
+  const tagReadFor = (note: string, tag: string) =>
+    page
+      .waitForResponse(
+        async (response) => {
+          if (new URL(response.url()).pathname !== "/api/links") return false
+          if (JSON.stringify(response.request().postDataJSON()?.notes) !== JSON.stringify([note])) return false
+          const tags: string[] = (await response.json().catch(() => null))?.tags?.[note] ?? []
+          return tags.some((t) => t.toLowerCase() === tag.toLowerCase())
+        },
+        { timeout: 10000 },
+      )
+      .then(
+        () => true,
+        () => false,
+      )
+  await page.route("**/api/links", holdFullRead)
+  try {
+    await page.goto(`${APP_URL}#${encodeURIComponent(`${TAGGED_A}.md`)}`)
+    await page.waitForSelector(".cm-md-tag", { timeout: 5000 }).catch(() => {})
+    const drawn = await page.locator(".cm-md-tag").allTextContents()
+    check(
+      JSON.stringify(drawn) === JSON.stringify([`#${TAG}`, "#Other-tag"]),
+      "tags are drawn as links, and a heading, code, a URL's fragment, a # inside a word and an issue number are not tags",
+      JSON.stringify(drawn),
+    )
+    const vaultTags = (await (await page.request.post(`${APP_URL}api/links`, { data: { notes: [`${TAGGED_A}.md`] } })).json()).tags
+    check(
+      JSON.stringify(vaultTags) === JSON.stringify({ [`${TAGGED_A}.md`]: [TAG, "Other-tag"] }),
+      "the vault reads the same tags from the note",
+      JSON.stringify(vaultTags),
+    )
+
+    // Moved off the line, so the click follows rather than edits.
+    await page.evaluate(() => (window as any).__view.dispatch({ selection: { anchor: 0 } }))
+    const held = await Promise.race([fullReadHeld.then(() => true), page.waitForTimeout(5000).then(() => false)])
+    check(held, "a read of every note's tags is asked for", "")
+    await page.locator(".cm-md-tag", { hasText: new RegExp(`^#${TAG}$`) }).first().click()
+    const early = await page.locator(".nib-switcher-input").getAttribute("placeholder", { timeout: 2000 }).catch(() => null)
+    check(early === null, "a tag followed while every note's tags are being read waits for them", early ?? "")
+    releaseFullRead()
+    await page.waitForSelector(".nib-switcher-item", { timeout: 5000 }).catch(() => {})
+    await page
+      .waitForFunction((n) => document.querySelectorAll(".nib-switcher-item").length === n, 2, { timeout: 5000 })
+      .catch(() => {})
+    check(
+      JSON.stringify(await tagItems()) === JSON.stringify([TAGGED_A, TAGGED_B]),
+      "following a tag lists the notes that have it, whatever its case, in the palette",
+      JSON.stringify(await tagItems()),
+    )
+    check(
+      ((await page.locator(".nib-switcher-input").getAttribute("placeholder")) ?? "") === `#${TAG}: 2 notes`,
+      "and the palette names the tag",
+      (await page.locator(".nib-switcher-input").getAttribute("placeholder")) ?? "",
+    )
+    await page.keyboard.type("tag-b")
+    await page.keyboard.press("Enter")
+    await page.waitForFunction((p) => decodeURIComponent(location.hash.slice(1)) === p, `${TAGGED_B}.md`, { timeout: 5000 }).catch(() => {})
+    check(
+      decodeURIComponent(new URL(page.url()).hash.slice(1)) === `${TAGGED_B}.md`,
+      "and picking one opens it",
+      page.url(),
+    )
+
+    // A tag typed into a note is among its tags once the note is saved.
+    await page.goto(`${APP_URL}#${encodeURIComponent(`${UNTAGGED}.md`)}`)
+    await page.waitForFunction(() => (window as any).__view?.state.doc.toString().startsWith("# None"), null, { timeout: 5000 })
+    // The save comes back through the watcher, which reads the note's links
+    // and tags again.
+    const reread = tagReadFor(`${UNTAGGED}.md`, TAG)
+    await page.evaluate((tag) => {
+      const view = (window as any).__view
+      view.dispatch({ changes: { from: view.state.doc.length, insert: `now #${tag}\n` }, selection: { anchor: 0 } })
+    }, TAG)
+    check(
+      await diskHolds(tagFiles[2]!, `# None\n\n\`#${TAG}\` in code only, and #${TAG}-not-quite\nnow #${TAG}\n`),
+      "the tag typed into a note is saved",
+      readFileSync(tagFiles[2]!, "utf8"),
+    )
+    check(await reread, "the save is read back with the tag typed into it", "no read of the note alone brought the tag")
+    await followTag(3)
+    check(
+      (await tagItems()).includes(UNTAGGED),
+      "a tag typed into a note lists it once saved",
+      JSON.stringify(await tagItems()),
+    )
+    await page.keyboard.press("Escape")
+  } finally {
+    releaseFullRead()
+    await page.unroute("**/api/links", holdFullRead)
+    for (const file of tagFiles) if (existsSync(file)) unlinkSync(file)
+  }
+}
+
+// On a phone a tag is tapped, and the list it opens is there to be tapped
+// too, so the keyboard stays down.
+{
+  const TAGGED = "browser-check-phone-tag"
+  const TAG = "browser-check-phone"
+  const file = `${VAULT}/${TAGGED}.md`
+  writeFileSync(file, `# Phone\n\ntagged #${TAG}\n`)
+  const phone = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    userAgent:
+      "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
+  })
+  try {
+    const app = await phone.newPage()
+    app.on("pageerror", (e) => pageErrors.push(`phone tags: ${e}`))
+    await app.goto(`${APP_URL}#${encodeURIComponent(`${TAGGED}.md`)}`)
+    await app.waitForSelector(".cm-md-tag", { timeout: 5000 }).catch(() => {})
+    // No wait for the tags to be read: a tap meanwhile waits for them.
+    await app.locator(".cm-md-tag").first().tap()
+    await app
+      .waitForFunction((n) => document.querySelector(".nib-switcher-item")?.textContent === n, TAGGED, { timeout: 5000 })
+      .catch(() => {})
+    const items = await app.locator(".nib-switcher-item").allTextContents()
+    const focused = await app.evaluate(() =>
+      (window as any).__view.hasFocus
+        ? "the note"
+        : document.activeElement === document.body
+          ? ""
+          : (document.activeElement?.className ?? ""),
+    )
+    check(
+      JSON.stringify(items) === JSON.stringify([TAGGED]) && focused === "",
+      "on a phone, a tapped tag lists its notes without raising the keyboard",
+      `${JSON.stringify(items)}, focused: ${focused}`,
+    )
+  } finally {
+    await phone.close()
+    if (existsSync(file)) unlinkSync(file)
+  }
 }
 
 const roadmapIs = readFileSync(ROADMAP, "utf8")

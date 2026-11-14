@@ -152,7 +152,7 @@ body::before {
   padding: 0.1em 0.3em;
 }
 
-.cm-md-link, .cm-md-wikilink { color: var(--accent); }
+.cm-md-link, .cm-md-wikilink, .cm-md-tag { color: var(--accent); }
 .cm-md-link { text-decoration: underline; text-underline-offset: 2px; }
 .cm-md-wikilink { text-decoration: none; }
 
@@ -275,9 +275,11 @@ body::before {
   text-underline-offset: 3px;
 }
 
-/* Links are followed on click, so they should look followable. */
+/* Links are followed on click, so they should look followable. A tag is
+   followed to the notes that have it. */
 .cm-md-link,
-.cm-md-wikilink {
+.cm-md-wikilink,
+.cm-md-tag {
   cursor: pointer;
 }
 
