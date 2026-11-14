@@ -1842,6 +1842,92 @@ while ((await page.locator(".nib-tab").count()) > 0) {
   await page.waitForTimeout(400)
 }
 check((await page.locator(".nib-tab").count()) === 0, "closing tabs ends with the strip hidden")
+
+// Past eight tabs, opening one more closes the one looked at longest ago,
+// unless it is pinned from its menu.
+const CAP_DIR = `${VAULT}/browser-check-cap`
+const TREES = ["Alder", "Birch", "Cedar", "Dogwood", "Elm", "Fir", "Gorse", "Hazel", "Ivy"]
+try {
+  mkdirSync(CAP_DIR, { recursive: true })
+  for (const tree of TREES) writeFileSync(`${CAP_DIR}/${tree}.md`, `${tree} notes\n`)
+  await page.waitForTimeout(1200)
+  const labels = () => page.locator(".nib-tab-label").allTextContents()
+  const openTree = async (tree: string) => {
+    await openSwitcher()
+    await page.keyboard.type(`cap/${tree}`)
+    await page.waitForTimeout(150)
+    await page.keyboard.press("Control+Enter")
+    await page.waitForTimeout(600)
+  }
+  const tabMenu = async (name: string) => {
+    await page.locator(".nib-tab", { has: page.locator(".nib-tab-label", { hasText: new RegExp(`^${name}$`) }) }).click({ button: "right" })
+    await page.waitForTimeout(250)
+    return page.locator(".nib-menu-item").allTextContents()
+  }
+  const pinnedNames = () =>
+    page.locator(".nib-tab.is-pinned .nib-tab-label").allTextContents()
+
+  await openTree("Alder")
+  const startedWith = (await labels()).find((name) => name !== "Alder") ?? ""
+  const items = await tabMenu(startedWith)
+  check(items.join(",") === "Pin tab", "a tab's menu offers to pin it", JSON.stringify(items))
+  await page.locator(".nib-menu-item", { hasText: "Pin tab" }).click()
+  await page.waitForTimeout(200)
+  check(
+    JSON.stringify(await pinnedNames()) === JSON.stringify([startedWith]) &&
+      (await page.locator(".nib-tab.is-pinned .nib-pin").count()) === 1,
+    "a pinned tab is marked as pinned",
+    JSON.stringify(await pinnedNames()),
+  )
+
+  for (const tree of TREES.slice(1, 7)) await openTree(tree)
+  check((await labels()).length === 8, "eight tabs stay open", JSON.stringify(await labels()))
+
+  // Looked at again, Alder is no longer the oldest: Birch is.
+  await page.locator(".nib-tab-label", { hasText: /^Alder$/ }).click()
+  await page.waitForTimeout(500)
+  await openTree("Hazel")
+  const ninth = await labels()
+  check(
+    ninth.length === 8 && !ninth.includes("Birch") && ninth.includes("Alder") && ninth.includes(startedWith) && ninth.includes("Hazel"),
+    "a ninth closes the tab looked at longest ago, and not a pinned one",
+    JSON.stringify(ninth),
+  )
+
+  check((await tabMenu(startedWith)).join(",") === "Unpin tab", "a pinned tab's menu offers to unpin it")
+  await page.locator(".nib-menu-item", { hasText: "Unpin tab" }).click()
+  await page.waitForTimeout(200)
+  await openTree("Ivy")
+  const tenth = await labels()
+  check(
+    tenth.length === 8 && !tenth.includes(startedWith) && tenth.includes("Ivy"),
+    "once unpinned, it is the one closed",
+    JSON.stringify(tenth),
+  )
+
+  await tabMenu("Cedar")
+  await page.locator(".nib-menu-item", { hasText: "Pin tab" }).click()
+  await page.waitForTimeout(300)
+  await page.reload({ waitUntil: "networkidle" })
+  await page.waitForSelector(".cm-content")
+  await page.waitForTimeout(700)
+  check(
+    JSON.stringify(await pinnedNames()) === JSON.stringify(["Cedar"]),
+    "a pin is kept across a restart",
+    JSON.stringify(await pinnedNames()),
+  )
+} finally {
+  while ((await page.locator(".nib-tab").count()) > 0) {
+    await page.locator(".nib-tab.is-active .nib-tab-close").click()
+    await page.waitForTimeout(400)
+  }
+  check(
+    (await page.evaluate(() => localStorage.getItem("md:notes:pinned"))) === "[]",
+    "closing a pinned tab unpins it",
+    String(await page.evaluate(() => localStorage.getItem("md:notes:pinned"))),
+  )
+  rmSync(CAP_DIR, { recursive: true, force: true })
+}
 if (existsSync(tabFileA)) unlinkSync(tabFileA)
 
 // Right click a folder: a note in it, a folder in it, or the lot gone.
@@ -4427,6 +4513,38 @@ try {
     "closing it again goes back to the formatting note",
     `${app.url().split("#")[1]}, count ${await counter.textContent()}`,
   )
+
+  // A long press on an open note's tile is its menu, which pins it.
+  const tile = app.locator(".nib-overview-tabs .nib-overview-tile").first()
+  const longPress = async () => {
+    const box = (await tile.boundingBox())!
+    const at = { pointerType: "touch", clientX: Math.round(box.x + 30), clientY: Math.round(box.y + 30), isPrimary: true }
+    await tile.dispatchEvent("pointerdown", at)
+    await app.waitForTimeout(620)
+    await tile.dispatchEvent("pointerup", at)
+    // The tap the finger ends on, which is not a pick.
+    await tile.locator(".nib-overview-open").dispatchEvent("click", { detail: 1 })
+    await app.waitForTimeout(200)
+  }
+  await longPress()
+  check(
+    (await app.locator(".nib-menu-item").allTextContents()).join(",") === "Pin tab" &&
+      (await app.locator(".nib-overview").count()) === 1,
+    "a long press on an open note's tile offers to pin it, and leaves the overview up",
+    JSON.stringify(await app.locator(".nib-menu-item").allTextContents()),
+  )
+  await app.locator(".nib-menu-item", { hasText: "Pin tab" }).tap()
+  await app.waitForTimeout(300)
+  check(
+    (await app.locator(".nib-overview-tabs .nib-overview-tile.is-pinned .nib-pin").count()) === 1 &&
+      (await app.locator(".nib-overview").count()) === 1,
+    "and the tile is marked as pinned",
+  )
+  await longPress()
+  check((await app.locator(".nib-menu-item").allTextContents()).join(",") === "Unpin tab", "a pinned tile offers to unpin it")
+  await app.locator(".nib-menu-item", { hasText: "Unpin tab" }).tap()
+  await app.waitForTimeout(300)
+  check((await app.locator(".nib-overview-tile.is-pinned").count()) === 0, "and unpinning takes the mark away")
   await app.locator(".nib-overview-done").tap()
   await app.waitForTimeout(200)
 

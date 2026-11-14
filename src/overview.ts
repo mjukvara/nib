@@ -1,3 +1,5 @@
+import { endingALongPress, menuOn } from "./press"
+
 /**
  * The open notes on a phone: a count along the top, and every one of them
  * at once behind it.
@@ -26,8 +28,22 @@ export const PREVIEW_CHARS = 400
  */
 export const RECENT_TILES = 12
 
+/** Drawn before a pinned note's name, in the strip and on its tile. */
+export function pinMark(): HTMLElement {
+  const mark = document.createElement("span")
+  mark.className = "nib-pin"
+  mark.setAttribute("aria-label", "pinned")
+  mark.innerHTML =
+    '<svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true">' +
+    '<path d="M6 2h4l-.6 4.2 2.6 2.3v1H4v-1l2.6-2.3z" fill="currentColor"/>' +
+    '<path d="M8 9.5V14" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>'
+  return mark
+}
+
 interface Options {
   onSelect: (path: string) => void
+  /** A tile's menu, from a long press or a right click. */
+  onMenu: (path: string, x: number, y: number) => void
   /** Resolves once the note is closed, with any note it moved to opened. */
   onClose: (path: string) => Promise<void>
   /** The start of a note, for its tile. */
@@ -41,6 +57,7 @@ interface Options {
 let options: Options | null = null
 let open: string[] = []
 let active = ""
+let pinned: string[] = []
 let counter: HTMLButtonElement | null = null
 let backdrop: HTMLElement | null = null
 /** Previews read while the grid is up, so a redraw does not read again. */
@@ -84,9 +101,10 @@ function drawCounter() {
 }
 
 /** The open notes have changed. */
-export function showOpen(paths: string[], current: string) {
+export function showOpen(paths: string[], current: string, pins: string[]) {
   open = paths
   active = current
+  pinned = pins
   drawCounter()
   if (backdrop) drawGrid()
 }
@@ -142,6 +160,12 @@ function drawGrid() {
     ...open.map((path) => {
       const tile = drawTile(path)
       if (path === active) tile.classList.add("is-active")
+      if (pinned.includes(path)) {
+        tile.classList.add("is-pinned")
+        tile.querySelector(".nib-overview-title")?.prepend(pinMark())
+      }
+      // Only an open note has anything to pin, so only its tile has a menu.
+      menuOn(tile, (x, y) => options?.onMenu(path, x, y))
 
       const close = document.createElement("button")
       close.type = "button"
@@ -185,6 +209,8 @@ function drawTile(path: string): HTMLElement {
   text.className = "nib-overview-text"
   pick.append(title, text)
   pick.addEventListener("click", () => {
+    // The tap that ends a long press is the menu's, not a pick.
+    if (endingALongPress()) return
     leave()
     onSelect(path)
   })

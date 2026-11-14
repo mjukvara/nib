@@ -99,6 +99,12 @@ shows where it would land, and letting go puts it there. On a touch screen
 the press has to be held for a moment first, so that a finger flicking
 across a full strip still scrolls it.
 
+At most eight tabs stay open: opening a ninth closes the one looked at
+longest ago, which is still in the palette's recent notes. A tab pinned
+from its menu (a right click, or a long press on a phone's tile) is never
+closed that way, and stays pinned across restarts until it is unpinned or
+closed by hand.
+
 The Android app has no strip. A small square at the right end of the path
 bar counts the open notes, as a phone's browser counts its tabs, and tapping
 it shows them all as tiles with the start of each note, two to a row. A tap

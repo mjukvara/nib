@@ -7,6 +7,9 @@ line along.
 
 ## 2026-11-14
 
+- At most eight tabs stay open: opening one more closes the tab looked at
+  longest ago, unless it is pinned. A tab's menu pins and unpins it, and a
+  pin is kept across restarts.
 - The Android app's tab overview also shows, under *Recent*, the notes
   looked at lately and since closed, so a closed note is one tap away.
 - The Android app counts its open notes in a square at the right of the

@@ -1,5 +1,5 @@
 import { android } from "./backend"
-import { showOpen } from "./overview"
+import { pinMark, showOpen } from "./overview"
 import { readStored, vaultKey, writeStored } from "./storage"
 
 /**
@@ -18,11 +18,14 @@ interface Options {
   onClose: (path: string) => void
   /** The tabs in the order a dragged one has just put them in. */
   onReorder: (paths: string[]) => void
+  /** A tab's menu, asked for at the pointer. */
+  onMenu: (path: string, x: number, y: number) => void
 }
 
 let options: Options | null = null
 let open: string[] = []
 let active = ""
+let pinned: string[] = []
 
 /** How far a press travels before it is a drag rather than a click. */
 const DRAG_SLOP = 4
@@ -71,14 +74,22 @@ export function openTabs(): string[] {
   return readStored<string[]>(vaultKey("tabs"), [])
 }
 
+/** The open notes kept open however many more are opened. */
+export function pinnedTabs(): string[] {
+  return readStored<string[]>(vaultKey("pinned"), [])
+}
+
 export function mountTabs(handlers: Options) {
   options = handlers
 }
 
-export function showTabs(paths: string[], current: string) {
+/** Pinning is a property of an open tab, so a closed one is unpinned. */
+export function showTabs(paths: string[], current: string, pins: string[]) {
   open = paths
   active = current
+  pinned = pins.filter((path) => paths.includes(path))
   writeStored(vaultKey("tabs"), paths)
+  writeStored(vaultKey("pinned"), pinned)
   render()
 }
 
@@ -209,7 +220,7 @@ function render() {
   // A phone counts its tabs instead, in the path bar (`overview.ts`).
   if (android) {
     host.hidden = true
-    showOpen(open, active)
+    showOpen(open, active, pinned)
     return
   }
 
@@ -226,6 +237,12 @@ function render() {
     ...open.map((path) => {
       const tab = document.createElement("div")
       tab.className = `nib-tab${path === active ? " is-active" : ""}`
+      tab.classList.toggle("is-pinned", pinned.includes(path))
+      tab.addEventListener("contextmenu", (event) => {
+        event.preventDefault()
+        event.stopPropagation()
+        options?.onMenu(path, event.clientX, event.clientY)
+      })
       // Middle click closes, as it does on a tab anywhere else -- on the
       // whole tab, its `×` included, not only on the name. The paste of the
       // primary selection it would otherwise make into the note underneath
@@ -246,7 +263,8 @@ function render() {
       label.type = "button"
       label.className = "nib-tab-label"
       label.textContent = titleOf(path)
-      label.title = path
+      if (pinned.includes(path)) label.prepend(pinMark())
+      label.title = pinned.includes(path) ? `${path} (pinned)` : path
       label.addEventListener("click", () => {
         if (dragged) return
         options?.onSelect(path)

@@ -42,7 +42,7 @@ import { describeStall, watchForStalls } from "./stall"
 import { askText, chooseAction, confirmAction, openMenu } from "./menu"
 import { rewriteWikiLinks } from "./rewrite"
 import { mountOverview, PREVIEW_CHARS } from "./overview"
-import { mountTabs, openTabs, showTabs } from "./tabs"
+import { mountTabs, openTabs, pinnedTabs, showTabs } from "./tabs"
 import { mountPath, showModified, showPath } from "./path"
 import { keyBarMargin, mountKeyBar, showHistory, showKeyBar } from "./keybar"
 import { dailyNote } from "./daily"
@@ -272,6 +272,7 @@ async function moveNote(from: string, to: string): Promise<boolean> {
   stamps.delete(from)
   stamps.set(to, null)
   tabs = tabs.map((tab) => (tab === from ? to : tab))
+  pinned = pinned.map((tab) => (tab === from ? to : tab))
 
   if (from === currentNote) {
     currentNote = to
@@ -283,7 +284,7 @@ async function moveNote(from: string, to: string): Promise<boolean> {
     showPath(vaultName(), to)
   }
 
-  showTabs(tabs, currentNote)
+  drawTabs(currentNote)
   status(updated ? `${to} - ${updated} link${updated === 1 ? "" : "s"} updated` : to)
   await refreshIndex()
   return true
@@ -325,6 +326,14 @@ let currentNote = noteFromHash()
 let loadedNote: string | null = null
 /** The notes that are open, in the order their tabs appear. */
 let tabs: string[] = []
+/** The open notes that opening more never closes. */
+let pinned: string[] = []
+/**
+ * How many tabs stay open. Opening one more closes the one looked at
+ * longest ago, so tabs do not pile up; a closed note is still among the
+ * recent ones, in the palette and the phone's overview.
+ */
+const TAB_LIMIT = 8
 /**
  * The editor state of every open note.
  *
@@ -474,7 +483,8 @@ async function showNote(path: string) {
   loadedNote = path
   // A hash typed by hand can name a note no tab is holding.
   if (!tabs.includes(path)) tabs = [...tabs, path]
-  showTabs(tabs, path)
+  closeOldTabs(path)
+  drawTabs(path)
   noteOpened(path)
   drawSidebar()
   showTitle(titleOf(path))
@@ -761,7 +771,7 @@ async function removeFolder(path: string) {
   if (showingWentAway) {
     openNote(tabs[Math.max(0, index - 1)] ?? defaultNote())
   } else {
-    showTabs(tabs, currentNote)
+    drawTabs(currentNote)
   }
   status(`deleted ${path}`)
 }
@@ -841,7 +851,7 @@ async function removeNotes(paths: string[]) {
   if (wasShowing) {
     openNote(before.at(-1) ?? left[0] ?? defaultNote())
   } else {
-    showTabs(tabs, currentNote)
+    drawTabs(currentNote)
   }
   if (failed) status(String(failed), "error")
   else status(gone.length === 1 ? `deleted ${gone[0]}` : `deleted ${gone.length} notes`)
@@ -863,7 +873,51 @@ function moveTab(step: number) {
   const [moved] = next.splice(from, 1)
   if (moved !== undefined) next.splice(to, 0, moved)
   tabs = next
-  showTabs(tabs, currentNote)
+  drawTabs(currentNote)
+}
+
+/** Show the tabs, with a closed one no longer pinned. */
+function drawTabs(current: string) {
+  pinned = pinned.filter((tab) => tabs.includes(tab))
+  showTabs(tabs, current, pinned)
+}
+
+/**
+ * Past `TAB_LIMIT`, close the tabs looked at longest ago, never the one
+ * showing or a pinned one. One never looked at in this vault's history
+ * counts as longest ago, and of those the leftmost goes first.
+ */
+function closeOldTabs(showing: string) {
+  const looked = recentNotes()
+  const age = (tab: string) => {
+    const at = looked.indexOf(tab)
+    return at < 0 ? Number.POSITIVE_INFINITY : at
+  }
+  while (tabs.length > TAB_LIMIT) {
+    const closable = tabs.filter((tab) => tab !== showing && !pinned.includes(tab))
+    const oldest = closable.reduce<string | null>(
+      (found, tab) => (found === null || age(tab) > age(found) ? tab : found),
+      null,
+    )
+    if (oldest === null) return
+    // Not the one showing, so nothing typed is held only here: a save
+    // landed before the note showing changed.
+    tabs = tabs.filter((tab) => tab !== oldest)
+    states.delete(oldest)
+  }
+}
+
+function tabMenu(path: string, x: number, y: number) {
+  const isPinned = pinned.includes(path)
+  openMenu(x, y, [
+    {
+      label: isPinned ? "Unpin tab" : "Pin tab",
+      run: () => {
+        pinned = isPinned ? pinned.filter((tab) => tab !== path) : [...pinned, path]
+        drawTabs(currentNote)
+      },
+    },
+  ])
 }
 
 /** Move `step` tabs along, wrapping. */
@@ -883,7 +937,7 @@ async function closeTab(path: string) {
   tabs = tabs.filter((tab) => tab !== path)
 
   if (path !== currentNote) {
-    showTabs(tabs, currentNote)
+    drawTabs(currentNote)
     return
   }
 
@@ -943,6 +997,7 @@ async function openVault(root: string) {
   loadedNote = null
   states.clear()
   tabs = []
+  pinned = []
 
   await refreshIndex()
   const next = knownNotes.includes(currentNote) ? currentNote : startupNote()
@@ -965,7 +1020,7 @@ async function refreshIndex() {
   )
   if (live.length !== tabs.length) {
     tabs = live
-    showTabs(tabs, currentNote)
+    drawTabs(currentNote)
   }
 
   drawSidebar()
@@ -1361,6 +1416,7 @@ async function main() {
   })
   mountOverview({
     onSelect: (path) => openNote(path),
+    onMenu: tabMenu,
     onClose: closeTab,
     // From what is held where there is something, so a tile shows the note
     // as it is being edited, and from disk for a tab not shown since a start.
@@ -1377,15 +1433,17 @@ async function main() {
   mountTabs({
     onSelect: (path) => openNote(path),
     onClose: (path) => void closeTab(path),
+    onMenu: tabMenu,
     onReorder: (order) => {
       tabs = order
-      showTabs(tabs, currentNote)
+      drawTabs(currentNote)
     },
   })
   // Reopen what was open, with the address deciding which is showing. The
   // stored order is kept: tabs do not rearrange themselves on a restart.
   const stored = openTabs()
   tabs = stored.includes(currentNote) ? stored : [...stored, currentNote]
+  pinned = pinnedTabs()
   // Going back is navigation like any other: it belongs in the tab that is
   // showing, or in the one already holding that note. Without this it
   // arrived at `showNote` with no tab decided and opened a new one.

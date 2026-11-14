@@ -980,6 +980,14 @@ body.nib-with-sidebar #tabs { left: var(--sidebar-width); padding-left: 0.35rem;
 .nib-tab:hover .nib-tab-close,
 .nib-tab.is-active .nib-tab-close { opacity: 1; }
 .nib-tab-close:hover { color: var(--fg); }
+
+/* A pinned tab, which opening more never closes. */
+.nib-pin {
+  display: inline-flex;
+  vertical-align: -1px;
+  margin-right: 0.3em;
+  color: var(--accent);
+}
 @media (pointer: coarse) {
   .nib-tab-close {
     align-self: stretch;
