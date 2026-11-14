@@ -4375,6 +4375,48 @@ try {
   await browserTab.waitForTimeout(300)
   const browserBox = await browserTab.locator("#keybar").evaluate((el) => Math.round(el.getBoundingClientRect().bottom))
   check(browserBox === 844 - 250, "in a phone's browser the bar sits on the keyboard too", `bottom ${browserBox}`)
+
+  // Typing there keeps the line just above the bar. CodeMirror scrolls to
+  // the visual viewport's bottom, which the keyboard has already been taken
+  // off; counting it again pushed the line a keyboard's height further up,
+  // under the tabs. A webview that shrinks the visual viewport and is told
+  // by the app as well is the same case, so the app says so too here.
+  await browserTab.evaluate(() => dispatchEvent(new CustomEvent("nib-keyboard", { detail: 250 })))
+  await browserTab.evaluate(() => {
+    const view = (window as any).__view
+    // The cursor in the middle, with lines below it: at the very end the
+    // page cannot scroll far enough for the difference to show.
+    const above = Array.from({ length: 80 }, (_, i) => `line ${i}`).join("\n")
+    const below = Array.from({ length: 80 }, (_, i) => `more ${i}`).join("\n")
+    const end = view.state.doc.length
+    view.dispatch({
+      changes: { from: end, insert: "\n" + above + "\n" + below },
+      selection: { anchor: end + 1 + above.length },
+      scrollIntoView: true,
+      userEvent: "input.type",
+    })
+  })
+  await browserTab.waitForTimeout(400)
+  const typed = await browserTab.evaluate(() => {
+    const view = (window as any).__view
+    const caret = view.coordsAtPos(view.state.selection.main.head)
+    return {
+      caret: Math.round(caret?.bottom ?? -1),
+      bar: Math.round(document.getElementById("keybar")!.getBoundingClientRect().top),
+      line: Math.round(view.defaultLineHeight),
+    }
+  })
+  check(
+    typed.caret > 0 && typed.caret <= typed.bar && typed.caret > typed.bar - 2 * typed.line,
+    "and typing in a long note keeps the line right above the bar, not a keyboard higher",
+    JSON.stringify(typed),
+  )
+  await browserTab.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({ changes: { from: view.state.doc.line(1).to, to: view.state.doc.length }, selection: { anchor: 0 } })
+    window.scrollTo(0, 0)
+    dispatchEvent(new CustomEvent("nib-keyboard", { detail: 0 }))
+  })
   await browserTab.evaluate(() => (window as any).__keyboard(0))
   await browserTab.waitForTimeout(300)
   const browserGone = await browserTab.locator("#keybar").evaluate((el) => Math.round(el.getBoundingClientRect().bottom))

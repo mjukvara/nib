@@ -5,6 +5,12 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-11-14
+
+- On a phone whose webview shrinks the visible page for the keyboard, typing
+  no longer scrolls the line a keyboard's height up, under the tabs: it stays
+  right above the bar on the keyboard.
+
 ## 2026-11-13
 
 - `Mod-H`, or the arrow at the left of the find panel, replaces in the
