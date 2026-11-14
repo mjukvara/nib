@@ -4070,6 +4070,8 @@ try {
 
 // The keys for typing on a phone's keyboard are not on a desktop's screen.
 check((await page.locator("#keybar").count()) === 0, "a desktop has no bar on the keyboard")
+// Nor a count of its tabs: it has the strip, which the checks above use.
+check((await page.locator(".nib-tab-count").count()) === 0, "a desktop counts no tabs in the path bar")
 
 // Android, where there is no modifier to hold and no key to press: opening
 // a note keeps the one before it, and what was a shortcut is a button.
@@ -4093,8 +4095,8 @@ try {
   const labels = (selector: string) =>
     app.locator(selector).evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")).join(", "))
   check(
-    (await labels("#note-path .nib-path-button")) === "Today's note, Open a note, Search the vault",
-    "the path carries the ways to another note a phone has no key for",
+    (await labels("#note-path .nib-path-button")) === "Today's note, Open a note, Search the vault, 1 open note",
+    "the path carries the ways to another note a phone has no key for, and the count of open notes",
     await labels("#note-path .nib-path-button"),
   )
   check(
@@ -4244,11 +4246,125 @@ try {
   await app.waitForTimeout(400)
   await app.locator(".nib-tree-file", { hasText: "TODO" }).first().click()
   await app.waitForTimeout(800)
+  // The tabs themselves are counted, not drawn: a strip on this width
+  // holds three names, and the rest are behind a scroll.
+  const counter = app.locator("#note-path .nib-tab-count")
   check(
-    (await app.locator(".nib-tab-label").allTextContents()).join(", ") === `${FORMAT}, TODO`,
-    "opening a note keeps the one it was opened from",
-    (await app.locator(".nib-tab-label").allTextContents()).join(", "),
+    (await counter.textContent()) === "2" && (await counter.getAttribute("aria-label")) === "2 open notes",
+    "opening a note keeps the one it was opened from, and the count says so",
+    `${await counter.textContent()}, ${await counter.getAttribute("aria-label")}`,
   )
+  check(
+    (await app.locator("#tabs").isHidden()) && !(await app.evaluate(() => document.body.classList.contains("nib-with-tabs"))),
+    "with no strip of tabs along the top on a phone",
+  )
+  await counter.tap()
+  await app.locator(".nib-overview-text").last().filter({ hasText: /\S/ }).waitFor({ timeout: 5000 })
+  const tiles = () =>
+    app.locator(".nib-overview-tile").evaluateAll((els) =>
+      els.map((el) => ({
+        title: el.querySelector(".nib-overview-title")?.textContent ?? "",
+        text: el.querySelector(".nib-overview-text")?.textContent ?? "",
+        active: el.classList.contains("is-active"),
+      })),
+    )
+  const overview = await tiles()
+  check(
+    overview.map((tile) => tile.title).join(", ") === `${FORMAT}, TODO` &&
+      overview[1]?.active === true &&
+      overview[0]?.active === false,
+    "tapping the count shows every open note, in their order, the one showing marked",
+    JSON.stringify(overview.map(({ title, active }) => ({ title, active }))),
+  )
+  check(
+    overview[0]?.text.startsWith("plain words here") === true && (overview[1]?.text.length ?? 0) > 20,
+    "each with the start of its text",
+    JSON.stringify(overview.map((tile) => tile.text.slice(0, 30))),
+  )
+  check(
+    !(await app.evaluate(() => (window as any).__view.hasFocus)),
+    "and nothing in the note to type into behind it",
+  )
+  const tileBoxes = await app.locator(".nib-overview-tile").evaluateAll((els) =>
+    els.map((el) => {
+      const box = el.getBoundingClientRect()
+      return { left: Math.round(box.left), top: Math.round(box.top), right: Math.round(box.right) }
+    }),
+  )
+  check(
+    tileBoxes.length === 2 && tileBoxes[0]!.top === tileBoxes[1]!.top && tileBoxes[1]!.left > tileBoxes[0]!.right &&
+      tileBoxes[1]!.right <= 390,
+    "two to a row on a phone's width",
+    JSON.stringify(tileBoxes),
+  )
+  const tileClose = await app.locator(".nib-overview-close").evaluateAll((els) =>
+    els.map((el) => {
+      const box = el.getBoundingClientRect()
+      return { w: box.width, h: box.height }
+    }),
+  )
+  check(
+    tileClose.length === 2 && tileClose.every((box) => box.w >= 41 && box.h >= 43),
+    "and a close button on each big enough for a thumb",
+    JSON.stringify(tileClose),
+  )
+  await app.locator(".nib-overview-done").tap()
+  await app.waitForTimeout(200)
+  check((await app.locator(".nib-overview").count()) === 0, "Done puts it away")
+  check(
+    decodeURIComponent(app.url().split("#")[1] ?? "") === "TODO.md",
+    "on the note it was opened over",
+    app.url().split("#")[1] ?? "",
+  )
+  await counter.tap()
+  await app.locator(".nib-overview").waitFor()
+  await app.locator(".nib-overview-tile", { hasText: FORMAT }).locator(".nib-overview-open").tap()
+  await app.waitForTimeout(600)
+  check(
+    decodeURIComponent(app.url().split("#")[1] ?? "") === `${FORMAT}.md` &&
+      (await app.locator(".nib-overview").count()) === 0,
+    "tapping a tile opens that note and puts the overview away",
+    app.url().split("#")[1] ?? "",
+  )
+  await counter.tap()
+  await app.locator(".nib-overview").waitFor()
+  await app.keyboard.press("Escape")
+  await app.waitForTimeout(200)
+  check((await app.locator(".nib-overview").count()) === 0, "and Escape puts it away too")
+
+  // Closing from the overview keeps it up, for the next one to close, as a
+  // phone browser's does; closing the note showing included.
+  await app.locator("#sidebar-toggle").click()
+  await app.waitForTimeout(400)
+  await app.locator(".nib-tree-file", { hasText: "Abc" }).first().click()
+  await app.waitForTimeout(800)
+  await counter.tap()
+  await app.locator(".nib-overview").waitFor()
+  await app.locator(".nib-overview-tile", { hasText: "TODO" }).locator(".nib-overview-close").tap()
+  await app.waitForTimeout(600)
+  const afterOther = await tiles()
+  check(
+    (await app.locator(".nib-overview").count()) === 1 &&
+      afterOther.map((tile) => tile.title).join(", ") === `${FORMAT}, Abc` &&
+      (await counter.textContent()) === "2",
+    "closing another note's tile takes its tile away and leaves the overview up",
+    `${JSON.stringify(afterOther.map((tile) => tile.title))}, count ${await counter.textContent()}`,
+  )
+  await app.locator(".nib-overview-tile", { hasText: "Abc" }).locator(".nib-overview-close").tap()
+  await app.waitForTimeout(600)
+  const afterShowing = await tiles()
+  check(
+    (await app.locator(".nib-overview").count()) === 1 &&
+      afterShowing.length === 1 &&
+      afterShowing[0]?.title === FORMAT &&
+      afterShowing[0]?.active === true &&
+      decodeURIComponent(app.url().split("#")[1] ?? "") === `${FORMAT}.md` &&
+      (await counter.textContent()) === "1",
+    "and so does closing the one showing, which moves to its neighbour",
+    `${await app.locator(".nib-overview").count()} overview, ${JSON.stringify(afterShowing)}, ${app.url().split("#")[1]}`,
+  )
+  await app.locator(".nib-overview-done").tap()
+  await app.waitForTimeout(200)
 
   // A finger, not a pointer: every button along the top, on the keyboard
   // and in the tree is big enough to hit, and its icon big enough to see,
@@ -4275,8 +4391,8 @@ try {
     boxes.map((box) => `${box.label} ${Math.round(box.w)}x${Math.round(box.h)}`).join(", ")
   const pathButtons = await sizes("#note-path .nib-path-button")
   check(
-    pathButtons.length === 3 && thumbSized(pathButtons) && pathButtons.every((box) => box.right <= 390),
-    "the path's three buttons are each big enough for a thumb, and on the screen",
+    pathButtons.length === 4 && thumbSized(pathButtons) && pathButtons.every((box) => box.right <= 390),
+    "the path's four buttons are each big enough for a thumb, and on the screen",
     show(pathButtons),
   )
   const keyButtons = await sizes("#keybar .nib-path-button")
@@ -4289,8 +4405,6 @@ try {
     const box = await app.locator(bar).evaluate((el) => ({ client: el.clientHeight, scroll: el.scrollHeight }))
     check(box.scroll <= box.client, `and they fit inside ${bar}, so it does not scroll up and down`, `${box.scroll} in ${box.client}`)
   }
-  const closes = await sizes(".nib-tab-close")
-  check(thumbSized(closes), "so is each tab's close button", show(closes))
   const toggle = await sizes("#sidebar-toggle")
   check(thumbSized(toggle), "and the button for the tree", show(toggle))
   const icons = await app.locator(".nib-path-button svg:visible, #sidebar-toggle svg").evaluateAll((els) =>
@@ -4316,8 +4430,12 @@ try {
   await app.evaluate(() => (window as any).__view.dispatch({ selection: { anchor: 0 } }))
   await app.waitForTimeout(300)
   // Today's note is the third thing here that is a key everywhere else.
-  await app.locator(".nib-tab-label", { hasText: FORMAT }).click()
-  await app.waitForTimeout(600)
+  // The note is the one showing already, since the overview's checks.
+  check(
+    decodeURIComponent(app.url().split("#")[1] ?? "") === `${FORMAT}.md`,
+    "today's note's check starts from the formatting note",
+    app.url().split("#")[1] ?? "",
+  )
   await app.evaluate(() => {
     const view = (window as any).__view
     view.dispatch({ changes: { from: 0, insert: "x" }, userEvent: "input.type" })
@@ -4465,6 +4583,11 @@ try {
       )
       .catch(() => {})
   const blur = () => app.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  // A phone's tabs are behind the count of them.
+  const tapTab = async (name: string) => {
+    await app.locator("#note-path .nib-tab-count").tap()
+    await app.locator(".nib-overview-tile", { hasText: name }).locator(".nib-overview-open").tap()
+  }
 
   await app.goto(`${APP_URL}#${encodeURIComponent(`${READ_A}.md`)}`)
   await app.waitForSelector(".cm-content")
@@ -4483,11 +4606,11 @@ try {
     `${showing()}, focused: ${await typing()}`,
   )
 
-  await app.locator(".nib-tab", { hasText: READ_A }).tap()
+  await tapTab(READ_A)
   await shown(`${READ_A}.md`)
   check(
     showing() === `${READ_A}.md` && !(await typing()),
-    "nor one whose tab is tapped",
+    "nor one whose tile is tapped in the open notes",
     `${showing()}, focused: ${await typing()}`,
   )
 
@@ -4522,7 +4645,7 @@ try {
     `${showing()}, focused: ${await typing()}`,
   )
 
-  await app.locator(".nib-tab", { hasText: READ_A }).tap()
+  await tapTab(READ_A)
   await shown(`${READ_A}.md`)
   await blur()
   await app.locator(".cm-md-wikilink", { hasText: MISSING }).first().tap()
@@ -4547,7 +4670,7 @@ try {
     `${showing()}, focused: ${await typing()}`,
   )
 
-  await app.locator(".nib-tab", { hasText: READ_A }).tap()
+  await tapTab(READ_A)
   await shown(`${READ_A}.md`)
   await blur()
   await app.locator('.nib-path-button[aria-label="Open a note"]').tap()

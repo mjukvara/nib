@@ -99,6 +99,12 @@ shows where it would land, and letting go puts it there. On a touch screen
 the press has to be held for a moment first, so that a finger flicking
 across a full strip still scrolls it.
 
+The Android app has no strip. A small square at the right end of the path
+bar counts the open notes, as a phone's browser counts its tabs, and tapping
+it shows them all as tiles with the start of each note, two to a row. A tap
+on a tile opens that note, its `×` closes it, and "Done" or going back puts
+the tiles away.
+
 Under the tabs is where the note sits in the vault -- `notes / folder /
 note`. Clicking a folder there opens the tree at it, expanding whatever it
 is inside and marking the row it landed on; clicking the vault takes the

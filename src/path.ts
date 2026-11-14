@@ -1,4 +1,5 @@
 import { android } from "./backend"
+import { tabCounter } from "./overview"
 
 /**
  * Where the note showing sits in the vault, along the top.
@@ -12,7 +13,8 @@ import { android } from "./backend"
  *
  * On a phone the row carries buttons as well, for the ways to another note
  * that are otherwise only a keyboard shortcut and so not there at all:
- * today's note, the palette and search. The keys for typing, the marks and
+ * today's note, the palette and search, and the count of open notes that
+ * stands in for the tab strip (`overview.ts`). The keys for typing, the marks and
  * undo, are on the keyboard instead (`keybar.ts`).
  */
 
@@ -91,6 +93,7 @@ export function mountPath(options: Options) {
     iconButton("daily", "Today's note", options.onDaily),
     iconButton("palette", "Open a note", options.onPalette),
     iconButton("search", "Search the vault", options.onSearch),
+    tabCounter(),
   )
   bar.append(actions)
 }

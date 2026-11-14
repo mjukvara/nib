@@ -1,3 +1,5 @@
+import { android } from "./backend"
+import { showOpen } from "./overview"
 import { readStored, vaultKey, writeStored } from "./storage"
 
 /**
@@ -203,6 +205,13 @@ function dragTo(event: PointerEvent) {
 function render() {
   const host = document.querySelector<HTMLElement>("#tabs")
   if (!host || !options) return
+
+  // A phone counts its tabs instead, in the path bar (`overview.ts`).
+  if (android) {
+    host.hidden = true
+    showOpen(open, active)
+    return
+  }
 
   // A lone tab is not a choice, so it is not worth the strip of screen.
   const showing = open.length > 1

@@ -7,6 +7,9 @@ line along.
 
 ## 2026-11-14
 
+- The Android app counts its open notes in a square at the right of the
+  path bar instead of drawing a strip of tabs, and tapping it shows every
+  open note as a tile with the start of its text, to open or close.
 - On a phone whose webview shrinks the visible page for the keyboard, typing
   no longer scrolls the line a keyboard's height up, under the tabs: it stays
   right above the bar on the keyboard.

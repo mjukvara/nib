@@ -41,6 +41,7 @@ import { setStorageNamespace } from "./storage"
 import { describeStall, watchForStalls } from "./stall"
 import { askText, chooseAction, confirmAction, openMenu } from "./menu"
 import { rewriteWikiLinks } from "./rewrite"
+import { mountOverview, PREVIEW_CHARS } from "./overview"
 import { mountTabs, openTabs, showTabs } from "./tabs"
 import { mountPath, showModified, showPath } from "./path"
 import { keyBarMargin, mountKeyBar, showHistory, showKeyBar } from "./keybar"
@@ -1357,6 +1358,18 @@ async function main() {
     onFormat: (mark: MarkName) => void toggleMark(MARKS[mark])(view),
     onUndo: () => void undo(view),
     onRedo: () => void redo(view),
+  })
+  mountOverview({
+    onSelect: (path) => openNote(path),
+    onClose: closeTab,
+    // From what is held where there is something, so a tile shows the note
+    // as it is being edited, and from disk for a tab not shown since a start.
+    preview: async (path) => {
+      const held = path === loadedNote ? view.state : states.get(path)
+      if (held) return held.doc.sliceString(0, PREVIEW_CHARS)
+      return (await loadNote(path)).text ?? ""
+    },
+    onDismiss: backToNote,
   })
   mountTabs({
     onSelect: (path) => openNote(path),
