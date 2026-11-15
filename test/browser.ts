@@ -1599,6 +1599,27 @@ check(
   "clicking a tab switches to it",
 )
 
+// A middle click on a link starts in the editor, where a middle click is
+// otherwise a paste, and Chromium pastes after the release, into the note
+// the link has just opened. TODO stays open in a tab from the Ctrl-click
+// above: only a note that shows at once is in the editor when Chromium
+// pastes, so with TODO closed this passes on the old code too.
+const pastesBeforeLink = await pastes()
+await page.locator(".cm-md-wikilink").first().click({ button: "middle" })
+await page.waitForTimeout(800)
+check(
+  (await page.locator(".nib-tab.is-active .nib-tab-label").textContent()) === "TODO",
+  "middle-clicking a link in the note opens it in a tab",
+  JSON.stringify(await page.locator(".nib-tab-label").allTextContents()),
+)
+check(
+  (await pastes()) === pastesBeforeLink,
+  "and does not paste into the note it opens",
+  `${(await pastes()) - pastesBeforeLink} pastes`,
+)
+await page.locator(".nib-tab-label", { hasText: TAB_A }).click()
+await page.waitForTimeout(600)
+
 // Ctrl-click in the tree selects, as in a file manager, rather than opening
 // a tab as it does on a link. A middle click is the tree's new tab.
 const tabsBeforePick = await page.locator(".nib-tab-label").allTextContents()

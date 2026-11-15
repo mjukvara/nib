@@ -3,6 +3,7 @@ import { Facet, type EditorState, type Extension } from "@codemirror/state"
 import { EditorView, keymap } from "@codemirror/view"
 import type { SyntaxNode } from "@lezer/common"
 import { resolveTarget, notesOf, targetPath, wikiTarget } from "./notes"
+import { refuseThisPaste } from "./middle"
 import { touchesSelection } from "./reveal"
 import { tagName } from "./tags"
 
@@ -101,11 +102,14 @@ export const followLink: Extension = [
       if (!link) return false
 
       // Middle click opens in a new tab, as it does on any other link.
-      // Claiming the event is also what stops the editor pasting the primary
-      // selection into the note instead.
+      // Claiming the press stops an engine that pastes on it; one that
+      // pastes after the release, into the note just opened, is refused
+      // there.
       if (event.button === MIDDLE) {
         event.preventDefault()
-        return follow(view, link, true)
+        if (!follow(view, link, true)) return false
+        refuseThisPaste()
+        return true
       }
 
       // Right click belongs to the context menu.

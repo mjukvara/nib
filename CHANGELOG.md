@@ -7,6 +7,8 @@ line along.
 
 ## 2026-11-15
 
+- A middle click on a link in a note opens it in a new tab without
+  pasting the primary selection into the note it opens.
 - Hovering a `[[link]]` shows the start of the note it names, without
   opening it. A link to a note not written yet shows nothing, and a phone,
   which has no hover, shows nothing either.

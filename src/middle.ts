@@ -10,6 +10,10 @@
  * opened the note, however the press was claimed. So the paste itself is
  * refused here, once, for every middle click that did not start in a text
  * field, rather than on each thing that reacts to one.
+ *
+ * A middle click on a link in the note starts in the editor, yet opens the
+ * link in a new tab rather than pasting, so following one refuses its paste
+ * too, through `refuseThisPaste`.
  */
 
 const MIDDLE = 1
@@ -17,13 +21,18 @@ const MIDDLE = 1
 /** Where a middle click means "paste here". */
 const EDITABLE = '.cm-editor, input, textarea, [contenteditable]:not([contenteditable="false"])'
 
-export function pasteOnlyWhereClicked() {
-  // From the press until the click is over, a paste is this click's. A
-  // release that never arrives, such as one over another window, must not
-  // leave every later paste refused, so the next press or a lost focus ends
-  // it too.
-  let refusing = false
+// From the press until the click is over, a paste is this click's. A
+// release that never arrives, such as one over another window, must not
+// leave every later paste refused, so the next press or a lost focus ends
+// it too.
+let refusing = false
 
+/** Refuse the paste of the middle click being pressed, which is taken for something else. */
+export function refuseThisPaste() {
+  refusing = true
+}
+
+export function pasteOnlyWhereClicked() {
   window.addEventListener(
     "mousedown",
     (event) => {
