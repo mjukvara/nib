@@ -10,10 +10,10 @@ import { iconButton } from "./path"
  * thing: a row that sits on the keyboard's top edge while the cursor is in
  * the note, where the thumbs already are, instead of up in the path bar.
  * It holds what is a key everywhere else and is only worth having while
- * typing: the inline marks, the start of a link, indent and outdent, and
- * undo and redo. All but undo and redo scroll sideways when the screen is
- * too narrow for them, and those two stay at the right end, where they
- * always are.
+ * typing: the inline marks, the start of a link, indent and outdent, a
+ * line's heading, list item and task box, and undo and redo. All but undo
+ * and redo scroll sideways when the screen is too narrow for them, and
+ * those two stay at the right end, where they always are.
  *
  * It shows while the note has the cursor rather than while the keyboard is
  * up, which Android does not say directly: with the keyboard put away by
@@ -37,6 +37,12 @@ interface Options {
   onIndent: () => void
   /** Outdent the line, or the list item, which is `Shift-Tab` where there are keys. */
   onOutdent: () => void
+  /** Step the lines through `# `, `## `, `### ` and back to plain text. */
+  onHeading: () => void
+  /** Make the lines list items, or plain text again. */
+  onList: () => void
+  /** Make the lines tasks with a box to tick, or plain text again. */
+  onTask: () => void
   /** Undo the last change, which is `Mod-Z` where there are keys. */
   onUndo: () => void
   /** Redo what was undone, which is `Mod-Shift-Z` where there are keys. */
@@ -90,6 +96,9 @@ export function mountKeyBar(options: Options) {
     textButton("link", "[[", "Link to a note", options.onLink),
     iconButton("outdent", "Outdent", options.onOutdent),
     iconButton("indent", "Indent", options.onIndent),
+    textButton("heading", "H", "Heading", options.onHeading),
+    iconButton("list", "List", options.onList),
+    iconButton("task", "Checkbox", options.onTask),
   )
 
   undoButton = iconButton("undo", "Undo", options.onUndo)

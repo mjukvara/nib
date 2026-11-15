@@ -68,6 +68,16 @@ const ICONS: Record<string, string> = {
     '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">' +
     '<path d="M2.6 3.2h10.8M7.4 6.4h6M7.4 9.6h6M2.6 12.8h10.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>' +
     '<path d="M5 5.8 2.6 8 5 10.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  // A list item: dots before lines. A task: a box with a tick before one.
+  list:
+    '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">' +
+    '<circle cx="3.2" cy="4" r="1.1" fill="currentColor"/><circle cx="3.2" cy="8" r="1.1" fill="currentColor"/>' +
+    '<circle cx="3.2" cy="12" r="1.1" fill="currentColor"/>' +
+    '<path d="M6.4 4h7M6.4 8h7M6.4 12h7" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  task:
+    '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">' +
+    '<rect x="2" y="3.2" width="9.6" height="9.6" rx="1.8" fill="none" stroke="currentColor" stroke-width="1.4"/>' +
+    '<path d="M4.4 8.2 6.4 10.2 13.8 2.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 }
 
 export function iconButton(icon: string, title: string, run: () => void): HTMLButtonElement {

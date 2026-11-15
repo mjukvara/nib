@@ -4323,7 +4323,7 @@ try {
   )
   check(
     (await labels("#keybar .nib-path-button")) ===
-      "Bold, Italic, Strikethrough, Code, Link to a note, Outdent, Indent, Undo, Redo",
+      "Bold, Italic, Strikethrough, Code, Link to a note, Outdent, Indent, Heading, List, Checkbox, Undo, Redo",
     "and the bar for the keyboard the keys for typing",
     await labels("#keybar .nib-path-button"),
   )
@@ -4502,6 +4502,81 @@ try {
   await app.locator('#keybar .nib-path-button[aria-label="Outdent"]').tap()
   await app.waitForTimeout(300)
   check((await secondLine()) === "- two", "and the outdent button takes it back out", JSON.stringify(await secondLine()))
+
+  // Heading, list and checkbox each toggle what a line starts with, over
+  // every line the selection touches, and the cursor stays with the text.
+  // A tap scrolls the row to a button that is out of sight first.
+  const press = (label: string) => app.locator(`#keybar [aria-label="${label}"]`).tap()
+  const noteText = () => app.evaluate(() => (window as any).__view.state.doc.toString())
+  const setNote = (text: string, anchor: number, head = anchor) =>
+    app.evaluate(
+      ({ text, anchor, head }) => {
+        const view = (window as any).__view
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, selection: { anchor, head } })
+      },
+      { text, anchor, head },
+    )
+  await setNote("Groceries\nbuy milk", 3)
+  const headings: string[] = []
+  for (let i = 0; i < 4; i++) {
+    await press("Heading")
+    await app.waitForTimeout(150)
+    headings.push((await noteText()).split("\n")[0])
+  }
+  check(
+    headings.join(" | ") === "# Groceries | ## Groceries | ### Groceries | Groceries" && (await editorFocused()),
+    "the heading button steps the line through three levels and back to plain, the cursor still in the note",
+    `${headings.join(" | ")}, focused: ${await editorFocused()}`,
+  )
+  await setNote("## Groceries\nbuy milk\n# Errands", 0, 31)
+  await press("Heading")
+  await app.waitForTimeout(150)
+  check(
+    (await noteText()) === "### Groceries\n### buy milk\n### Errands",
+    "over lines of mixed levels, every line takes the level after the first line's",
+    JSON.stringify(await noteText()),
+  )
+  await setNote("- [ ] buy milk", 8)
+  await press("Heading")
+  await app.waitForTimeout(150)
+  check((await noteText()) === "# buy milk", "and a task or list item becomes a heading in place of its marker", JSON.stringify(await noteText()))
+  await setNote("eggs\n\nflour\n", 0, 11)
+  await press("List")
+  await app.waitForTimeout(200)
+  check((await noteText()) === "- eggs\n\n- flour\n", "the list button makes every selected line an item, leaving the blank one", JSON.stringify(await noteText()))
+  await press("Checkbox")
+  await app.waitForTimeout(200)
+  check(
+    (await noteText()) === "- [ ] eggs\n\n- [ ] flour\n",
+    "the checkbox button gives each item a box, keeping its marker",
+    JSON.stringify(await noteText()),
+  )
+  await press("Checkbox")
+  await app.waitForTimeout(200)
+  check((await noteText()) === "eggs\n\nflour\n", "and pressed again takes the lines back to plain text", JSON.stringify(await noteText()))
+  await setNote("- [x] eggs\nflour", 0, 16)
+  await press("Checkbox")
+  await app.waitForTimeout(200)
+  check((await noteText()) === "- [x] eggs\n- [ ] flour", "a ticked box stays ticked while the rest gain one", JSON.stringify(await noteText()))
+  await setNote("    1. one\n", 11)
+  await press("Checkbox")
+  await app.waitForTimeout(200)
+  check(
+    (await noteText()) === "    1. one\n- [ ] " && (await cursorAt()) === 17,
+    "on an empty line a box is put down with the cursor after it, and the line above is left as it was",
+    `${JSON.stringify(await noteText())}, cursor at ${await cursorAt()}`,
+  )
+  await setNote("    1. one", 9)
+  await press("Checkbox")
+  await app.waitForTimeout(200)
+  check(
+    (await noteText()) === "    1. [ ] one" && (await cursorAt()) === 13,
+    "an indented numbered item keeps its indent and number under the box, the cursor with its text",
+    `${JSON.stringify(await noteText())}, cursor at ${await cursorAt()}`,
+  )
+  await press("List")
+  await app.waitForTimeout(200)
+  check((await noteText()) === "    1. one", "and the list button turns the task back into an item", JSON.stringify(await noteText()))
   await app.evaluate(() => {
     const view = (window as any).__view
     view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "plain words here\n" }, selection: { anchor: 0 } })
@@ -4801,10 +4876,14 @@ try {
     "the path's four buttons are each big enough for a thumb, and on the screen",
     show(pathButtons),
   )
+  // More than fit across, so the typing keys scroll and only undo and redo
+  // are sure to be on the screen.
   const keyButtons = await sizes("#keybar .nib-path-button")
   check(
-    keyButtons.length === 9 && thumbSized(keyButtons) && keyButtons.every((box) => box.right <= 390),
-    "and so are the keyboard bar's nine",
+    keyButtons.length === 12 &&
+      thumbSized(keyButtons) &&
+      keyButtons.filter((box) => box.label === "Undo" || box.label === "Redo").every((box) => box.right <= 390),
+    "and so are the keyboard bar's twelve, with undo and redo on the screen",
     show(keyButtons),
   )
   for (const bar of ["#note-path", "#keybar"]) {
@@ -4817,7 +4896,7 @@ try {
     els.map((el) => el.getBoundingClientRect().width),
   )
   check(
-    icons.length === 8 && icons.every((w) => w >= 20),
+    icons.length === 10 && icons.every((w) => w >= 20),
     "with icons drawn larger than for a pointer",
     icons.join(", "),
   )

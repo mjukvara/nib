@@ -7,6 +7,9 @@ line along.
 
 ## 2026-11-15
 
+- The Android app's bar on the keyboard makes lines headings, list items
+  or tasks with a box, and takes them back to plain text. The heading key
+  steps through `#`, `##` and `###` before going back.
 - The Android app's bar on the keyboard also starts a `[[link]]`, offering
   the notes to link to, and indents and outdents a line or a list item as
   Tab and Shift-Tab do. On a narrow screen its keys scroll sideways, with

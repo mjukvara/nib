@@ -46,6 +46,7 @@ import { tagSyntax, taggedWith } from "./tags"
 import { mountOverview, PREVIEW_CHARS } from "./overview"
 import { mountTabs, openTabs, pinnedTabs, showTabs } from "./tabs"
 import { mountPath, showModified, showPath } from "./path"
+import { cycleHeading, toggleList, toggleTask } from "./prefix"
 import { keyBarMargin, mountKeyBar, showHistory, showKeyBar } from "./keybar"
 import { dailyNote } from "./daily"
 import { focusTitle, mountTitle, showTitle } from "./title"
@@ -1563,6 +1564,9 @@ async function main() {
     // What Tab and Shift-Tab do, list items and all.
     onIndent: () => void indentListItem.run(view),
     onOutdent: () => void indentListItem.shift(view),
+    onHeading: () => void cycleHeading(view),
+    onList: () => void toggleList(view),
+    onTask: () => void toggleTask(view),
     onUndo: () => void undo(view),
     onRedo: () => void redo(view),
   })
