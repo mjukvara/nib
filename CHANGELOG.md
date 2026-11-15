@@ -7,6 +7,10 @@ line along.
 
 ## 2026-11-15
 
+- The Android app's bar on the keyboard also starts a `[[link]]`, offering
+  the notes to link to, and indents and outdents a line or a list item as
+  Tab and Shift-Tab do. On a narrow screen its keys scroll sideways, with
+  undo and redo kept at the right end.
 - A folder's menu renames the folder. The notes in it keep their tabs,
   places and history, and links that name them by path follow.
 

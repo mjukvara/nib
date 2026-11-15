@@ -6,7 +6,7 @@ import { languages } from "@codemirror/language-data"
 import { Annotation, EditorState, Prec, Transaction } from "@codemirror/state"
 import { EditorView, keymap } from "@codemirror/view"
 import { followLink, openNoteHandler, openTagHandler, openUrlHandler } from "./follow"
-import { MARKS, toggleBold, toggleItalic, toggleMark, type MarkName } from "./format"
+import { MARKS, startWikiLink, toggleBold, toggleItalic, toggleMark, type MarkName } from "./format"
 import { codeHighlighting } from "./highlight"
 import { imagePath, imageSource } from "./image"
 import { continueListItem, emptyItemOutdent, indentListItem } from "./indent"
@@ -1559,6 +1559,10 @@ async function main() {
   // Only shown while the note has the cursor, which the buttons leave there.
   mountKeyBar({
     onFormat: (mark: MarkName) => void toggleMark(MARKS[mark])(view),
+    onLink: () => void startWikiLink(view),
+    // What Tab and Shift-Tab do, list items and all.
+    onIndent: () => void indentListItem.run(view),
+    onOutdent: () => void indentListItem.shift(view),
     onUndo: () => void undo(view),
     onRedo: () => void redo(view),
   })

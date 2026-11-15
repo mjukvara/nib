@@ -58,6 +58,16 @@ const ICONS: Record<string, string> = {
     '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">' +
     '<path d="M10.4 3.4l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>' +
     '<path d="M13.2 6.4H6.8a3.6 3.6 0 0 0 0 7.2h2.8" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  // A line's indent: lines with an arrow pushing them right, or pulling
+  // them back left.
+  indent:
+    '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">' +
+    '<path d="M2.6 3.2h10.8M7.4 6.4h6M7.4 9.6h6M2.6 12.8h10.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>' +
+    '<path d="M2.6 5.8 5 8l-2.4 2.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  outdent:
+    '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">' +
+    '<path d="M2.6 3.2h10.8M7.4 6.4h6M7.4 9.6h6M2.6 12.8h10.8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>' +
+    '<path d="M5 5.8 2.6 8 5 10.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>',
 }
 
 export function iconButton(icon: string, title: string, run: () => void): HTMLButtonElement {

@@ -1,3 +1,4 @@
+import { startCompletion } from "@codemirror/autocomplete"
 import { syntaxTree } from "@codemirror/language"
 import { EditorSelection, type EditorState, type SelectionRange } from "@codemirror/state"
 import type { Command } from "@codemirror/view"
@@ -111,3 +112,35 @@ export function marked(state: EditorState, mark: Mark): boolean {
 
 export const toggleBold = toggleMark(BOLD)
 export const toggleItalic = toggleMark(ITALIC)
+
+/**
+ * Start a `[[link]]` at every selection range, and offer the notes to link to.
+ *
+ * What is selected on one line becomes the start of the note's name, which
+ * the list of notes then narrows to. Without a selection, or across lines,
+ * which no link can span, an empty pair goes down at the cursor. The cursor
+ * ends inside the brackets either way, before the closing pair, so picking
+ * a note from the list finishes the link.
+ *
+ * The list has to be asked for: completion starts by itself only on typed
+ * input, and a button's insertion is not that.
+ */
+export const startWikiLink: Command = (view) => {
+  const { state } = view
+  const spec = state.changeByRange((range) => {
+    const text = state.sliceDoc(range.from, range.to)
+    if (range.empty || text.includes("\n")) {
+      return {
+        changes: { from: range.head, insert: "[[]]" },
+        range: EditorSelection.cursor(range.head + 2),
+      }
+    }
+    return {
+      changes: { from: range.from, to: range.to, insert: `[[${text}]]` },
+      range: EditorSelection.cursor(range.to + 2),
+    }
+  })
+  view.dispatch(state.update(spec, { scrollIntoView: true, userEvent: "input.link" }))
+  startCompletion(view)
+  return true
+}

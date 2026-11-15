@@ -10,7 +10,10 @@ import { iconButton } from "./path"
  * thing: a row that sits on the keyboard's top edge while the cursor is in
  * the note, where the thumbs already are, instead of up in the path bar.
  * It holds what is a key everywhere else and is only worth having while
- * typing: the inline marks, undo and redo.
+ * typing: the inline marks, the start of a link, indent and outdent, and
+ * undo and redo. All but undo and redo scroll sideways when the screen is
+ * too narrow for them, and those two stay at the right end, where they
+ * always are.
  *
  * It shows while the note has the cursor rather than while the keyboard is
  * up, which Android does not say directly: with the keyboard put away by
@@ -28,6 +31,12 @@ import { iconButton } from "./path"
 interface Options {
   /** Put a mark on the selection, or take it off again. */
   onFormat: (mark: MarkName) => void
+  /** Start a `[[link]]`, which is typing two brackets where there are keys. */
+  onLink: () => void
+  /** Indent the line, or nest the list item, which is `Tab` where there are keys. */
+  onIndent: () => void
+  /** Outdent the line, or the list item, which is `Shift-Tab` where there are keys. */
+  onOutdent: () => void
   /** Undo the last change, which is `Mod-Z` where there are keys. */
   onUndo: () => void
   /** Redo what was undone, which is `Mod-Shift-Z` where there are keys. */
@@ -41,10 +50,10 @@ let redoButton: HTMLButtonElement | null = null
 let fromApp = 0
 let covered = 0
 
-function markButton(mark: MarkName, label: string, title: string, run: () => void) {
+function textButton(name: string, label: string, title: string, run: () => void) {
   const button = document.createElement("button")
   button.type = "button"
-  button.className = `nib-path-button is-${mark}`
+  button.className = `nib-path-button is-${name}`
   button.textContent = label
   button.title = title
   button.setAttribute("aria-label", title)
@@ -74,10 +83,13 @@ export function mountKeyBar(options: Options) {
   const marks = document.createElement("div")
   marks.className = "nib-keybar-marks"
   marks.append(
-    markButton("bold", "B", "Bold", () => options.onFormat("bold")),
-    markButton("italic", "I", "Italic", () => options.onFormat("italic")),
-    markButton("strike", "S", "Strikethrough", () => options.onFormat("strike")),
-    markButton("code", "‹›", "Code", () => options.onFormat("code")),
+    textButton("bold", "B", "Bold", () => options.onFormat("bold")),
+    textButton("italic", "I", "Italic", () => options.onFormat("italic")),
+    textButton("strike", "S", "Strikethrough", () => options.onFormat("strike")),
+    textButton("code", "‹›", "Code", () => options.onFormat("code")),
+    textButton("link", "[[", "Link to a note", options.onLink),
+    iconButton("outdent", "Outdent", options.onOutdent),
+    iconButton("indent", "Indent", options.onIndent),
   )
 
   undoButton = iconButton("undo", "Undo", options.onUndo)

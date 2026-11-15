@@ -4322,7 +4322,8 @@ try {
     await labels("#note-path .nib-path-button"),
   )
   check(
-    (await labels("#keybar .nib-path-button")) === "Bold, Italic, Strikethrough, Code, Undo, Redo",
+    (await labels("#keybar .nib-path-button")) ===
+      "Bold, Italic, Strikethrough, Code, Link to a note, Outdent, Indent, Undo, Redo",
     "and the bar for the keyboard the keys for typing",
     await labels("#keybar .nib-path-button"),
   )
@@ -4446,6 +4447,93 @@ try {
     view.dispatch({ changes: { from: 0, to: view.state.doc.line(1).to, insert: "plain words here" }, selection: { anchor: 0 } })
   })
   await app.waitForTimeout(200)
+
+  // A link to another note, which is two brackets to type and then a name
+  // to pick from the list.
+  const cursorAt = () => app.evaluate(() => (window as any).__view.state.selection.main.head)
+  const completing = () => app.locator(".cm-tooltip-autocomplete").count()
+  await app.evaluate(() => (window as any).__view.dispatch({ selection: { anchor: 6 } }))
+  await app.waitForTimeout(200)
+  await app.locator("#keybar .is-link").tap()
+  await app.waitForTimeout(500)
+  check(
+    (await firstLine()) === "plain [[]]words here" && (await cursorAt()) === 8 && (await editorFocused()),
+    "the link button puts down brackets with the cursor inside, still in the note",
+    `${await firstLine()}, cursor at ${await cursorAt()}, focused: ${await editorFocused()}`,
+  )
+  check((await completing()) === 1, "and offers the notes to link to", `${await completing()} lists`)
+  await app.keyboard.press("Escape")
+  await app.waitForTimeout(200)
+  await app.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({ changes: { from: 0, to: view.state.doc.line(1).to, insert: "see browser-check here" }, selection: { anchor: 4, head: 17 } })
+  })
+  await app.waitForTimeout(200)
+  await app.locator("#keybar .is-link").tap()
+  await app.waitForTimeout(500)
+  check(
+    (await firstLine()) === "see [[browser-check]] here" && (await cursorAt()) === 19,
+    "with a selection, the selection is the start of the name, the cursor at its end",
+    `${await firstLine()}, cursor at ${await cursorAt()}`,
+  )
+  const offered = await app.locator(".cm-tooltip-autocomplete li").allTextContents()
+  check(
+    offered.length > 0 && offered.every((label) => label.toLowerCase().includes("browser")),
+    "and the list is narrowed to the notes it names",
+    offered.slice(0, 5).join(", "),
+  )
+  await app.keyboard.press("Escape")
+  await app.waitForTimeout(200)
+
+  // Indent and outdent do what Tab and Shift-Tab do, so a list item nests.
+  await app.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({ changes: { from: 0, to: view.state.doc.line(1).to, insert: "- one\n- two" }, selection: { anchor: 9 } })
+  })
+  await app.waitForTimeout(200)
+  const secondLine = () => app.evaluate(() => (window as any).__view.state.doc.line(2).text)
+  await app.locator('#keybar .nib-path-button[aria-label="Indent"]').tap()
+  await app.waitForTimeout(300)
+  check(
+    (await secondLine()) === "    - two" && (await editorFocused()),
+    "the indent button nests the list item under the one above, the cursor still in the note",
+    `${JSON.stringify(await secondLine())}, focused: ${await editorFocused()}`,
+  )
+  await app.locator('#keybar .nib-path-button[aria-label="Outdent"]').tap()
+  await app.waitForTimeout(300)
+  check((await secondLine()) === "- two", "and the outdent button takes it back out", JSON.stringify(await secondLine()))
+  await app.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "plain words here\n" }, selection: { anchor: 0 } })
+  })
+  await app.waitForTimeout(200)
+
+  // On a screen too narrow for every button, the typing keys scroll
+  // sideways, and undo and redo stay where they are.
+  await app.setViewportSize({ width: 340, height: 844 })
+  await app.waitForTimeout(300)
+  const narrow = await app.evaluate(() => {
+    const row = document.querySelector<HTMLElement>(".nib-keybar-marks")!
+    const box = (label: string) => document.querySelector(`#keybar [aria-label="${label}"]`)!.getBoundingClientRect()
+    return {
+      scroll: row.scrollWidth,
+      client: row.clientWidth,
+      undo: Math.round(box("Undo").left),
+      redo: Math.round(box("Redo").right),
+      row: Math.round(row.getBoundingClientRect().right),
+    }
+  })
+  check(
+    narrow.scroll > narrow.client && narrow.redo <= 340 && narrow.undo >= narrow.row,
+    "on a narrow screen the typing keys scroll, with undo and redo kept on the screen beside them",
+    JSON.stringify(narrow),
+  )
+  check(
+    await app.evaluate(() => getComputedStyle(document.querySelector(".nib-keybar-marks")!).overflowX === "auto"),
+    "and the row of keys is what scrolls",
+  )
+  await app.setViewportSize({ width: 390, height: 844 })
+  await app.waitForTimeout(300)
 
   await app.evaluate(() => (window as any).__view.contentDOM.blur())
   await app.waitForTimeout(300)
@@ -4715,8 +4803,8 @@ try {
   )
   const keyButtons = await sizes("#keybar .nib-path-button")
   check(
-    keyButtons.length === 6 && thumbSized(keyButtons) && keyButtons.every((box) => box.right <= 390),
-    "and so are the keyboard bar's six",
+    keyButtons.length === 9 && thumbSized(keyButtons) && keyButtons.every((box) => box.right <= 390),
+    "and so are the keyboard bar's nine",
     show(keyButtons),
   )
   for (const bar of ["#note-path", "#keybar"]) {
@@ -4729,7 +4817,7 @@ try {
     els.map((el) => el.getBoundingClientRect().width),
   )
   check(
-    icons.length === 6 && icons.every((w) => w >= 20),
+    icons.length === 8 && icons.every((w) => w >= 20),
     "with icons drawn larger than for a pointer",
     icons.join(", "),
   )
