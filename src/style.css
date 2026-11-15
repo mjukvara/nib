@@ -1247,6 +1247,40 @@ body.nib-with-sidebar #tabs { left: var(--sidebar-width); padding-left: 0.35rem;
 .nib-find-button:hover { background: var(--code-bg); color: var(--fg); }
 .nib-find-toggle { font-size: 12px; width: 1.4rem; }
 
+/* For a thumb: buttons as big as the path bar's, and text the size the
+   note's own is read at. The count gives up some of its width, as on a
+   phone the field is what is short of room. Its width is fixed rather than
+   a minimum, since "no matches" measures differently in every font and a
+   wider one would squeeze the field. 4.5rem holds "no matches" in the
+   fonts measured so far, and a font wider still cuts the count short
+   instead of moving the buttons. */
+@media (pointer: coarse) {
+  .nib-find { gap: 0.3rem 0.25rem; padding: 0.3rem 0.4rem; }
+  .nib-find-controls { gap: 0; }
+  .nib-find-field, .nib-replace-field { font-size: 16px; padding: 0.45rem 0.55rem; }
+  .nib-find-count {
+    width: 4.5rem;
+    min-width: 0;
+    padding-right: 0.2rem;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .nib-find-button {
+    min-width: 2.6rem;
+    height: 2.6rem;
+    padding: 0 0.4rem;
+    font-size: 19px;
+    touch-action: manipulation;
+  }
+  /* A tap leaves `:hover` on what was tapped, so a pressed look that
+     stays would stay after the thumb has gone. The press shows instead. */
+  .nib-find-button:hover { background: none; color: var(--muted); }
+  .nib-find-button:active { background: var(--code-bg); color: var(--fg); }
+  .nib-find-toggle { font-size: 17px; width: 2.6rem; }
+  .nib-replace-row .nib-find-button { font-size: 15px; }
+}
+
 /* Every match, and the one the cursor is on. The selection colour is what
    the note already uses for text that has been picked out, so the match
    under the cursor wears it and the rest are a wash of the same hue. */

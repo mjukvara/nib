@@ -13,9 +13,9 @@ import { tabCounter } from "./overview"
  *
  * On a phone the row carries buttons as well, for the ways to another note
  * that are otherwise only a keyboard shortcut and so not there at all:
- * today's note, the palette and search, and the count of open notes that
- * stands in for the tab strip (`overview.ts`). The keys for typing, the marks and
- * undo, are on the keyboard instead (`keybar.ts`).
+ * today's note, the palette, search, find in the note, and the count of
+ * open notes that stands in for the tab strip (`overview.ts`). The keys for
+ * typing, the marks and undo, are on the keyboard instead (`keybar.ts`).
  */
 
 interface Options {
@@ -27,6 +27,8 @@ interface Options {
   onPalette: () => void
   /** Search the vault, which is `Mod-Shift-F` where there are keys. */
   onSearch: () => void
+  /** Find in the note showing, which is `Mod-F` where there are keys. */
+  onFind: () => void
 }
 
 let bar: HTMLElement | null = null
@@ -50,6 +52,13 @@ const ICONS: Record<string, string> = {
     '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">' +
     '<circle cx="7" cy="7" r="4.2" fill="none" stroke="currentColor" stroke-width="1.4"/>' +
     '<path d="M10.2 10.2 13.6 13.6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  // Find in the note: lines of text under a glass, so it is not taken for
+  // the vault's search beside it, which is the glass alone.
+  find:
+    '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">' +
+    '<path d="M2.2 3.2h11.6M2.2 6.4h4.4M2.2 9.6h3" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/>' +
+    '<circle cx="10.4" cy="9.6" r="2.8" fill="none" stroke="currentColor" stroke-width="1.4"/>' +
+    '<path d="M12.5 11.7 14.2 13.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
   undo:
     '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">' +
     '<path d="M5.6 3.4 2.6 6.4l3 3" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/>' +
@@ -122,6 +131,7 @@ export function mountPath(options: Options) {
     iconButton("daily", "Today's note", options.onDaily),
     iconButton("palette", "Open a note", options.onPalette),
     iconButton("search", "Search the vault", options.onSearch),
+    iconButton("find", "Find in the note", options.onFind),
     tabCounter(),
   )
   bar.append(actions)

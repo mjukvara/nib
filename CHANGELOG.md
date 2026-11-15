@@ -7,6 +7,9 @@ line along.
 
 ## 2026-11-15
 
+- The Android app opens find in the note from a button beside search
+  along the top, and the find and replace panel's buttons are big enough
+  for a thumb.
 - In the Android app's open notes, the recently closed ones sit below a
   rule under *Recently closed*, on shorter, outlined tiles, so they are
   not taken for open notes.

@@ -28,9 +28,9 @@ point: everything else is kept small and out of its way.
   reload.
 - **On a phone.** The same editor and the same vault run on Android, with
   buttons for the keys a phone does not have: the ways to another note
-  along the top, and the marks, a link, indent and outdent, a heading, a
-  list item and a checkbox, a link to an address, the date and time, undo
-  and redo on top of the keyboard.
+  and find in the note along the top, and the marks, a link, indent and
+  outdent, a heading, a list item and a checkbox, a link to an address,
+  the date and time, undo and redo on top of the keyboard.
 
 <p>
   <img src="docs/palette.png" width="49%" alt="The palette, matching three notes under Kitchen and offering to make a new one">
@@ -67,7 +67,8 @@ point: everything else is kept small and out of its way.
 too: the editor draws the lines around the viewport and nothing else, so a
 match further down the note is not in the page for a browser to find. It
 matches the way the vault's search does -- a query in lower case ignores
-case, one with a capital in it does not.
+case, one with a capital in it does not. On a phone, the button beside
+search in the path bar opens it, the one with lines under a glass.
 
 `Mod-D` opens the note for today -- `Daily/2026-09-26.md`, under a folder of
 its own so that a note a day does not bury the notes written on purpose, and

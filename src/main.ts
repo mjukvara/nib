@@ -1557,6 +1557,7 @@ async function main() {
     onDaily: () => void openDailyNote(),
     onPalette: () => void showSwitcher(),
     onSearch: () => openSearch({ onOpen: openAt, onClose: backToNote }),
+    onFind: () => openFind(view),
   })
   // Only shown while the note has the cursor, which the buttons leave there.
   mountKeyBar({
