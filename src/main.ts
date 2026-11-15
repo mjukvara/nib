@@ -6,7 +6,7 @@ import { languages } from "@codemirror/language-data"
 import { Annotation, EditorState, Prec, Transaction } from "@codemirror/state"
 import { EditorView, keymap } from "@codemirror/view"
 import { followLink, openNoteHandler, openTagHandler, openUrlHandler } from "./follow"
-import { MARKS, startWikiLink, toggleBold, toggleItalic, toggleMark, type MarkName } from "./format"
+import { MARKS, insertText, startLink, startWikiLink, toggleBold, toggleItalic, toggleMark, type MarkName } from "./format"
 import { codeHighlighting } from "./highlight"
 import { imagePath, imageSource } from "./image"
 import { continueListItem, emptyItemOutdent, indentListItem } from "./indent"
@@ -48,7 +48,7 @@ import { mountTabs, openTabs, pinnedTabs, showTabs } from "./tabs"
 import { mountPath, showModified, showPath } from "./path"
 import { cycleHeading, toggleList, toggleTask } from "./prefix"
 import { keyBarMargin, mountKeyBar, showHistory, showKeyBar } from "./keybar"
-import { dailyNote } from "./daily"
+import { dailyNote, dateAndTime } from "./daily"
 import { focusTitle, mountTitle, showTitle } from "./title"
 import { openSwitcher, switcherIsOpen } from "./switcher"
 import { pickVault } from "./vaultPicker"
@@ -1567,6 +1567,8 @@ async function main() {
     onHeading: () => void cycleHeading(view),
     onList: () => void toggleList(view),
     onTask: () => void toggleTask(view),
+    onWebLink: () => void startLink(view),
+    onDate: () => void insertText(dateAndTime())(view),
     onUndo: () => void undo(view),
     onRedo: () => void redo(view),
   })

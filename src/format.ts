@@ -144,3 +144,56 @@ export const startWikiLink: Command = (view) => {
   startCompletion(view)
   return true
 }
+
+/**
+ * What reads as an address on its own, with no spaces: a scheme followed by
+ * `//`, `mailto:` or `tel:`, or `www.`. Any other `word:rest`, such as
+ * `TODO:fix` or `std::vector`, is text.
+ */
+const ADDRESS = /^(?:[a-z][a-z0-9+.-]*:\/\/\S+|(?:mailto|tel):\S+|www\.\S+)$/i
+
+/**
+ * Start a `[text](address)` link at every selection range.
+ *
+ * What is selected on one line goes where it belongs: an address into the
+ * parentheses, with the cursor left in the brackets for its text, and
+ * anything else into the brackets, with the cursor left in the parentheses
+ * for the address. Without a selection, or across lines, which no link can
+ * span, an empty `[]()` goes down with the cursor in the brackets, text
+ * first, as it is read.
+ */
+export const startLink: Command = (view) => {
+  const { state } = view
+  const spec = state.changeByRange((range) => {
+    const text = state.sliceDoc(range.from, range.to)
+    if (range.empty || text.includes("\n")) {
+      return {
+        changes: { from: range.head, insert: "[]()" },
+        range: EditorSelection.cursor(range.head + 1),
+      }
+    }
+    const address = text.trim()
+    if (ADDRESS.test(address)) {
+      // Spaces selected around it stay outside the link.
+      const from = range.from + text.indexOf(address)
+      return {
+        changes: { from, to: from + address.length, insert: `[](${address})` },
+        range: EditorSelection.cursor(from + 1),
+      }
+    }
+    return {
+      changes: { from: range.from, to: range.to, insert: `[${text}]()` },
+      range: EditorSelection.cursor(range.to + 3),
+    }
+  })
+  view.dispatch(state.update(spec, { scrollIntoView: true, userEvent: "input.link" }))
+  return true
+}
+
+/** Put `text` in place of every selection range, with the cursor after it. */
+export function insertText(text: string): Command {
+  return (view) => {
+    view.dispatch(view.state.replaceSelection(text), { scrollIntoView: true, userEvent: "input" })
+    return true
+  }
+}

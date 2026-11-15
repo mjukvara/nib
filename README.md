@@ -29,7 +29,8 @@ point: everything else is kept small and out of its way.
 - **On a phone.** The same editor and the same vault run on Android, with
   buttons for the keys a phone does not have: the ways to another note
   along the top, and the marks, a link, indent and outdent, a heading, a
-  list item and a checkbox, undo and redo on top of the keyboard.
+  list item and a checkbox, a link to an address, the date and time, undo
+  and redo on top of the keyboard.
 
 <p>
   <img src="docs/palette.png" width="49%" alt="The palette, matching three notes under Kitchen and offering to make a new one">

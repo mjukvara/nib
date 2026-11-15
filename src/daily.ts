@@ -27,7 +27,21 @@ export const DAILY_FOLDER = "Daily"
  * both of them times somebody is writing in today's note.
  */
 export function dailyNote(when: Date = new Date()): string {
-  const pad = (part: number) => String(part).padStart(2, "0")
-  const day = `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())}`
-  return `${DAILY_FOLDER}/${day}.md`
+  return `${DAILY_FOLDER}/${dayOf(when)}.md`
+}
+
+const pad = (part: number) => String(part).padStart(2, "0")
+
+/** `YYYY-MM-DD` on the local clock, for the reason above. */
+function dayOf(when: Date): string {
+  return `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())}`
+}
+
+/**
+ * `YYYY-MM-DD HH:MM` on the local clock, for writing down when something
+ * happened: the day as the daily note names it, so the two read alike and
+ * sort alike, and the minute, which is as close as a note needs.
+ */
+export function dateAndTime(when: Date = new Date()): string {
+  return `${dayOf(when)} ${pad(when.getHours())}:${pad(when.getMinutes())}`
 }

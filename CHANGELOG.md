@@ -7,6 +7,9 @@ line along.
 
 ## 2026-11-15
 
+- The Android app's bar on the keyboard starts a `[text](address)` link,
+  putting a selected address or text in its place, and writes down the
+  date and time, as `2026-11-15 06:40`.
 - The Android app's bar on the keyboard makes lines headings, list items
   or tasks with a box, and takes them back to plain text. The heading key
   steps through `#`, `##` and `###` before going back.

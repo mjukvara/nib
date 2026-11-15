@@ -4323,7 +4323,7 @@ try {
   )
   check(
     (await labels("#keybar .nib-path-button")) ===
-      "Bold, Italic, Strikethrough, Code, Link to a note, Outdent, Indent, Heading, List, Checkbox, Undo, Redo",
+      "Bold, Italic, Strikethrough, Code, Link to a note, Outdent, Indent, Heading, List, Checkbox, Link to an address, Date and time, Undo, Redo",
     "and the bar for the keyboard the keys for typing",
     await labels("#keybar .nib-path-button"),
   )
@@ -4577,6 +4577,79 @@ try {
   await press("List")
   await app.waitForTimeout(200)
   check((await noteText()) === "    1. one", "and the list button turns the task back into an item", JSON.stringify(await noteText()))
+
+  // A link to an address: whatever is selected goes where it belongs, and
+  // the cursor waits where the rest is to be typed.
+  await setNote("read this", 5)
+  await press("Link to an address")
+  await app.waitForTimeout(200)
+  check(
+    (await noteText()) === "read []()this" && (await cursorAt()) === 6 && (await editorFocused()),
+    "the address link button puts down an empty link with the cursor in its text, still in the note",
+    `${JSON.stringify(await noteText())}, cursor at ${await cursorAt()}, focused: ${await editorFocused()}`,
+  )
+  await setNote("read this", 5, 9)
+  await press("Link to an address")
+  await app.waitForTimeout(200)
+  check(
+    (await noteText()) === "read [this]()" && (await cursorAt()) === 12,
+    "selected words become its text, with the cursor where the address goes",
+    `${JSON.stringify(await noteText())}, cursor at ${await cursorAt()}`,
+  )
+  await setNote("see https://example.org/a?b=1 now", 4, 29)
+  await press("Link to an address")
+  await app.waitForTimeout(200)
+  check(
+    (await noteText()) === "see [](https://example.org/a?b=1) now" && (await cursorAt()) === 5,
+    "and a selected address becomes its address, with the cursor where the text goes",
+    `${JSON.stringify(await noteText())}, cursor at ${await cursorAt()}`,
+  )
+  await setNote("see https://x.org now", 3, 18)
+  await press("Link to an address")
+  await app.waitForTimeout(200)
+  check(
+    (await noteText()) === "see [](https://x.org) now" && (await cursorAt()) === 5,
+    "spaces selected around an address stay outside the link",
+    `${JSON.stringify(await noteText())}, cursor at ${await cursorAt()}`,
+  )
+  await setNote("do TODO:fix", 3, 11)
+  await press("Link to an address")
+  await app.waitForTimeout(200)
+  check(
+    (await noteText()) === "do [TODO:fix]()",
+    "a word with a colon and no // is text, not an address",
+    JSON.stringify(await noteText()),
+  )
+  await setNote("one\ntwo", 1, 6)
+  await press("Link to an address")
+  await app.waitForTimeout(200)
+  check(
+    (await noteText()) === "one\ntw[]()o" && (await cursorAt()) === 7,
+    "a selection across lines, which no link can span, is left alone and an empty link put at the cursor",
+    `${JSON.stringify(await noteText())}, cursor at ${await cursorAt()}`,
+  )
+
+  // The date and time, on the local clock, in place of the selection.
+  await setNote("met at noon", 7, 11)
+  const before = await app.evaluate(() => Date.now())
+  await press("Date and time")
+  await app.waitForTimeout(200)
+  const after = await app.evaluate(() => Date.now())
+  const stamps = await app.evaluate(
+    ({ before, after }) =>
+      [before, after].map((at) => {
+        const when = new Date(at)
+        const pad = (n: number) => String(n).padStart(2, "0")
+        return `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())} ${pad(when.getHours())}:${pad(when.getMinutes())}`
+      }),
+    { before, after },
+  )
+  const dated = await noteText()
+  check(
+    stamps.some((stamp) => dated === `met at ${stamp}`) && (await cursorAt()) === dated.length && (await editorFocused()),
+    "the date button writes the date and time in place of the selection, the cursor after it",
+    `${JSON.stringify(dated)}, expected ${stamps.join(" or ")}, cursor at ${await cursorAt()}`,
+  )
   await app.evaluate(() => {
     const view = (window as any).__view
     view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "plain words here\n" }, selection: { anchor: 0 } })
@@ -4880,10 +4953,10 @@ try {
   // are sure to be on the screen.
   const keyButtons = await sizes("#keybar .nib-path-button")
   check(
-    keyButtons.length === 12 &&
+    keyButtons.length === 14 &&
       thumbSized(keyButtons) &&
       keyButtons.filter((box) => box.label === "Undo" || box.label === "Redo").every((box) => box.right <= 390),
-    "and so are the keyboard bar's twelve, with undo and redo on the screen",
+    "and so are the keyboard bar's fourteen, with undo and redo on the screen",
     show(keyButtons),
   )
   for (const bar of ["#note-path", "#keybar"]) {
@@ -4896,7 +4969,7 @@ try {
     els.map((el) => el.getBoundingClientRect().width),
   )
   check(
-    icons.length === 10 && icons.every((w) => w >= 20),
+    icons.length === 12 && icons.every((w) => w >= 20),
     "with icons drawn larger than for a pointer",
     icons.join(", "),
   )
