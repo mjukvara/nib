@@ -4,7 +4,7 @@ import { markdown, markdownLanguage } from "@codemirror/lang-markdown"
 import { syntaxHighlighting } from "@codemirror/language"
 import { languages } from "@codemirror/language-data"
 import { Annotation, EditorState, Prec, Transaction } from "@codemirror/state"
-import { EditorView, keymap } from "@codemirror/view"
+import { EditorView, keymap, tooltips } from "@codemirror/view"
 import { followLink, openNoteHandler, openTagHandler, openUrlHandler } from "./follow"
 import { MARKS, insertText, startLink, startWikiLink, toggleBold, toggleItalic, toggleMark, type MarkName } from "./format"
 import { codeHighlighting } from "./highlight"
@@ -47,7 +47,7 @@ import { mountOverview, PREVIEW_CHARS } from "./overview"
 import { mountTabs, openTabs, pinnedTabs, showTabs } from "./tabs"
 import { mountPath, showModified, showPath } from "./path"
 import { cycleHeading, toggleList, toggleTask } from "./prefix"
-import { keyBarMargin, mountKeyBar, showHistory, showKeyBar } from "./keybar"
+import { keyBarMargin, keyBarSpace, mountKeyBar, showHistory, showKeyBar } from "./keybar"
 import { dailyNote, dateAndTime } from "./daily"
 import { focusTitle, mountTitle, showTitle } from "./title"
 import { openSwitcher, switcherIsOpen } from "./switcher"
@@ -1394,6 +1394,7 @@ function buildState(doc: string) {
       // A line scrolled into view should not end up behind the keyboard,
       // which the page is drawn under rather than shrunk by.
       EditorView.scrollMargins.of(keyBarMargin),
+      tooltips({ tooltipSpace: keyBarSpace }),
       // markdown() installs its Enter binding at high precedence, so leaving
       // a list, and continuing one without blank lines, have to sit above that.
       Prec.highest(keymap.of([emptyItemOutdent, continueListItem])),

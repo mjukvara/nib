@@ -4485,6 +4485,77 @@ try {
   await app.keyboard.press("Escape")
   await app.waitForTimeout(200)
 
+  // Typing keeps the cursor just above the keyboard, which the page is
+  // drawn under, so the list cannot go below the line as it does on a
+  // desktop: there it would be behind the keyboard, there but unseen.
+  const listBox = () =>
+    app.evaluate(() => {
+      const list = document.querySelector(".cm-tooltip-autocomplete")
+      const box = list?.getBoundingClientRect()
+      return box ? { top: Math.round(box.top), bottom: Math.round(box.bottom) } : null
+    })
+  await app.evaluate(() => dispatchEvent(new CustomEvent("nib-keyboard", { detail: 300 })))
+  await app.evaluate(() => {
+    const view = (window as any).__view
+    const lines = Array.from({ length: 80 }, (_, i) => `line ${i}`).join("\n")
+    view.dispatch({
+      changes: { from: 0, to: view.state.doc.length, insert: `plain words here\n${lines}\n` },
+      selection: { anchor: `plain words here\n${lines}\n`.length },
+      scrollIntoView: true,
+    })
+  })
+  await app.waitForTimeout(400)
+  for (const [how, start] of [
+    ["typing two brackets", () => app.keyboard.type("[[")],
+    ["the link button", () => app.locator("#keybar .is-link").tap()],
+  ] as const) {
+    await start()
+    await app.waitForTimeout(600)
+    const list = await listBox()
+    const top = (await keyBarBox()).top
+    check(
+      list !== null && list.top >= 0 && list.bottom <= top,
+      `at the end of a long note with the keyboard up, ${how} shows the list above the bar, not behind the keyboard`,
+      `list ${JSON.stringify(list)}, bar starts at ${top}`,
+    )
+    await app.keyboard.press("Escape")
+    await app.evaluate(() => {
+      const view = (window as any).__view
+      const at = view.state.doc.toString().lastIndexOf("[[")
+      view.dispatch({ changes: { from: at, to: view.state.doc.length }, selection: { anchor: at } })
+    })
+    await app.waitForTimeout(200)
+  }
+  // In the middle of the note the line is in sight anyway, so this is about
+  // the room tooltips get: with the whole window, the list would go below
+  // the line, behind the keyboard.
+  await app.evaluate(() => {
+    const view = (window as any).__view
+    window.scrollTo(0, 0)
+    view.scrollDOM.scrollTop = 0
+    view.dispatch({ selection: { anchor: view.state.doc.line(42).to }, scrollIntoView: true })
+  })
+  await app.waitForTimeout(400)
+  await app.keyboard.type("[[")
+  await app.waitForTimeout(600)
+  {
+    const list = await listBox()
+    const top = (await keyBarBox()).top
+    check(
+      list !== null && list.top >= 0 && list.bottom <= top,
+      "in the middle of a long note with the keyboard up, typing two brackets shows the list above the bar",
+      `list ${JSON.stringify(list)}, bar starts at ${top}`,
+    )
+  }
+  await app.keyboard.press("Escape")
+  await app.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({ changes: { from: view.state.doc.line(1).to, to: view.state.doc.length }, selection: { anchor: 0 } })
+    window.scrollTo(0, 0)
+    dispatchEvent(new CustomEvent("nib-keyboard", { detail: 0 }))
+  })
+  await app.waitForTimeout(200)
+
   // Indent and outdent do what Tab and Shift-Tab do, so a list item nests.
   await app.evaluate(() => {
     const view = (window as any).__view

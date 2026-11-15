@@ -7,6 +7,9 @@ line along.
 
 ## 2026-11-15
 
+- On Android, the list of notes to link to shows above the line while the
+  keyboard is up, instead of not at all near the end of a note or behind
+  the keyboard elsewhere.
 - The Android app's bar on the keyboard starts a `[text](address)` link,
   putting a selected address or text in its place, and writes down the
   date and time, as `2026-11-15 06:40`.

@@ -869,9 +869,13 @@ body.nib-with-path.nib-with-tabs {
 }
 .nib-keybar-marks::-webkit-scrollbar { display: none; }
 .nib-keybar-marks .nib-path-button { flex: none; }
-/* The note can scroll its last line up above the bar. */
-body.nib-with-keybar #app {
-  padding-bottom: calc(4rem + var(--path-height) + max(var(--keyboard), var(--inset-bottom)));
+/* The note can scroll its last line up above the bar. The room is the
+   editor's own, not the page's: CodeMirror takes the margin that keeps the
+   cursor above the bar off the editor's bottom edge to decide whether a
+   tooltip's line is in sight, so with the room outside, the list of notes to
+   link to was never drawn on a note's last lines, where the typing is. */
+body.nib-with-keybar .cm-editor .cm-content {
+  padding-bottom: calc(var(--path-height) + max(var(--keyboard), var(--inset-bottom)));
 }
 
 /* For a thumb: as high as the bar, about as wide, and icons it can see. */

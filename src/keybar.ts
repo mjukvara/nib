@@ -164,3 +164,18 @@ export function keyBarMargin(view: EditorView) {
   const bottom = window.visualViewport?.height ?? window.innerHeight
   return { bottom: Math.max(0, bottom - bar.getBoundingClientRect().top) }
 }
+
+/**
+ * Where tooltips have room, such as the list of notes to link to: the window
+ * above the bar while the bar is out. For CodeMirror's `tooltipSpace`, which
+ * otherwise counts the whole window, keyboard and all, and so puts the list
+ * below a line the margin above keeps just over the bar: behind the keyboard,
+ * or not drawn at all. With the room ending at the bar, the list goes above
+ * the line instead.
+ */
+export function keyBarSpace(view: EditorView) {
+  const win = view.dom.ownerDocument.defaultView ?? window
+  const space = { top: 0, left: 0, right: win.innerWidth, bottom: win.innerHeight }
+  if (bar && !bar.hidden) space.bottom = Math.min(space.bottom, bar.getBoundingClientRect().top)
+  return space
+}
