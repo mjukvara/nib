@@ -10,6 +10,7 @@ import { MARKS, insertText, startLink, startWikiLink, toggleBold, toggleItalic, 
 import { codeHighlighting } from "./highlight"
 import { imagePath, imageSource } from "./image"
 import { continueListItem, emptyItemOutdent, indentListItem } from "./indent"
+import { LINK_PREVIEW_CHARS, linkPreview, noteStartSource } from "./linkPreview"
 import { livePreview } from "./livePreview"
 import { clickPlacesCursor } from "./margin"
 import { pasteOnlyWhereClicked } from "./middle"
@@ -1345,6 +1346,18 @@ function replaceShowing(text: string) {
 
 // --- editor ---------------------------------------------------------------
 
+/**
+ * The start of a note, from what is held where there is something, so a
+ * preview shows the note as it is being edited, and from disk otherwise.
+ * Null for a note that cannot be read.
+ */
+async function startOf(path: string, chars: number): Promise<string | null> {
+  const held = path === loadedNote ? view.state : states.get(path)
+  if (held) return held.doc.sliceString(0, chars)
+  const { text } = await loadNote(path)
+  return text === null ? null : text.slice(0, chars)
+}
+
 function buildState(doc: string) {
   return EditorState.create({
     doc,
@@ -1366,6 +1379,9 @@ function buildState(doc: string) {
       livePreview,
       findInNote,
       followLink,
+      linkPreview,
+      // One more character than shown, so the preview knows it was cut.
+      noteStartSource.of((path) => startOf(path, LINK_PREVIEW_CHARS + 1)),
       openNoteHandler.of(openNote),
       openUrlHandler.of(openUrl),
       openTagHandler.of(showTag),
@@ -1578,13 +1594,7 @@ async function main() {
     onSelect: (path) => openNote(path),
     onMenu: tabMenu,
     onClose: closeTab,
-    // From what is held where there is something, so a tile shows the note
-    // as it is being edited, and from disk for a tab not shown since a start.
-    preview: async (path) => {
-      const held = path === loadedNote ? view.state : states.get(path)
-      if (held) return held.doc.sliceString(0, PREVIEW_CHARS)
-      return (await loadNote(path)).text ?? ""
-    },
+    preview: async (path) => (await startOf(path, PREVIEW_CHARS)) ?? "",
     // The history outlives deletes and renames made elsewhere, as
     // `startupNote` says; only a note the vault still has gets a tile.
     recent: () => recentNotes().filter((note) => knownNotes.includes(note)),

@@ -1490,6 +1490,92 @@ check(
   `${await page.locator(".nib-tab").count()} tabs`,
 )
 
+// Hovering a wiki link shows the start of the note it names, without
+// opening it; a link to no note shows nothing, and typing puts it away.
+{
+  const MISSING_PREVIEW = "browser-check-no-such-note"
+  const EMPTY_PREVIEW = "browser-check-empty-note"
+  writeFileSync(`${VAULT}/${EMPTY_PREVIEW}.md`, "  \n")
+  await page.evaluate(
+    ([missing, empty]) => {
+      const view = (window as any).__view
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: `see [[TODO]] and [[${missing}]] here\n\nand [[${empty}]]` },
+      })
+    },
+    [MISSING_PREVIEW, EMPTY_PREVIEW],
+  )
+  await page.locator(".cm-md-wikilink").first().waitFor()
+  const hashBefore = page.url()
+  const hover = async (index: number) => {
+    const box = (await page.locator(".cm-md-wikilink").nth(index).boundingBox())!
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+    await page.mouse.move(box.x + box.width / 2 + 1, box.y + box.height / 2)
+  }
+  const preview = page.locator(".nib-link-preview")
+  await hover(0)
+  const shown = await preview.waitFor({ timeout: 3000 }).then(() => true, () => false)
+  check(shown, "hovering a wiki link shows a preview of the note")
+  const todoStart = readFileSync(`${VAULT}/TODO.md`, "utf8").slice(0, 60).trim()
+  if (shown) {
+    check(
+      (await preview.locator(".nib-link-preview-title").textContent()) === "TODO",
+      "the preview is headed with the note's name",
+      (await preview.locator(".nib-link-preview-title").textContent()) ?? "",
+    )
+    const text = (await preview.locator(".nib-link-preview-text").textContent()) ?? ""
+    check(text.startsWith(todoStart), "and shows the start of its text", JSON.stringify(text.slice(0, 60)))
+    check(text.endsWith("…") && text.length <= 602, "cut short, with an ellipsis", `${text.length} chars`)
+    const boxes = await page.evaluate(() => {
+      const tip = document.querySelector(".nib-link-preview")!.getBoundingClientRect()
+      const link = document.querySelector(".cm-md-wikilink")!.getBoundingClientRect()
+      return { tipTop: tip.top, linkBottom: link.bottom, tipRight: tip.right, width: innerWidth }
+    })
+    check(
+      boxes.tipTop >= boxes.linkBottom - 1 && boxes.tipRight <= boxes.width,
+      "below the link and inside the window",
+      JSON.stringify(boxes),
+    )
+  }
+  check(page.url() === hashBefore, "hovering does not open the note")
+
+  await page.mouse.move(5, 5)
+  await preview.waitFor({ state: "detached", timeout: 3000 }).catch(() => {})
+  check((await preview.count()) === 0, "moving away puts the preview away")
+
+  await hover(1)
+  await page.waitForTimeout(900)
+  check((await preview.count()) === 0, "a link to a note that does not exist shows no preview")
+
+  // A note that is there but holds nothing says so, rather than showing a
+  // blank box. Hovered until the vault's watch has brought the note in.
+  let emptyText: string | null = null
+  for (let tries = 0; tries < 10 && emptyText === null; tries++) {
+    await page.mouse.move(5, 5)
+    await hover(2)
+    emptyText = await preview
+      .waitFor({ timeout: 1000 })
+      .then(() => preview.locator(".nib-link-preview-text").textContent(), () => null)
+  }
+  check(
+    emptyText === "Empty note" && (await preview.locator(".nib-link-preview-text.is-empty").count()) === 1,
+    "a link to an empty note says it is empty",
+    JSON.stringify(emptyText),
+  )
+  await page.mouse.move(5, 5)
+  await preview.waitFor({ state: "detached", timeout: 3000 }).catch(() => {})
+
+  await hover(0)
+  await preview.waitFor({ timeout: 3000 }).catch(() => {})
+  await page.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({ changes: { from: view.state.doc.length, insert: "!" }, userEvent: "input.type" })
+  })
+  await preview.waitFor({ state: "detached", timeout: 3000 }).catch(() => {})
+  check((await preview.count()) === 0, "typing puts the preview away")
+  await page.mouse.move(5, 5)
+}
+
 // Ctrl-click an internal link instead. Set programmatically: typing `[[`
 // opens the completion popup, which then eats the keystrokes after it.
 await page.evaluate(() => {
@@ -4335,6 +4421,32 @@ try {
     (await undoButton.isDisabled()) && (await redoButton.isDisabled()),
     "and its undo and redo are greyed out with nothing to undo",
   )
+
+  // A phone has no hover, so a link shows no preview there, whatever mouse
+  // events a tap may bring along. In a context of its own, so the phone
+  // checks' notes and history are left as they were.
+  {
+    const LINKING = "browser-check-phone-preview"
+    writeFileSync(`${VAULT}/${LINKING}.md`, "see [[TODO]] here\n")
+    const own = await browser.newContext({
+      viewport: { width: 390, height: 844 },
+      hasTouch: true,
+      isMobile: true,
+    })
+    const linking = await own.newPage()
+    linking.on("pageerror", (e) => pageErrors.push(`android preview: ${e}`))
+    await linking.goto(`${APP_URL}#${encodeURIComponent(`${LINKING}.md`)}`)
+    await linking.waitForSelector(".cm-content")
+    check(await linking.evaluate(() => matchMedia("(hover: none)").matches), "a phone reports no hover")
+    const phoneLink = linking.locator(".cm-md-wikilink").first()
+    await phoneLink.waitFor({ timeout: 5000 })
+    const phoneBox = (await phoneLink.boundingBox())!
+    await linking.mouse.move(phoneBox.x + phoneBox.width / 2, phoneBox.y + phoneBox.height / 2)
+    await linking.mouse.move(phoneBox.x + phoneBox.width / 2 + 1, phoneBox.y + phoneBox.height / 2)
+    await linking.waitForTimeout(900)
+    check((await linking.locator(".nib-link-preview").count()) === 0, "and shows no preview of a linked note")
+    await own.close()
+  }
 
   const firstLine = () => app.evaluate(() => (window as any).__view.state.doc.line(1).text)
   const editorFocused = () => app.evaluate(() => (window as any).__view.hasFocus)

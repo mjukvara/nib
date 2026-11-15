@@ -7,6 +7,9 @@ line along.
 
 ## 2026-11-15
 
+- Hovering a `[[link]]` shows the start of the note it names, without
+  opening it. A link to a note not written yet shows nothing, and a phone,
+  which has no hover, shows nothing either.
 - The Android app opens find in the note from a button beside search
   along the top, and the find and replace panel's buttons are big enough
   for a thumb.
