@@ -162,6 +162,33 @@ impl Vault {
         }
     }
 
+    /// Rename a folder, and with it everything inside.
+    ///
+    /// One rename of the directory rather than one per note: it is a single
+    /// step on the disk, so a folder is never left half moved. Refuses to
+    /// replace anything already called that, and a folder put inside itself.
+    pub fn rename_folder(&self, from: &str, to: &str) -> Result<()> {
+        let source = self.resolve_folder(from)?;
+        let destination = self.resolve_folder(to)?;
+        if source == destination {
+            return Ok(());
+        }
+        if !source.is_dir() {
+            return Err(Error::NotFound(from.to_string()));
+        }
+        if destination.starts_with(&source) {
+            return Err(Error::Rejected(to.to_string()));
+        }
+        if destination.symlink_metadata().is_ok() {
+            return Err(Error::Exists(to.to_string()));
+        }
+        if let Some(parent) = destination.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        fs::rename(source, destination)?;
+        Ok(())
+    }
+
     pub fn read(&self, relative: &str) -> Result<String> {
         let path = self.resolve(relative)?;
         match fs::read_to_string(&path) {
@@ -930,6 +957,35 @@ mod tests {
         assert!(f.vault.list().unwrap().is_empty());
         // Already gone is what was asked for.
         f.vault.delete_folder("shelf").unwrap();
+    }
+
+    #[test]
+    fn renaming_a_folder_takes_what_is_in_it() {
+        let f = Fixture::new("folder-rename");
+        f.put("shelf/one.md", "a");
+        f.put("shelf/deeper/two.md", "b");
+        f.vault.create_folder("shelf/empty").unwrap();
+
+        f.vault.rename_folder("shelf", "rack").unwrap();
+        assert_eq!(f.vault.list().unwrap(), vec!["rack/deeper/two.md", "rack/one.md"]);
+        assert_eq!(f.vault.folders().unwrap(), vec!["rack", "rack/deeper", "rack/empty"]);
+        assert_eq!(f.vault.read("rack/deeper/two.md").unwrap(), "b");
+    }
+
+    #[test]
+    fn renaming_a_folder_refuses_a_name_that_is_taken() {
+        let f = Fixture::new("folder-rename-taken");
+        f.put("shelf/one.md", "a");
+        f.put("rack/two.md", "b");
+        fs::write(f.vault.root().join("loose"), "").unwrap();
+
+        assert!(matches!(f.vault.rename_folder("shelf", "rack"), Err(Error::Exists(_))));
+        assert!(matches!(f.vault.rename_folder("shelf", "loose"), Err(Error::Exists(_))));
+        assert!(matches!(f.vault.rename_folder("gone", "elsewhere"), Err(Error::NotFound(_))));
+        assert!(f.vault.rename_folder("shelf", "shelf/inner").is_err());
+        assert!(f.vault.rename_folder("shelf", "../outside").is_err());
+        assert!(f.vault.rename_folder("", "rack2").is_err());
+        assert_eq!(f.vault.list().unwrap(), vec!["rack/two.md", "shelf/one.md"]);
     }
 
     #[test]

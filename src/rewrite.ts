@@ -19,16 +19,17 @@ export interface Rewrite {
 }
 
 /**
- * Replace the target of every wiki link `matches` accepts.
+ * Replace the target of every wiki link `matches` accepts, with
+ * `replacement` or what it makes of the old target.
  *
  * Only the target is touched: `[[old|a label]]` keeps its label.
  */
 export function rewriteWikiLinks(
   text: string,
   matches: (target: string) => boolean,
-  replacement: string,
+  replacement: string | ((target: string) => string),
 ): Rewrite {
-  const edits: { from: number; to: number }[] = []
+  const edits: { from: number; to: number; with: string }[] = []
 
   parser.parse(text).iterate({
     enter(node) {
@@ -42,7 +43,9 @@ export function rewriteWikiLinks(
       const from = targetNode ? targetNode.from : marks[0]!.to
       const to = targetNode ? targetNode.to : marks[1]!.from
 
-      if (matches(text.slice(from, to).trim())) edits.push({ from, to })
+      const target = text.slice(from, to).trim()
+      if (!matches(target)) return
+      edits.push({ from, to, with: typeof replacement === "string" ? replacement : replacement(target) })
     },
   })
 
@@ -51,7 +54,7 @@ export function rewriteWikiLinks(
   // Back to front, so earlier offsets stay valid.
   let out = text
   for (const edit of edits.reverse()) {
-    out = out.slice(0, edit.from) + replacement + out.slice(edit.to)
+    out = out.slice(0, edit.from) + edit.with + out.slice(edit.to)
   }
   return { text: out, changed: edits.length }
 }

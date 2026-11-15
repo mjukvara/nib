@@ -208,6 +208,11 @@ fn delete_folder(path: String, notes: State<'_, Notes>) -> Result<(), String> {
 }
 
 #[tauri::command(async)]
+fn rename_folder(from: String, to: String, notes: State<'_, Notes>) -> Result<(), String> {
+    vault(&notes).rename_folder(&from, &to).map_err(fail)
+}
+
+#[tauri::command(async)]
 fn rename_note(from: String, to: String, notes: State<'_, Notes>) -> Result<(), String> {
     vault(&notes).rename(&from, &to).map_err(fail)
 }
@@ -735,6 +740,7 @@ pub fn run() {
             read_note,
             write_note,
             rename_note,
+            rename_folder,
             delete_note,
             reveal_note,
             open_url,

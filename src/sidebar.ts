@@ -137,6 +137,19 @@ let expanded = new Set<string>(readStored<string[]>(expandedKey(), []))
 // Open by default, except where it would cover the note it is next to.
 let visible = readStored<boolean>(VISIBLE_KEY, !narrow())
 
+/**
+ * A folder was renamed: the folders under it stay open or closed as they
+ * were, and rows selected inside it stay selected under their new paths.
+ */
+export function folderRenamed(from: string, to: string) {
+  const moved = (path: string) =>
+    path === from ? to : path.startsWith(`${from}/`) ? to + path.slice(from.length) : path
+  expanded = new Set([...expanded].map(moved))
+  writeStored(expandedKey(), [...expanded])
+  selected = new Set([...selected].map(moved))
+  if (anchor !== null) anchor = moved(anchor)
+}
+
 /** Reload the per-vault state after the vault has changed. */
 export function reloadSidebarState() {
   expanded = new Set(readStored<string[]>(expandedKey(), []))

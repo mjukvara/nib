@@ -416,6 +416,61 @@ export function vault(root: string): Plugin {
         }
       })
 
+      server.middlewares.use("/api/rename-dir", async (req, res) => {
+        const chunks: Buffer[] = []
+        for await (const chunk of req) chunks.push(chunk as Buffer)
+        let body: { from?: string; to?: string }
+        try {
+          body = JSON.parse(Buffer.concat(chunks).toString("utf8"))
+        } catch {
+          res.statusCode = 400
+          res.end("bad body")
+          return
+        }
+
+        // As for /api/dir: under the root, and not the root itself. Like the
+        // Rust vault's `resolve_folder`, no `.` or `..` parts either.
+        const inside = (rel: string | undefined) => {
+          const parts = rel?.split(/[\\/]/) ?? []
+          if (parts.some((part) => part === "." || part === "..")) return null
+          const abs = rel?.trim() ? resolve(rootDir, rel) : null
+          return abs && abs.startsWith(rootDir + sep) ? abs : null
+        }
+        const from = inside(body.from)
+        const to = inside(body.to)
+        if (!from || !to || to.startsWith(from + sep)) {
+          res.statusCode = 400
+          res.end("bad path")
+          return
+        }
+        if (from === to) {
+          res.statusCode = 204
+          res.end()
+          return
+        }
+
+        try {
+          if (!(await stat(from)).isDirectory()) {
+            res.statusCode = 404
+            res.end("no such folder")
+            return
+          }
+          // Refuse to replace anything: the rename would take it with it.
+          if (await stat(to).then(() => true, () => false)) {
+            res.statusCode = 409
+            res.end("something is already called that")
+            return
+          }
+          await mkdir(dirname(to), { recursive: true })
+          await rename(from, to)
+          res.statusCode = 204
+          res.end()
+        } catch (err) {
+          res.statusCode = (err as NodeJS.ErrnoException).code === "ENOENT" ? 404 : 500
+          res.end(String(err))
+        }
+      })
+
       server.middlewares.use("/api/rename", async (req, res) => {
         const chunks: Buffer[] = []
         for await (const chunk of req) chunks.push(chunk as Buffer)

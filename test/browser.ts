@@ -1971,8 +1971,8 @@ try {
   await page.waitForTimeout(250)
   check(
     (await page.locator(".nib-menu-item").allTextContents()).join(",") ===
-      "New note,New folder,Delete folder",
-    "a folder offers a new note, a new folder and deleting it",
+      "New note,New folder,Rename folder,Delete folder",
+    "a folder offers a new note, a new folder, renaming it and deleting it",
     JSON.stringify(await page.locator(".nib-menu-item").allTextContents()),
   )
   // Shut, or it lies over the rows dragged below whenever the vault is too
@@ -2063,6 +2063,133 @@ try {
   )
 } finally {
   if (existsSync(shelfDir)) rmSync(shelfDir, { recursive: true })
+}
+
+// Renaming a folder from its menu takes its notes along, and what knew
+// them by their paths follows.
+const RACK = "browser-check-rack"
+const SHELVED = "browser-check-shelved"
+const TAKEN = "browser-check-taken"
+const SHELVED_CASE = "browser-check-Shelved"
+const RACK_POINTER = `${VAULT}/browser-check-rack-pointer.md`
+try {
+  mkdirSync(`${VAULT}/${RACK}/deeper`, { recursive: true })
+  mkdirSync(`${VAULT}/${TAKEN}`, { recursive: true })
+  writeFileSync(`${VAULT}/${RACK}/rack-one.md`, `next to [[${RACK}/rack-two]]`)
+  writeFileSync(`${VAULT}/${RACK}/rack-two.md`, "two")
+  writeFileSync(`${VAULT}/${RACK}/deeper/rack-three.md`, "three")
+  writeFileSync(
+    RACK_POINTER,
+    `[[${RACK}/rack-one|the first]], [[${RACK.toUpperCase()}/deeper/rack-three.md]] and [[rack-two]]`,
+  )
+  await page.waitForTimeout(1200)
+
+  // Two of its notes open in tabs, and one of them part way through a save.
+  for (const note of [`${RACK}/deeper/rack-three`, `${RACK}/rack-one`]) {
+    await openSwitcher()
+    await page.keyboard.type(note)
+    await page.waitForTimeout(300)
+    await page.keyboard.press("Control+Enter")
+    await page.waitForTimeout(600)
+  }
+  // Opened, so its folders in the tree are open too.
+  const deeperRow = page.locator(`.nib-tree-dir[data-path="${RACK}/deeper"]`)
+  if ((await deeperRow.getAttribute("aria-expanded")) !== "true") await deeperRow.click()
+  await page.locator(`.nib-tree-dir[data-path="${RACK}"]`).click({ button: "right" })
+  await page.waitForTimeout(250)
+  await page.locator(".nib-menu-item", { hasText: "Rename folder" }).click()
+  await page.waitForTimeout(300)
+  check(
+    (await page.locator(".nib-ask-field").inputValue()) === RACK,
+    "renaming a folder starts from its name",
+    await page.locator(".nib-ask-field").inputValue(),
+  )
+  await page.locator(".nib-ask-field").fill(TAKEN)
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(600)
+  check(
+    existsSync(`${VAULT}/${RACK}/rack-one.md`) && readdirSync(`${VAULT}/${TAKEN}`).length === 0,
+    "a name another folder has is refused",
+  )
+  check(
+    ((await page.textContent("#status")) ?? "").includes("already a folder"),
+    "and the status line says why",
+    (await page.textContent("#status")) ?? "",
+  )
+
+  await page.locator(`.nib-tree-dir[data-path="${RACK}"]`).click({ button: "right" })
+  await page.waitForTimeout(250)
+  await page.locator(".nib-menu-item", { hasText: "Rename folder" }).click()
+  await page.waitForTimeout(300)
+  await page.locator(".nib-ask-field").fill(SHELVED)
+  // Typed into the note showing and renamed at once, so its save is still
+  // waiting to go out when the folder moves.
+  await page.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({ changes: { from: view.state.doc.length, insert: " typed" } })
+    document.querySelector<HTMLButtonElement>(".nib-ask .nib-choice-button")!.click()
+  })
+  await page.waitForTimeout(1500)
+
+  check(
+    !existsSync(`${VAULT}/${RACK}`) &&
+      existsSync(`${VAULT}/${SHELVED}/rack-two.md`) &&
+      existsSync(`${VAULT}/${SHELVED}/deeper/rack-three.md`),
+    "renaming a folder moves everything in it",
+    JSON.stringify(readdirSync(VAULT).filter((name) => name.startsWith("browser-check-"))),
+  )
+  check(
+    await diskHolds(`${VAULT}/${SHELVED}/rack-one.md`, `next to [[${SHELVED}/rack-two]] typed`),
+    "what was being typed is saved under the new path, with its link to a note beside it, and not to the old one",
+    existsSync(`${VAULT}/${SHELVED}/rack-one.md`) ? readFileSync(`${VAULT}/${SHELVED}/rack-one.md`, "utf8") : "missing",
+  )
+  check(
+    readFileSync(RACK_POINTER, "utf8") ===
+      `[[${SHELVED}/rack-one|the first]], [[${SHELVED}/deeper/rack-three.md]] and [[rack-two]]`,
+    "links that name its notes by path follow, keeping their labels; a link by title is left alone",
+    readFileSync(RACK_POINTER, "utf8"),
+  )
+  check(
+    decodeURIComponent(new URL(page.url()).hash.slice(1)) === `${SHELVED}/rack-one.md`,
+    "the note showing is shown under its new path",
+    page.url(),
+  )
+  const rackTabs = await page.locator(".nib-tab-label").evaluateAll((els) => els.map((el) => (el as HTMLElement).title))
+  check(
+    rackTabs.includes(`${SHELVED}/deeper/rack-three.md`) &&
+      rackTabs.includes(`${SHELVED}/rack-one.md`) &&
+      !rackTabs.some((title) => title.startsWith(`${RACK}/`)),
+    "its open tabs follow it",
+    JSON.stringify(rackTabs),
+  )
+  check(
+    (await page.locator(`.nib-tree-dir[data-path="${SHELVED}/deeper"]`).getAttribute("aria-expanded")) === "true",
+    "a folder open inside it stays open",
+    String(await page.locator(`.nib-tree-dir[data-path="${SHELVED}/deeper"]`).getAttribute("aria-expanded")),
+  )
+  await page.waitForTimeout(1500)
+  check(!existsSync(`${VAULT}/${RACK}`), "and nothing brings the old folder back")
+
+  // A change of case alone is a rename too, as it is for a note.
+  await page.locator(`.nib-tree-dir[data-path="${SHELVED}"]`).click({ button: "right" })
+  await page.waitForTimeout(250)
+  await page.locator(".nib-menu-item", { hasText: "Rename folder" }).click()
+  await page.waitForTimeout(300)
+  await page.locator(".nib-ask-field").fill(SHELVED_CASE)
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(1500)
+  check(
+    readdirSync(VAULT).includes(SHELVED_CASE) && !readdirSync(VAULT).includes(SHELVED),
+    "a folder can be renamed to change only its case",
+    `${(await page.textContent("#status")) ?? ""} ${JSON.stringify(readdirSync(VAULT).filter((name) => name.toLowerCase().startsWith("browser-check-")))}`,
+  )
+} finally {
+  while ((await page.locator(".nib-tab").count()) > 0) {
+    await page.locator(".nib-tab.is-active .nib-tab-close").click()
+    await page.waitForTimeout(400)
+  }
+  for (const dir of [RACK, SHELVED, SHELVED_CASE, TAKEN]) rmSync(`${VAULT}/${dir}`, { recursive: true, force: true })
+  rmSync(RACK_POINTER, { force: true })
 }
 
 // A note edited here and on disk at once has to ask, not overwrite.

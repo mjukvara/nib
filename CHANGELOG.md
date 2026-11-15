@@ -5,6 +5,11 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-11-15
+
+- A folder's menu renames the folder. The notes in it keep their tabs,
+  places and history, and links that name them by path follow.
+
 ## 2026-11-14
 
 - A `#tag` in a note is drawn as a link, and following it, with a click or

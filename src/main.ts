@@ -30,6 +30,7 @@ import { findInNote, openFind } from "./find"
 import {
   applySidebarLayout,
   closeDrawer,
+  folderRenamed,
   narrowScreen,
   reloadSidebarState,
   renderSidebar,
@@ -62,6 +63,7 @@ import {
   openExternal,
   openVaultAt,
   renameNote,
+  renameFolder,
   createFolder,
   deleteFolder,
   listFolders,
@@ -266,6 +268,19 @@ async function moveNote(from: string, to: string): Promise<boolean> {
 
   const updated = await repointLinks(notes, from, to)
 
+  followRename(from, to)
+  drawTabs(currentNote)
+  status(updated ? `${to} - ${updated} link${updated === 1 ? "" : "s"} updated` : to)
+  await refreshIndex()
+  return true
+}
+
+/**
+ * What knew a note under its old name follows it to the new one: its
+ * remembered position, its place in the history, its editor state and
+ * stamp, its tab and pin, and the window if it is the note showing.
+ */
+function followRename(from: string, to: string) {
   positionRenamed(from, to)
   noteRenamed(from, to)
   const held = states.get(from)
@@ -285,11 +300,6 @@ async function moveNote(from: string, to: string): Promise<boolean> {
     showTitle(titleOf(to))
     showPath(vaultName(), to)
   }
-
-  drawTabs(currentNote)
-  status(updated ? `${to} - ${updated} link${updated === 1 ? "" : "s"} updated` : to)
-  await refreshIndex()
-  return true
 }
 
 /**
@@ -697,6 +707,7 @@ function folderMenu(path: string, x: number, y: number) {
     { label: "New folder", run: () => void newFolderIn(path) },
     ...(path
       ? [
+          { label: "Rename folder", run: () => void renameFolderFromMenu(path) },
           {
             label: "Delete folder",
             destructive: true,
@@ -778,6 +789,93 @@ async function newFolderIn(parent: string) {
   // again: nothing about a new folder reaches the tree otherwise.
   await refreshIndex()
   status(`made ${parent ? `${parent}/` : ""}${answer.text}`)
+}
+
+/**
+ * Rename a folder in place, from its menu.
+ *
+ * The name only, in the folder it is already in: moving a folder elsewhere
+ * is not asked for, and a slash here would make a rename into a move. The
+ * notes inside follow as a renamed note does, and so do the links that name
+ * them by path; a link by title alone still finds them, since their titles
+ * stay the same.
+ */
+async function renameFolderFromMenu(path: string) {
+  const parent = folderOf(path)
+  const name = path.slice(parent ? parent.length + 1 : 0)
+  const answer = await askText(`Rename folder "${path}"`, "Rename", name)
+  const wanted = answer?.text.trim()
+  if (!wanted || wanted === name) return
+  if (wanted.includes("/")) {
+    status("a folder's name cannot have a slash in it", "error")
+    return
+  }
+  const to = parent ? `${parent}/${wanted}` : wanted
+
+  // The index from before: the watcher can read the vault again before the
+  // links are found, and then the old paths are gone from `knownNotes`.
+  const notes = knownNotes
+  const held = notes.filter((note) => note.startsWith(`${path}/`))
+  try {
+    // Fetched now, as moving to a folder does: the tree's can be behind.
+    // The folder itself is left out, so that a change of case alone goes
+    // through, as it does for a note.
+    const same = (other: string) => other.toLowerCase() === to.toLowerCase()
+    const taken = (await listFolders()).some((folder) => folder !== path && same(folder))
+    const inside = (note: string) => note.toLowerCase().startsWith(`${to.toLowerCase()}/`)
+    if (taken || notes.some((note) => !held.includes(note) && inside(note))) {
+      status(`there is already a folder called ${to}`, "error")
+      return
+    }
+    // A pending save belongs to the old path, and would recreate it.
+    if (held.includes(currentNote)) await flushSave()
+    await renameFolder(path, to)
+  } catch (err) {
+    status(String(err), "error")
+    return
+  }
+
+  const moved = (note: string) => to + note.slice(path.length)
+  const updated = await repointFolderLinks(notes, new Set(held), path, to)
+  for (const note of held) followRename(note, moved(note))
+  folderRenamed(path, to)
+  drawTabs(currentNote)
+  status(updated ? `${to} - ${updated} link${updated === 1 ? "" : "s"} updated` : to)
+  await refreshIndex()
+}
+
+/**
+ * Point the links that name a note in a renamed folder by its path at the
+ * new path, written as they were otherwise: `[[old/Note.md|label]]` becomes
+ * `[[new/Note.md|label]]`. Returns how many links were changed.
+ */
+async function repointFolderLinks(
+  notes: string[],
+  held: Set<string>,
+  from: string,
+  to: string,
+): Promise<number> {
+  const renamed = (note: string) => (held.has(note) ? to + note.slice(from.length) : note)
+  const names = (target: string) => target.includes("/") && held.has(resolveTarget(notes, target) ?? "")
+  let changed = 0
+  try {
+    // Read under the new paths, which is where the notes are now.
+    const { links } = await loadLinks(notes.map(renamed))
+    for (const [note, targets] of Object.entries(links)) {
+      if (!targets.some(names)) continue
+      const { text } = await loadNote(note)
+      if (text === null) continue
+      // The path is matched without regard to case, as links are, so
+      // only its length is taken from `from`.
+      const rewritten = rewriteWikiLinks(text, names, (target) => to + target.slice(from.length))
+      if (!rewritten.changed) continue
+      await saveNote(note, rewritten.text)
+      changed += rewritten.changed
+    }
+  } catch (err) {
+    status(`renamed, but links were not updated: ${err}`, "error")
+  }
+  return changed
 }
 
 async function removeFolder(path: string) {

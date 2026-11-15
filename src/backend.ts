@@ -205,6 +205,22 @@ export async function deleteFolder(path: string): Promise<void> {
   })
 }
 
+/**
+ * Rename a folder and everything in it. Rejects if `to` is taken, or is
+ * inside `from`.
+ */
+export async function renameFolder(from: string, to: string): Promise<void> {
+  if (desktop) return invoke("rename_folder", { from, to })
+
+  await timed("rename_folder", async () => {
+    const res = await fetch("/api/rename-dir", {
+      method: "POST",
+      body: JSON.stringify({ from, to }),
+    })
+    if (!res.ok) throw new Error(await res.text())
+  })
+}
+
 /** Remove a note. A note that is already gone is not an error. */
 export async function deleteNote(path: string): Promise<void> {
   if (desktop) return invoke("delete_note", { path })

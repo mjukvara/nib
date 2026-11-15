@@ -97,6 +97,11 @@ the selection, and so does typing in the filter. The menu and a drag act
 only on the selected notes in sight, so one in a folder shut since is not
 deleted or moved unseen.
 
+A folder's menu, a right click or a long press on it, renames it in place.
+Its notes go with it, and so do their tabs and the links that name them by
+path; a link by title alone still finds them. A name already taken is
+refused.
+
 A tab is dragged along the strip to move it: press and it lifts, a line
 shows where it would land, and letting go puts it there. On a touch screen
 the press has to be held for a moment first, so that a finger flicking
