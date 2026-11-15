@@ -4909,7 +4909,7 @@ try {
     (await app.locator(".nib-overview-recent-head").isVisible()) &&
       recent.slice(0, 2).map((tile) => tile.title).join(", ") === "Abc, TODO" &&
       !recent.some((tile) => tile.title === FORMAT),
-    "the closed notes are under Recent, the one looked at last first, the open one not among them",
+    "the closed notes are under Recently closed, the one looked at last first, the open one not among them",
     JSON.stringify(recent.map((tile) => tile.title)),
   )
   check(
@@ -4927,6 +4927,41 @@ try {
     recentBoxes.length === 2 && recentBoxes[0]!.top === recentBoxes[1]!.top && recentBoxes[1]!.right <= 390,
     "two to a row, as the open ones",
     JSON.stringify(recentBoxes),
+  )
+  // Not to be taken for open notes: a rule across the screen and a heading
+  // that says what they are, then tiles shorter than the open ones, not
+  // filled as they are, and outlined in dashes.
+  const apart = await app.evaluate(() => {
+    const head = document.querySelector<HTMLElement>(".nib-overview-recent-head")!
+    const style = getComputedStyle(head)
+    const tile = (grid: string) => {
+      const el = document.querySelector<HTMLElement>(`${grid} .nib-overview-tile`)!
+      const style = getComputedStyle(el)
+      return {
+        height: el.getBoundingClientRect().height,
+        fill: style.backgroundColor,
+        outline: style.borderTopStyle,
+      }
+    }
+    return {
+      text: head.textContent,
+      rule: parseFloat(style.borderTopWidth) >= 1 && style.borderTopStyle !== "none",
+      width: Math.round(head.getBoundingClientRect().width),
+      open: tile(".nib-overview-tabs"),
+      recent: tile(".nib-overview-recent"),
+    }
+  })
+  check(
+    apart.text === "Recently closed" && apart.rule && apart.width >= 380,
+    "the recent notes start at a rule across the screen, under Recently closed",
+    JSON.stringify(apart),
+  )
+  check(
+    apart.recent.height <= apart.open.height * 0.7 &&
+      apart.recent.fill !== apart.open.fill &&
+      apart.recent.outline === "dashed",
+    "and their tiles are shorter than the open ones, not filled as they are, and outlined in dashes",
+    JSON.stringify(apart),
   )
   await app
     .locator(".nib-overview-recent .nib-overview-tile")

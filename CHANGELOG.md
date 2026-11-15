@@ -7,6 +7,9 @@ line along.
 
 ## 2026-11-15
 
+- In the Android app's open notes, the recently closed ones sit below a
+  rule under *Recently closed*, on shorter, outlined tiles, so they are
+  not taken for open notes.
 - On Android, the list of notes to link to shows above the line while the
   keyboard is up, instead of not at all near the end of a note or behind
   the keyboard elsewhere.

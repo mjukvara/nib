@@ -130,7 +130,7 @@ function showOverview() {
   grid.className = "nib-overview-grid nib-overview-tabs"
   const recentHead = document.createElement("h2")
   recentHead.className = "nib-overview-recent-head"
-  recentHead.textContent = "Recent"
+  recentHead.textContent = "Recently closed"
   const recentGrid = document.createElement("div")
   recentGrid.className = "nib-overview-grid nib-overview-recent"
   body.append(grid, recentHead, recentGrid)
