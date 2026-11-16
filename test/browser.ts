@@ -1358,16 +1358,29 @@ try {
     // The vault's own report of the rename can read the notes again while
     // the links are being found, and then the old name is no longer among
     // them. Held until that read is back, the links are found after it.
+    // The route stays until the held read is through: removed with a read
+    // held, Playwright lets that read through itself, and the handler's own
+    // `continue` then throws. A later read that meets the removal goes
+    // through either way, so its error is dropped. The wait for the index
+    // starts with the rename, as the read may come back before the links
+    // are asked for.
     const FINAL = "browser-check-final"
     let indexReread = false
+    let reread: Promise<void> = Promise.resolve()
+    let linksHeld = false
+    let linksReleased: Promise<void> = Promise.resolve()
     const holdLinks = async (route: Route) => {
-      await page
-        .waitForResponse((r) => r.url().includes("/api/index"), { timeout: 3000 })
-        .then(() => (indexReread = true))
-        .catch(() => {})
-      await page.waitForTimeout(100)
-      await page.unroute("**/api/links", holdLinks)
-      await route.continue()
+      if (linksHeld) return route.continue().catch(() => {})
+      linksHeld = true
+      let release = () => {}
+      linksReleased = new Promise<void>((resolve) => (release = resolve))
+      try {
+        await reread
+        await page.waitForTimeout(100)
+        await route.continue()
+      } finally {
+        release()
+      }
     }
     // A link the note has to itself follows it too.
     await page.locator(".cm-content").click()
@@ -1375,11 +1388,19 @@ try {
     await page.keyboard.type(` [[${RENAMED}]]`)
     check(await diskHolds(renamedFile, `body [[${RENAMED}]]`), "the note linking to itself was written")
 
-    await page.route("**/api/links", holdLinks)
     await page.fill("#note-title", FINAL)
+    reread = page
+      .waitForResponse((r) => r.url().includes("/api/index"), { timeout: 5000 })
+      .then(() => {
+        indexReread = true
+      })
+      .catch(() => {})
+    await page.route("**/api/links", holdLinks)
     await page.keyboard.press("Enter")
     const expected = `see [[${FINAL}]] and [[${FINAL}|a label]]`
     await diskHolds(referrerFile, expected, 5000)
+    await linksReleased
+    await page.unroute("**/api/links", holdLinks)
     check(indexReread, "the notes are read again while a rename looks for links")
 
     const referrer = readFileSync(referrerFile, "utf8")
