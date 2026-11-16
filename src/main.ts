@@ -164,7 +164,7 @@ async function resolveConflict(note: string, text: string) {
     if (note === currentNote) {
       states.delete(note)
       loadedNote = null
-      view.setState(buildState(fresh.text ?? ""))
+      showState(buildState(fresh.text ?? ""))
       view.dispatch({ effects: setNoteIndex.of(knownNotes) })
       loadedNote = note
     } else {
@@ -501,7 +501,7 @@ async function showNote(path: string) {
     }
   }
 
-  view.setState(held ?? buildState(doc ?? ""))
+  showState(held ?? buildState(doc ?? ""))
   // setState discards the old field values, so the index has to be put back.
   view.dispatch({ effects: setNoteIndex.of(knownNotes) })
   loadedNote = path
@@ -1356,6 +1356,22 @@ async function startOf(path: string, chars: number): Promise<string | null> {
   if (held) return held.doc.sliceString(0, chars)
   const { text } = await loadNote(path)
   return text === null ? null : text.slice(0, chars)
+}
+
+/**
+ * Put another note's state in the editor.
+ *
+ * On Android, CodeMirror (6.43) takes typing through Chrome's EditContext,
+ * which keeps its own copy of the text, and `setState` leaves that copy as
+ * it was. The keyboard then edits the note before: a tap after opening a
+ * note from a shortcut put a word of the previous note into this one, and
+ * saved it. Resetting the copy is CodeMirror's own step for a context that
+ * has drifted, reached past its public API since it offers none.
+ */
+function showState(state: EditorState) {
+  view.setState(state)
+  ;(view as unknown as { observer?: { editContext?: { reset(state: EditorState): void } | null } }).observer
+    ?.editContext?.reset(view.state)
 }
 
 function buildState(doc: string) {

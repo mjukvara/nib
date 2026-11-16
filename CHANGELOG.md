@@ -5,6 +5,12 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-11-16
+
+- In the Android app, the keyboard no longer writes part of the note
+  shown before into the one just opened in its place, as a tap after
+  opening a note from a shortcut could.
+
 ## 2026-11-15
 
 - A middle click on a link in a note opens it in a new tab without
