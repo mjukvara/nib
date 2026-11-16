@@ -18,6 +18,7 @@
 import { mkdtempSync, writeFileSync } from "node:fs"
 import { createConnection } from "node:net"
 import { tmpdir } from "node:os"
+import { _android, type AndroidDevice } from "playwright"
 
 const HOME = process.env.HOME
 process.env.JAVA_HOME ??= `${HOME}/Android/jdk-17.0.20.1+1`
@@ -71,11 +72,16 @@ process.on("exit", stop)
 for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const)
   process.on(signal, () => process.exit(code))
 
-/** The release build, for x86_64, aligned and signed with the debug keystore. */
+/**
+ * The release build, for x86_64, aligned and signed with the debug keystore.
+ * Unlike the phone's, it turns WebView debugging on, so the page can be driven
+ * on a system that is not debuggable. Waydroid's `userdebug` image does not
+ * need it.
+ */
 const build = () => {
   console.log("building for x86_64, three to four minutes")
   const tauri = Bun.spawnSync(["bun", "run", "tauri", "android", "build", "--apk", "--target", "x86_64"], {
-    env: { ...process.env, RUSTFLAGS: "-C strip=symbols" },
+    env: { ...process.env, RUSTFLAGS: "-C strip=symbols", NIB_WEBVIEW_DEBUG: "1" },
     stdout: "inherit",
     stderr: "inherit",
   })
@@ -257,6 +263,69 @@ adb(
 await showsLabel('content-desc="Open a note"')
 await sleep(4000)
 check(!onScreen().includes("Create"), "reopening from Recents does not act on the shortcut again")
+
+// The page itself, over DevTools, as Playwright drives the browser checks:
+// type into a note as its user would, see the Rust vault write it to
+// Android's storage, and see nib read it back after a cold start. Another
+// note shows first, so the typed one replaces it in the editor: Android's
+// keyboard once edited the note before, through a stale copy of its text.
+const TYPED = "typed check"
+const TYPED_FILE = `/sdcard/nib/notes/${TYPED}.md`
+const TYPING = "typed on Android"
+const BEFORE = "shown before"
+const BEFORE_FILE = `/sdcard/nib/notes/${BEFORE}.md`
+adb("shell", "sh", "-c", `'echo first line > "${TYPED_FILE}"'`)
+adb("shell", "sh", "-c", `'echo SHOWN BEFORE THE TYPED NOTE > "${BEFORE_FILE}"'`)
+await sleep(1500)
+adb(...pinned(`${BEFORE}.md`))
+await showsLabel(`text="${BEFORE}"`)
+const device = (await _android.devices({ omitDriverInstall: true })).find((d) => d.serial() === DEVICE)
+check(device !== undefined, "Playwright finds Waydroid's device", DEVICE)
+/**
+ * nib's page, once the typed note has opened in it. Not the page of process
+ * `gone`: Playwright keeps a WebView until it sees its socket go, so straight
+ * after a force-stop it would still hand back the dead one.
+ */
+const openTyped = async (device: AndroidDevice, gone = -1) => {
+  adb(...pinned(`${TYPED}.md`))
+  const ours = () => device.webViews().find((view) => view.pkg() === PACKAGE && view.pid() !== gone)
+  await waitFor("nib's WebView", 20, () => ours() !== undefined)
+  const webView = ours()!
+  const page = await webView.page()
+  await page.locator(".cm-line", { hasText: "first line" }).waitFor({ timeout: 20_000 })
+  return { page, pid: webView.pid() }
+}
+const fileHolds = (text: string) =>
+  waitFor(`the note to hold ${JSON.stringify(text)}`, 10, () =>
+    Bun.spawnSync([ADB, "-s", DEVICE, "shell", "cat", `"${TYPED_FILE}"`]).stdout.toString() === text,
+  ).then(() => true, () => false)
+try {
+  if (device) {
+    const opened = await openTyped(device).catch(() => undefined)
+    check(opened !== undefined, "and attaches to nib's page, with a note open in it")
+    if (opened) {
+      const { page } = opened
+      await page.locator(".cm-content").click()
+      await page.keyboard.press("Control+End")
+      await page.keyboard.type(TYPING)
+      const saved = await fileHolds(`first line\n${TYPING}`)
+      check(
+        saved,
+        "what is typed in the page is saved to Android's storage",
+        Bun.spawnSync([ADB, "-s", DEVICE, "shell", "cat", `"${TYPED_FILE}"`]).stdout.toString().trim().split("\n").join(" / "),
+      )
+    }
+    adb("shell", "am", "force-stop", PACKAGE)
+    const again = await openTyped(device, opened?.pid).catch(() => undefined)
+    const lines = (await again?.page.locator(".cm-line").allInnerTexts()) ?? []
+    check(lines.join("\n") === `first line\n${TYPING}`, "and is in the note when nib starts again", lines.join(" / "))
+  }
+} finally {
+  // Waydroid's /sdcard outlasts `pm clear`, so leave no test notes behind.
+  await device?.close()
+  adb("shell", "rm", "-f", `"${TYPED_FILE}"`, `"${BEFORE_FILE}"`)
+}
+
 Bun.spawnSync([ADB, "-s", DEVICE, "shell", "rm", "-f", UI_DUMP])
 const crashesAfter = adb("logcat", "-d", "-b", "crash").trim()
 check(crashesAfter === "", "and still nothing in the crash log", crashesAfter.split("\n").slice(0, 5).join("; "))

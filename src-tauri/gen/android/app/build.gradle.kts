@@ -23,6 +23,14 @@ android {
         targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+        // Lets `check:android` drive the page over DevTools on a system that
+        // is not debuggable; Waydroid's `userdebug` image allows it anyway.
+        // Only the check's build sets this; the phone's APK never does.
+        buildConfigField(
+            "boolean",
+            "WEBVIEW_DEBUG",
+            (providers.environmentVariable("NIB_WEBVIEW_DEBUG").orNull == "1").toString(),
+        )
     }
     buildTypes {
         getByName("debug") {

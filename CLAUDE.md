@@ -73,11 +73,17 @@ the app over whatever was there, clears its data, grants it all-files access
 as the owner's phone has it, and launches it. Then it checks that nib is the
 activity in front with its process alive, that the editor has drawn, and that
 the crash log is empty, and leaves a screenshot whose path it prints at the
-end. A Waydroid session it started is stopped again; one already running is
-left running, though the check presses back in it and clears its crash log.
-It takes about a minute and a half when the Rust is already
-built and three to four minutes when it is not, so background it.
-`NIB_APK=<signed apk>` skips the build.
+end. Playwright then attaches to the page over adb, types into a note, and
+sees it saved to `/sdcard` and read back after a cold start. Waydroid's image
+is a `userdebug` build, on which Android's WebView lets DevTools attach to any
+app. For a system that is not debuggable, such as a Play Store emulator, the
+check's APK also turns WebView debugging on itself: `NIB_WEBVIEW_DEBUG=1` sets
+the `WEBVIEW_DEBUG` build-config field, which the phone's APK never has. A
+Waydroid session it started is stopped again; one already running is left
+running, though the check presses back in it and clears its crash log. It
+takes about a minute and a half when the Rust is already built and three to
+four minutes when it is not, so background it. `NIB_APK=<signed apk>` skips
+the build.
 
 So an Android change is answered in four parts, in this order:
 

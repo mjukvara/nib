@@ -132,6 +132,9 @@ class MainActivity : TauriActivity() {
   private var page: WebView? = null
 
   override fun onCreate(savedInstanceState: Bundle?) {
+    // Only in the build `check:android` makes, so the check can drive the
+    // page on a system that is not debuggable, unlike Waydroid's.
+    if (BuildConfig.WEBVIEW_DEBUG) WebView.setWebContentsDebuggingEnabled(true)
     enableEdgeToEdge()
     // Only a fresh start: an activity the system is restoring still holds
     // the intent it was first started with, long since acted on.
