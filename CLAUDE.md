@@ -74,7 +74,10 @@ as the owner's phone has it, and launches it. Then it checks that nib is the
 activity in front with its process alive, that the editor has drawn, and that
 the crash log is empty, and leaves a screenshot whose path it prints at the
 end. Playwright then attaches to the page over adb, types into a note, and
-sees it saved to `/sdcard` and read back after a cold start. Waydroid's image
+sees it saved to `/sdcard` and read back after a cold start. It then runs the
+phone checks in `test/phone.ts`, which the browser suite runs at a phone's
+size too, with touch emulated over DevTools, since Waydroid's input is a
+mouse and nib would take the desktop's path. Waydroid's image
 is a `userdebug` build, on which Android's WebView lets DevTools attach to any
 app. For a system that is not debuggable, such as a Play Store emulator, the
 check's APK also turns WebView debugging on itself: `NIB_WEBVIEW_DEBUG=1` sets

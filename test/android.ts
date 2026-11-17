@@ -19,6 +19,7 @@ import { mkdtempSync, writeFileSync } from "node:fs"
 import { createConnection } from "node:net"
 import { tmpdir } from "node:os"
 import { _android, type AndroidDevice } from "playwright"
+import { tappedTagLists, touchScreen } from "./phone.ts"
 
 const HOME = process.env.HOME
 process.env.JAVA_HOME ??= `${HOME}/Android/jdk-17.0.20.1+1`
@@ -274,8 +275,11 @@ const TYPED_FILE = `/sdcard/nib/notes/${TYPED}.md`
 const TYPING = "typed on Android"
 const BEFORE = "shown before"
 const BEFORE_FILE = `/sdcard/nib/notes/${BEFORE}.md`
+const TAGGED = "tagged check"
+const TAGGED_FILE = `/sdcard/nib/notes/${TAGGED}.md`
 adb("shell", "sh", "-c", `'echo first line > "${TYPED_FILE}"'`)
 adb("shell", "sh", "-c", `'echo SHOWN BEFORE THE TYPED NOTE > "${BEFORE_FILE}"'`)
+adb("shell", "sh", "-c", `'echo "tagged #android-check-tag" > "${TAGGED_FILE}"'`)
 await sleep(1500)
 adb(...pinned(`${BEFORE}.md`))
 await showsLabel(`text="${BEFORE}"`)
@@ -319,11 +323,22 @@ try {
     const again = await openTyped(device, opened?.pid).catch(() => undefined)
     const lines = (await again?.page.locator(".cm-line").allInnerTexts()) ?? []
     check(lines.join("\n") === `first line\n${TYPING}`, "and is in the note when nib starts again", lines.join(" / "))
+    // The browser suite's phone checks, in the app: its WebView, its vault,
+    // with a touch screen where Waydroid has a mouse.
+    if (again) {
+      await touchScreen(again.page)
+      // The note shown since the cold start was opened on a mouse, which put
+      // the cursor in it; on a phone a note opened to be read has none.
+      await again.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+      adb(...pinned(`${TAGGED}.md`))
+      await again.page.locator(".cm-line", { hasText: "tagged" }).waitFor({ timeout: 20_000 }).catch(() => {})
+      await tappedTagLists(again.page, check, TAGGED, "in the app")
+    }
   }
 } finally {
   // Waydroid's /sdcard outlasts `pm clear`, so leave no test notes behind.
   await device?.close()
-  adb("shell", "rm", "-f", `"${TYPED_FILE}"`, `"${BEFORE_FILE}"`)
+  adb("shell", "rm", "-f", `"${TYPED_FILE}"`, `"${BEFORE_FILE}"`, `"${TAGGED_FILE}"`)
 }
 
 Bun.spawnSync([ADB, "-s", DEVICE, "shell", "rm", "-f", UI_DUMP])

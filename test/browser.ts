@@ -26,6 +26,7 @@ import { createServer } from "vite"
 import { seed, vault } from "../server/vault.ts"
 import { imagePath } from "../src/image.ts"
 import { tagsIn } from "../src/tags.ts"
+import { tappedTagLists } from "./phone.ts"
 
 const PORT = 5175
 const APP_URL = `http://127.0.0.1:${PORT}/`
@@ -6220,8 +6221,7 @@ for (const line of readFileSync(`${process.cwd()}/src-tauri/vault/tags.txt`, "ut
   }
 }
 
-// On a phone a tag is tapped, and the list it opens is there to be tapped
-// too, so the keyboard stays down.
+// A tapped tag on a phone, as `check:android` taps it in the app too.
 {
   const TAGGED = "browser-check-phone-tag"
   const TAG = "browser-check-phone"
@@ -6238,25 +6238,7 @@ for (const line of readFileSync(`${process.cwd()}/src-tauri/vault/tags.txt`, "ut
     const app = await phone.newPage()
     app.on("pageerror", (e) => pageErrors.push(`phone tags: ${e}`))
     await app.goto(`${APP_URL}#${encodeURIComponent(`${TAGGED}.md`)}`)
-    await app.waitForSelector(".cm-md-tag", { timeout: 5000 }).catch(() => {})
-    // No wait for the tags to be read: a tap meanwhile waits for them.
-    await app.locator(".cm-md-tag").first().tap()
-    await app
-      .waitForFunction((n) => document.querySelector(".nib-switcher-item")?.textContent === n, TAGGED, { timeout: 5000 })
-      .catch(() => {})
-    const items = await app.locator(".nib-switcher-item").allTextContents()
-    const focused = await app.evaluate(() =>
-      (window as any).__view.hasFocus
-        ? "the note"
-        : document.activeElement === document.body
-          ? ""
-          : (document.activeElement?.className ?? ""),
-    )
-    check(
-      JSON.stringify(items) === JSON.stringify([TAGGED]) && focused === "",
-      "on a phone, a tapped tag lists its notes without raising the keyboard",
-      `${JSON.stringify(items)}, focused: ${focused}`,
-    )
+    await tappedTagLists(app, check, TAGGED, "on a phone")
   } finally {
     await phone.close()
     if (existsSync(file)) unlinkSync(file)
