@@ -29,6 +29,7 @@ import {
   tappedRowIsRead,
   tappedTagLists,
   tappedTileIsRead,
+  todaysNoteIsWritten,
   touchScreen,
 } from "./phone.ts"
 
@@ -297,6 +298,9 @@ const MADE_FILE = `/sdcard/nib/notes/${MADE}.md`
 adb("shell", "sh", "-c", `'echo first line > "${TYPED_FILE}"'`)
 adb("shell", "sh", "-c", `'echo "SHOWN BEFORE THE TYPED NOTE, see [[${TYPED}]] and [[${MISSING}]]" > "${BEFORE_FILE}"'`)
 adb("shell", "sh", "-c", `'echo "tagged #android-check-tag" > "${TAGGED_FILE}"'`)
+// Today's note, there already, so its button opens it rather than makes it.
+adb("shell", "sh", "-c", `'echo written earlier today > "${NOTE}"'`)
+let todaysFile = NOTE
 await sleep(1500)
 adb(...pinned(`${BEFORE}.md`))
 await showsLabel(`text="${BEFORE}"`)
@@ -363,12 +367,19 @@ try {
       await tappedMissingLinkIsWritten(again.page, check, MISSING, "in the app")
       await newFromTreeIsWritten(again.page, check, NEW, "in the app")
       await madeInPaletteIsWritten(again.page, check, MADE, "in the app")
+      // The device's midnight may have passed since DAY was read; the check
+      // reads the day when it runs, so that day's note has to be there too.
+      todaysFile = `/sdcard/nib/notes/Daily/${adb("shell", "date", "+%F").trim()}.md`
+      adb("shell", "sh", "-c", `'[ -e "${todaysFile}" ] || echo written earlier today > "${todaysFile}"'`)
+      await todaysNoteIsWritten(again.page, check, "in the app")
     }
   }
 } finally {
   // Waydroid's /sdcard outlasts `pm clear`, so leave no test notes behind.
   await device?.close()
   adb("shell", "rm", "-f", `"${TYPED_FILE}"`, `"${BEFORE_FILE}"`, `"${TAGGED_FILE}"`, `"${MISSING_FILE}"`, `"${NEW_FILE}"`, `"${MADE_FILE}"`)
+  // Today's note, which the shortcut wrote, and its folder if nothing else is in it.
+  adb("shell", "sh", "-c", `'rm -f "${NOTE}" "${todaysFile}"; rmdir /sdcard/nib/notes/Daily 2>/dev/null; true'`)
 }
 
 Bun.spawnSync([ADB, "-s", DEVICE, "shell", "rm", "-f", UI_DUMP])

@@ -38,6 +38,7 @@ import {
   tappedRowIsRead,
   tappedTagLists,
   tappedTileIsRead,
+  todaysNoteIsWritten,
 } from "./phone.ts"
 
 const PORT = 5175
@@ -5512,6 +5513,9 @@ const MISSING = "browser-check-keyboard-missing"
 const readFiles = [READ_A, READ_B, NEW_ONE, NEW_TWO, MISSING].map((name) => `${VAULT}/${name}.md`)
 writeFileSync(readFiles[0], `# A\n\nsee [[${READ_B}]] for more\n\nand [[${MISSING}]] to come\n`)
 writeFileSync(readFiles[1], "# B\n\nkeyboard needle here\n")
+// Today's note is there already, so its button opens it rather than makes it.
+mkdirSync(dailyDir, { recursive: true })
+writeFileSync(dailyFile, "written earlier today\n")
 try {
   const phone = await browser.newContext({
     viewport: { width: 390, height: 844 },
@@ -5523,9 +5527,7 @@ try {
   const app = await phone.newPage()
   app.on("pageerror", (e) => pageErrors.push(`keyboard: ${e}`))
   const typing = () => app.evaluate(() => (window as any).__view.hasFocus as boolean)
-  const showing = () => decodeURIComponent(app.url().split("#")[1] ?? "")
   const shown = (path: string) => shownIn(app, path)
-  const blur = () => app.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
 
   await app.goto(`${APP_URL}#${encodeURIComponent(`${READ_A}.md`)}`)
   await app.waitForSelector(".cm-content")
@@ -5561,14 +5563,8 @@ try {
   await madeInPaletteIsWritten(app, check, NEW_TWO, "on a phone")
   check(existsSync(readFiles[3]), "and the note the palette makes is on disk", readFiles[3])
 
-  await blur()
-  await app.locator(`.nib-path-button[aria-label="Today's note"]`).tap()
-  await shown(`Daily/${TODAY}.md`)
-  check(
-    showing() === `Daily/${TODAY}.md` && (await typing()),
-    "and today's note",
-    `${showing()}, focused: ${await typing()}`,
-  )
+  // As `check:android` opens it in the app too.
+  await todaysNoteIsWritten(app, check, "on a phone")
   await phone.close()
 
   // With a mouse there is no keyboard to raise, however narrow the window.

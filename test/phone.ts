@@ -286,3 +286,32 @@ export const madeInPaletteIsWritten = async (page: Page, check: Check, name: str
   const focused = await focusedOn(page)
   check(showing === `${name}.md` && focused === "the note", label, `${showing}, focused: ${focused}`)
 }
+
+/**
+ * Today's note, opened from its button, is opened to be written, so the
+ * cursor goes into it and the keyboard comes up, even when it is there
+ * already and so is opened rather than made. The caller puts it in the vault
+ * first: a note made takes the cursor whatever opened it. The day is the
+ * page's own, read off its clock as nib does, so it is the app's in Waydroid.
+ * The cursor is taken out of the note shown first, so it is the button that
+ * puts it in.
+ */
+export const todaysNoteIsWritten = async (page: Page, check: Check, where: string) => {
+  const label = `${where}, today's note is typed into`
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  const today = await page.evaluate(() => {
+    const now = new Date()
+    const pad = (part: number) => String(part).padStart(2, "0")
+    return `Daily/${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())}.md`
+  })
+  // Failing here fails the check, not the suite, and says where it stopped.
+  const tapped = await tap(page, page.locator(`.nib-path-button[aria-label="Today's note"]`)).then(
+    () => "",
+    (e: Error) => e.message.split("\n")[0],
+  )
+  if (tapped) return check(false, label, tapped)
+  await shown(page, today)
+  const showing = await page.evaluate(() => decodeURIComponent(location.hash.slice(1)))
+  const focused = await focusedOn(page)
+  check(showing === today && focused === "the note", label, `${showing}, focused: ${focused}`)
+}
