@@ -23,6 +23,7 @@ import {
   pickedInPaletteIsRead,
   searchHitIsRead,
   tappedLinkIsRead,
+  tappedMissingLinkIsWritten,
   tappedRowIsRead,
   tappedTagLists,
   tappedTileIsRead,
@@ -285,8 +286,10 @@ const BEFORE = "shown before"
 const BEFORE_FILE = `/sdcard/nib/notes/${BEFORE}.md`
 const TAGGED = "tagged check"
 const TAGGED_FILE = `/sdcard/nib/notes/${TAGGED}.md`
+const MISSING = "missing check"
+const MISSING_FILE = `/sdcard/nib/notes/${MISSING}.md`
 adb("shell", "sh", "-c", `'echo first line > "${TYPED_FILE}"'`)
-adb("shell", "sh", "-c", `'echo "SHOWN BEFORE THE TYPED NOTE, see [[${TYPED}]]" > "${BEFORE_FILE}"'`)
+adb("shell", "sh", "-c", `'echo "SHOWN BEFORE THE TYPED NOTE, see [[${TYPED}]] and [[${MISSING}]]" > "${BEFORE_FILE}"'`)
 adb("shell", "sh", "-c", `'echo "tagged #android-check-tag" > "${TAGGED_FILE}"'`)
 await sleep(1500)
 adb(...pinned(`${BEFORE}.md`))
@@ -348,12 +351,16 @@ try {
       await tappedTileIsRead(again.page, check, BEFORE, "in the app")
       await tappedRowIsRead(again.page, check, TYPED, "in the app")
       await searchHitIsRead(again.page, check, "SHOWN BEFORE THE TYPED NOTE", BEFORE, "in the app")
+      // Opened here, not left by the search hit, so a failure there is not two.
+      adb(...pinned(`${BEFORE}.md`))
+      await again.page.locator(".cm-line", { hasText: "SHOWN BEFORE" }).waitFor({ timeout: 20_000 }).catch(() => {})
+      await tappedMissingLinkIsWritten(again.page, check, MISSING, "in the app")
     }
   }
 } finally {
   // Waydroid's /sdcard outlasts `pm clear`, so leave no test notes behind.
   await device?.close()
-  adb("shell", "rm", "-f", `"${TYPED_FILE}"`, `"${BEFORE_FILE}"`, `"${TAGGED_FILE}"`)
+  adb("shell", "rm", "-f", `"${TYPED_FILE}"`, `"${BEFORE_FILE}"`, `"${TAGGED_FILE}"`, `"${MISSING_FILE}"`)
 }
 
 Bun.spawnSync([ADB, "-s", DEVICE, "shell", "rm", "-f", UI_DUMP])

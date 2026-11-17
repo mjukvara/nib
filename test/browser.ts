@@ -32,6 +32,7 @@ import {
   shown as shownIn,
   tapTile,
   tappedLinkIsRead,
+  tappedMissingLinkIsWritten,
   tappedRowIsRead,
   tappedTagLists,
   tappedTileIsRead,
@@ -5537,14 +5538,8 @@ try {
 
   await tapTile(app, READ_A)
   await shown(`${READ_A}.md`)
-  await blur()
-  await app.locator(".cm-md-wikilink", { hasText: MISSING }).first().tap()
-  await shown(`${MISSING}.md`)
-  check(
-    showing() === `${MISSING}.md` && (await typing()),
-    "but one a link leads to that is not there yet is, as it is there to be written",
-    `${showing()}, focused: ${await typing()}`,
-  )
+  // As `check:android` taps one in the app too.
+  await tappedMissingLinkIsWritten(app, check, MISSING, "on a phone")
 
   await app.locator("#sidebar-toggle").tap()
   const newButton = app.locator('.nib-tree-tool[aria-label^="New note"]')

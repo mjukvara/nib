@@ -211,3 +211,25 @@ export const searchHitIsRead = async (page: Page, check: Check, needle: string, 
   const focused = await focusedOn(page)
   check(showing === `${name}.md` && focused === "", label, `${showing}, focused: ${focused}`)
 }
+
+/**
+ * A note a tapped link leads to that is not there yet is opened to be
+ * written, so the cursor goes into it and the keyboard comes up. `page` shows
+ * a note that links to `name`, which is not in the vault. The cursor is taken
+ * out of the note shown first, so it is the tap that puts it in.
+ */
+export const tappedMissingLinkIsWritten = async (page: Page, check: Check, name: string, where: string) => {
+  const label = `${where}, a note a tapped link leads to that is not there yet is typed into`
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  const link = page.locator(".cm-md-wikilink", { hasText: name }).first()
+  // Failing here fails the check, not the suite, and says where it stopped.
+  const tapped = await link
+    .waitFor({ timeout: 10_000 })
+    .then(() => tap(page, link))
+    .then(() => "", (e: Error) => e.message.split("\n")[0])
+  if (tapped) return check(false, label, tapped)
+  await shown(page, `${name}.md`)
+  const showing = await page.evaluate(() => decodeURIComponent(location.hash.slice(1)))
+  const focused = await focusedOn(page)
+  check(showing === `${name}.md` && focused === "the note", label, `${showing}, focused: ${focused}`)
+}
