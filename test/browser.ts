@@ -26,7 +26,14 @@ import { createServer } from "vite"
 import { seed, vault } from "../server/vault.ts"
 import { imagePath } from "../src/image.ts"
 import { tagsIn } from "../src/tags.ts"
-import { pickedInPaletteIsRead, shown as shownIn, tappedLinkIsRead, tappedTagLists } from "./phone.ts"
+import {
+  pickedInPaletteIsRead,
+  shown as shownIn,
+  tapTile,
+  tappedLinkIsRead,
+  tappedTagLists,
+  tappedTileIsRead,
+} from "./phone.ts"
 
 const PORT = 5175
 const APP_URL = `http://127.0.0.1:${PORT}/`
@@ -5505,11 +5512,6 @@ try {
   const showing = () => decodeURIComponent(app.url().split("#")[1] ?? "")
   const shown = (path: string) => shownIn(app, path)
   const blur = () => app.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-  // A phone's tabs are behind the count of them.
-  const tapTab = async (name: string) => {
-    await app.locator("#note-path .nib-tab-count").tap()
-    await app.locator(".nib-overview-tabs .nib-overview-tile", { hasText: name }).locator(".nib-overview-open").tap()
-  }
 
   await app.goto(`${APP_URL}#${encodeURIComponent(`${READ_A}.md`)}`)
   await app.waitForSelector(".cm-content")
@@ -5519,13 +5521,8 @@ try {
   // As `check:android` picks one in the app too.
   await pickedInPaletteIsRead(app, check, READ_B, "on a phone")
 
-  await tapTab(READ_A)
-  await shown(`${READ_A}.md`)
-  check(
-    showing() === `${READ_A}.md` && !(await typing()),
-    "nor one whose tile is tapped in the open notes",
-    `${showing()}, focused: ${await typing()}`,
-  )
+  // As `check:android` taps one in the app too.
+  await tappedTileIsRead(app, check, READ_A, "on a phone")
 
   // As `check:android` taps one in the app too.
   await tappedLinkIsRead(app, check, READ_B, "on a phone")
@@ -5553,7 +5550,7 @@ try {
     `${showing()}, focused: ${await typing()}`,
   )
 
-  await tapTab(READ_A)
+  await tapTile(app, READ_A)
   await shown(`${READ_A}.md`)
   await blur()
   await app.locator(".cm-md-wikilink", { hasText: MISSING }).first().tap()
@@ -5578,7 +5575,7 @@ try {
     `${showing()}, focused: ${await typing()}`,
   )
 
-  await tapTab(READ_A)
+  await tapTile(app, READ_A)
   await shown(`${READ_A}.md`)
   await blur()
   await app.locator('.nib-path-button[aria-label="Open a note"]').tap()

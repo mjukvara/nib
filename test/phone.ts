@@ -133,3 +133,31 @@ export const tappedLinkIsRead = async (page: Page, check: Check, name: string, w
     `${showing}, focused: ${focused}`,
   )
 }
+
+/**
+ * Opens the open note `name` from its tile. A phone's tabs are behind the
+ * count of them, which opens a grid of tiles.
+ */
+export const tapTile = async (page: Page, name: string) => {
+  await tap(page, page.locator("#note-path .nib-tab-count"))
+  // The path, not the text: a tile's text also holds its note's start, which
+  // can name another note.
+  const open = page.locator(`.nib-overview-tabs .nib-overview-tile[data-path=${JSON.stringify(`${name}.md`)}] .nib-overview-open`)
+  await open.waitFor({ timeout: 10_000 })
+  await tap(page, open)
+}
+
+/**
+ * A note whose tile is tapped in the open notes is opened to be read, so the
+ * keyboard stays down. `name` is an open note other than the one showing.
+ */
+export const tappedTileIsRead = async (page: Page, check: Check, name: string, where: string) => {
+  const label = `${where}, a note whose tile is tapped in the open notes is not typed into`
+  // Failing here fails the check, not the suite, and says where it stopped.
+  const opened = await tapTile(page, name).then(() => "", (e: Error) => e.message.split("\n")[0])
+  if (opened) return check(false, label, opened)
+  await shown(page, `${name}.md`)
+  const showing = await page.evaluate(() => decodeURIComponent(location.hash.slice(1)))
+  const focused = await focusedOn(page)
+  check(showing === `${name}.md` && focused === "", label, `${showing}, focused: ${focused}`)
+}

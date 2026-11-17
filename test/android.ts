@@ -19,7 +19,7 @@ import { mkdtempSync, writeFileSync } from "node:fs"
 import { createConnection } from "node:net"
 import { tmpdir } from "node:os"
 import { _android, type AndroidDevice } from "playwright"
-import { pickedInPaletteIsRead, tappedLinkIsRead, tappedTagLists, touchScreen } from "./phone.ts"
+import { pickedInPaletteIsRead, tappedLinkIsRead, tappedTagLists, tappedTileIsRead, touchScreen } from "./phone.ts"
 
 const HOME = process.env.HOME
 process.env.JAVA_HOME ??= `${HOME}/Android/jdk-17.0.20.1+1`
@@ -336,6 +336,8 @@ try {
       await again.page.keyboard.press("Escape")
       await pickedInPaletteIsRead(again.page, check, BEFORE, "in the app")
       await tappedLinkIsRead(again.page, check, TYPED, "in the app")
+      // On Android every note opened takes a tab, so the palette's is one.
+      await tappedTileIsRead(again.page, check, BEFORE, "in the app")
     }
   }
 } finally {
