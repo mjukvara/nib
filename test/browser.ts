@@ -98,6 +98,13 @@ const check = (ok: boolean, label: string, detail = "") => {
 
 const browser = await chromium.launch({ executablePath: CHROME })
 const page = await browser.newPage({ viewport: { width: 900, height: 1000 } })
+// Nothing off this machine is fetched: a link opened in a new tab gets an
+// empty page at once. A real one there could take longer than the popup
+// checks wait, and with it left open the page under test gets two frames a
+// second, which halts the tree's scrolling at its edge.
+await page.context().route(/^https?:\/\/(?!127\.0\.0\.1[:/])/, (route) =>
+  route.fulfill({ contentType: "text/html", body: "" }),
+)
 const pageErrors: string[] = []
 page.on("pageerror", (e) => pageErrors.push(String(e)))
 
@@ -219,6 +226,8 @@ const [middlePopup] = await Promise.all([
 await page.waitForTimeout(300)
 check(middlePopup !== null, "middle click opens a link in a new tab", middlePopup ? middlePopup.url() : "(none)")
 await middlePopup?.close()
+// Close any tab the two checks above missed, so it can't slow what follows.
+for (const other of page.context().pages()) if (other !== page) await other.close()
 check(
   (await page.evaluate(() => (window as any).__view.state.doc.toString())) === docBeforeMiddle,
   "middle click does not paste into the note",
