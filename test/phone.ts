@@ -233,3 +233,30 @@ export const tappedMissingLinkIsWritten = async (page: Page, check: Check, name:
   const focused = await focusedOn(page)
   check(showing === `${name}.md` && focused === "the note", label, `${showing}, focused: ${focused}`)
 }
+
+/**
+ * A note made with the tree's New note button is opened to be written, so the
+ * cursor goes into it and the keyboard comes up. `name` is not in the vault;
+ * the note is made in the folder of the note showing. The tree is opened first
+ * if it is closed, as on a phone, and the cursor is taken out of the note
+ * shown, so it is the new note that puts it back.
+ */
+export const newFromTreeIsWritten = async (page: Page, check: Check, name: string, where: string) => {
+  const label = `${where}, a new note made in the tree is typed into`
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  const button = page.locator('.nib-tree-tool[aria-label^="New note"]')
+  // Failing here fails the check, not the suite, and says where it stopped.
+  const closed = await page.evaluate(() => document.querySelector<HTMLElement>("#sidebar")?.hidden ?? true)
+  const made = await (closed ? tap(page, page.locator("#sidebar-toggle")) : Promise.resolve())
+    .then(() => button.waitFor({ timeout: 10_000 }))
+    .then(() => tap(page, button))
+    .then(() => page.waitForSelector(".nib-ask-field:focus", { timeout: 10_000 }))
+    .then(() => page.keyboard.type(name))
+    .then(() => page.keyboard.press("Enter"))
+    .then(() => "", (e: Error) => e.message.split("\n")[0])
+  if (made) return check(false, label, made)
+  await shown(page, `${name}.md`)
+  const showing = await page.evaluate(() => decodeURIComponent(location.hash.slice(1)))
+  const focused = await focusedOn(page)
+  check(showing === `${name}.md` && focused === "the note", label, `${showing}, focused: ${focused}`)
+}

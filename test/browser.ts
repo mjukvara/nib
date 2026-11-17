@@ -27,6 +27,7 @@ import { seed, vault } from "../server/vault.ts"
 import { imagePath } from "../src/image.ts"
 import { tagsIn } from "../src/tags.ts"
 import {
+  newFromTreeIsWritten,
   pickedInPaletteIsRead,
   searchHitIsRead,
   shown as shownIn,
@@ -5550,19 +5551,8 @@ try {
   // As `check:android` taps one in the app too.
   await tappedMissingLinkIsWritten(app, check, MISSING, "on a phone")
 
-  await app.locator("#sidebar-toggle").tap()
-  const newButton = app.locator('.nib-tree-tool[aria-label^="New note"]')
-  await newButton.waitFor({ timeout: 5000 })
-  await newButton.tap()
-  await app.waitForSelector(".nib-ask-field:focus")
-  await app.keyboard.type(NEW_ONE)
-  await app.keyboard.press("Enter")
-  await shown(`${NEW_ONE}.md`)
-  check(
-    showing() === `${NEW_ONE}.md` && (await typing()),
-    "and so is a new note, as typing is why it was made",
-    `${showing()}, focused: ${await typing()}`,
-  )
+  // As `check:android` makes one in the app too.
+  await newFromTreeIsWritten(app, check, NEW_ONE, "on a phone")
 
   await tapTile(app, READ_A)
   await shown(`${READ_A}.md`)
