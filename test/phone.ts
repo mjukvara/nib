@@ -260,3 +260,29 @@ export const newFromTreeIsWritten = async (page: Page, check: Check, name: strin
   const focused = await focusedOn(page)
   check(showing === `${name}.md` && focused === "the note", label, `${showing}, focused: ${focused}`)
 }
+
+/**
+ * A note made in the palette is opened to be written, so the cursor goes into
+ * it and the keyboard comes up. `name` is not in the vault, and no note in it
+ * is called so; the row the palette offers to make it is tapped, as on a
+ * phone. The cursor is taken out of the note shown first, so it is the new
+ * note that puts it back.
+ */
+export const madeInPaletteIsWritten = async (page: Page, check: Check, name: string, where: string) => {
+  const label = `${where}, a new note made in the palette is typed into`
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  // The row that offers a new note carries a "new" hint.
+  const row = page.locator(".nib-switcher-item", { has: page.locator(".nib-switcher-hint") })
+  // Failing here fails the check, not the suite, and says where it stopped.
+  const made = await tap(page, page.locator('.nib-path-button[aria-label="Open a note"]'))
+    .then(() => page.waitForSelector(".nib-switcher-input:focus", { timeout: 10_000 }))
+    .then(() => page.keyboard.type(name))
+    .then(() => row.waitFor({ timeout: 10_000 }))
+    .then(() => tap(page, row))
+    .then(() => "", (e: Error) => e.message.split("\n")[0])
+  if (made) return check(false, label, made)
+  await shown(page, `${name}.md`)
+  const showing = await page.evaluate(() => decodeURIComponent(location.hash.slice(1)))
+  const focused = await focusedOn(page)
+  check(showing === `${name}.md` && focused === "the note", label, `${showing}, focused: ${focused}`)
+}

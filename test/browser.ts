@@ -27,6 +27,7 @@ import { seed, vault } from "../server/vault.ts"
 import { imagePath } from "../src/image.ts"
 import { tagsIn } from "../src/tags.ts"
 import {
+  madeInPaletteIsWritten,
   newFromTreeIsWritten,
   pickedInPaletteIsRead,
   searchHitIsRead,
@@ -5556,18 +5557,9 @@ try {
 
   await tapTile(app, READ_A)
   await shown(`${READ_A}.md`)
-  await blur()
-  await app.locator('.nib-path-button[aria-label="Open a note"]').tap()
-  await app.waitForSelector(".nib-switcher-input:focus")
-  await app.keyboard.type(NEW_TWO)
-  await app.waitForSelector(".nib-switcher-item")
-  await app.keyboard.press("Enter")
-  await shown(`${NEW_TWO}.md`)
-  check(
-    showing() === `${NEW_TWO}.md` && existsSync(readFiles[3]) && (await typing()),
-    "and one the palette makes",
-    `${showing()}, on disk: ${existsSync(readFiles[3])}, focused: ${await typing()}`,
-  )
+  // As `check:android` makes one in the app too.
+  await madeInPaletteIsWritten(app, check, NEW_TWO, "on a phone")
+  check(existsSync(readFiles[3]), "and the note the palette makes is on disk", readFiles[3])
 
   await blur()
   await app.locator(`.nib-path-button[aria-label="Today's note"]`).tap()
