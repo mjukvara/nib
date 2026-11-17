@@ -161,3 +161,28 @@ export const tappedTileIsRead = async (page: Page, check: Check, name: string, w
   const focused = await focusedOn(page)
   check(showing === `${name}.md` && focused === "", label, `${showing}, focused: ${focused}`)
 }
+
+/**
+ * A note tapped in the tree is opened to be read, so the keyboard stays down.
+ * `name` is a note in the vault other than the one showing. The tree is opened
+ * first if it is closed, as on a phone; Waydroid's page is wider than nib's
+ * narrow screen, so there it is open from the start.
+ */
+export const tappedRowIsRead = async (page: Page, check: Check, name: string, where: string) => {
+  const label = `${where}, a note tapped in the tree is not typed into`
+  // The tree's own row, by its path: the backlinks below the tree are
+  // `.nib-tree-file` rows too.
+  const row = page.locator(`.nib-tree-pane .nib-tree-file[data-path=${JSON.stringify(`${name}.md`)}]`)
+  // Failing here fails the check, not the suite, and says where it stopped.
+  const closed = await page.evaluate(() => document.querySelector<HTMLElement>("#sidebar")?.hidden ?? true)
+  const opened = await (closed ? tap(page, page.locator("#sidebar-toggle")) : Promise.resolve())
+    .then(() => row.waitFor({ timeout: 10_000 }))
+    .then(() => row.scrollIntoViewIfNeeded())
+    .then(() => tap(page, row))
+    .then(() => "", (e: Error) => e.message.split("\n")[0])
+  if (opened) return check(false, label, opened)
+  await shown(page, `${name}.md`)
+  const showing = await page.evaluate(() => decodeURIComponent(location.hash.slice(1)))
+  const focused = await focusedOn(page)
+  check(showing === `${name}.md` && focused === "", label, `${showing}, focused: ${focused}`)
+}

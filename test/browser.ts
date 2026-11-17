@@ -31,6 +31,7 @@ import {
   shown as shownIn,
   tapTile,
   tappedLinkIsRead,
+  tappedRowIsRead,
   tappedTagLists,
   tappedTileIsRead,
 } from "./phone.ts"
@@ -5527,16 +5528,8 @@ try {
   // As `check:android` taps one in the app too.
   await tappedLinkIsRead(app, check, READ_B, "on a phone")
 
-  await app.locator("#sidebar-toggle").tap()
-  const treeRow = app.locator(".nib-tree-file", { hasText: READ_A }).first()
-  await treeRow.waitFor({ timeout: 5000 })
-  await treeRow.tap()
-  await shown(`${READ_A}.md`)
-  check(
-    showing() === `${READ_A}.md` && !(await typing()),
-    "nor one tapped in the tree",
-    `${showing()}, focused: ${await typing()}`,
-  )
+  // As `check:android` taps one in the app too.
+  await tappedRowIsRead(app, check, READ_A, "on a phone")
 
   await app.locator('.nib-path-button[aria-label="Search the vault"]').tap()
   await app.waitForSelector(".nib-switcher-input:focus")
