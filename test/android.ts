@@ -19,7 +19,7 @@ import { mkdtempSync, writeFileSync } from "node:fs"
 import { createConnection } from "node:net"
 import { tmpdir } from "node:os"
 import { _android, type AndroidDevice } from "playwright"
-import { pickedInPaletteIsRead, tappedTagLists, touchScreen } from "./phone.ts"
+import { pickedInPaletteIsRead, tappedLinkIsRead, tappedTagLists, touchScreen } from "./phone.ts"
 
 const HOME = process.env.HOME
 process.env.JAVA_HOME ??= `${HOME}/Android/jdk-17.0.20.1+1`
@@ -278,7 +278,7 @@ const BEFORE_FILE = `/sdcard/nib/notes/${BEFORE}.md`
 const TAGGED = "tagged check"
 const TAGGED_FILE = `/sdcard/nib/notes/${TAGGED}.md`
 adb("shell", "sh", "-c", `'echo first line > "${TYPED_FILE}"'`)
-adb("shell", "sh", "-c", `'echo SHOWN BEFORE THE TYPED NOTE > "${BEFORE_FILE}"'`)
+adb("shell", "sh", "-c", `'echo "SHOWN BEFORE THE TYPED NOTE, see [[${TYPED}]]" > "${BEFORE_FILE}"'`)
 adb("shell", "sh", "-c", `'echo "tagged #android-check-tag" > "${TAGGED_FILE}"'`)
 await sleep(1500)
 adb(...pinned(`${BEFORE}.md`))
@@ -335,6 +335,7 @@ try {
       await tappedTagLists(again.page, check, TAGGED, "in the app")
       await again.page.keyboard.press("Escape")
       await pickedInPaletteIsRead(again.page, check, BEFORE, "in the app")
+      await tappedLinkIsRead(again.page, check, TYPED, "in the app")
     }
   }
 } finally {

@@ -26,7 +26,7 @@ import { createServer } from "vite"
 import { seed, vault } from "../server/vault.ts"
 import { imagePath } from "../src/image.ts"
 import { tagsIn } from "../src/tags.ts"
-import { pickedInPaletteIsRead, shown as shownIn, tappedTagLists } from "./phone.ts"
+import { pickedInPaletteIsRead, shown as shownIn, tappedLinkIsRead, tappedTagLists } from "./phone.ts"
 
 const PORT = 5175
 const APP_URL = `http://127.0.0.1:${PORT}/`
@@ -5527,13 +5527,8 @@ try {
     `${showing()}, focused: ${await typing()}`,
   )
 
-  await app.locator(".cm-md-wikilink", { hasText: READ_B }).first().tap()
-  await shown(`${READ_B}.md`)
-  check(
-    showing() === `${READ_B}.md` && !(await typing()),
-    "nor one a tapped link leads to",
-    `${showing()}, focused: ${await typing()}`,
-  )
+  // As `check:android` taps one in the app too.
+  await tappedLinkIsRead(app, check, READ_B, "on a phone")
 
   await app.locator("#sidebar-toggle").tap()
   const treeRow = app.locator(".nib-tree-file", { hasText: READ_A }).first()

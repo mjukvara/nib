@@ -114,3 +114,22 @@ export const tappedTagLists = async (page: Page, check: Check, tagged: string, w
     `${JSON.stringify(items)}, focused: ${focused}`,
   )
 }
+
+/**
+ * A note a tapped link leads to is opened to be read, so the keyboard stays
+ * down. `page` shows a note, without the cursor in it, that links to `name`,
+ * a note in the vault.
+ */
+export const tappedLinkIsRead = async (page: Page, check: Check, name: string, where: string) => {
+  const link = page.locator(".cm-md-wikilink", { hasText: name }).first()
+  await link.waitFor({ timeout: 10_000 }).catch(() => {})
+  await tap(page, link).catch(() => {})
+  await shown(page, `${name}.md`)
+  const showing = await page.evaluate(() => decodeURIComponent(location.hash.slice(1)))
+  const focused = await focusedOn(page)
+  check(
+    showing === `${name}.md` && focused === "",
+    `${where}, a note a tapped link leads to is not typed into`,
+    `${showing}, focused: ${focused}`,
+  )
+}
