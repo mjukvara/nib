@@ -28,6 +28,7 @@ import { imagePath } from "../src/image.ts"
 import { tagsIn } from "../src/tags.ts"
 import {
   pickedInPaletteIsRead,
+  searchHitIsRead,
   shown as shownIn,
   tapTile,
   tappedLinkIsRead,
@@ -5531,17 +5532,8 @@ try {
   // As `check:android` taps one in the app too.
   await tappedRowIsRead(app, check, READ_A, "on a phone")
 
-  await app.locator('.nib-path-button[aria-label="Search the vault"]').tap()
-  await app.waitForSelector(".nib-switcher-input:focus")
-  await app.keyboard.type("keyboard needle")
-  await app.locator(".nib-search-hit").first().waitFor({ timeout: 5000 })
-  await app.keyboard.press("Enter")
-  await shown(`${READ_B}.md`)
-  check(
-    showing() === `${READ_B}.md` && !(await typing()),
-    "nor one a search hit leads to",
-    `${showing()}, focused: ${await typing()}`,
-  )
+  // As `check:android` taps one in the app too.
+  await searchHitIsRead(app, check, "keyboard needle", READ_B, "on a phone")
 
   await tapTile(app, READ_A)
   await shown(`${READ_A}.md`)

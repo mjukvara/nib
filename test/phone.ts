@@ -186,3 +186,28 @@ export const tappedRowIsRead = async (page: Page, check: Check, name: string, wh
   const focused = await focusedOn(page)
   check(showing === `${name}.md` && focused === "", label, `${showing}, focused: ${focused}`)
 }
+
+/**
+ * A note a search hit leads to is opened to be read, so the keyboard goes
+ * down with the search rather than coming up over the note. `needle` is text
+ * in `name`, a note in the vault other than the one showing; the hit tapped is
+ * the first one in `name`, wherever it is in the list.
+ */
+export const searchHitIsRead = async (page: Page, check: Check, needle: string, name: string, where: string) => {
+  const label = `${where}, a note a search hit leads to is not typed into`
+  // A hit says where it is as `<note>:<line>`.
+  const at = new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:\\d+$`)
+  const hit = page.locator(".nib-search-hit", { has: page.locator(".nib-search-where", { hasText: at }) })
+  // Failing here fails the check, not the suite, and says where it stopped.
+  const found = await tap(page, page.locator('.nib-path-button[aria-label="Search the vault"]'))
+    .then(() => page.waitForSelector(".nib-switcher-input:focus", { timeout: 10_000 }))
+    .then(() => page.keyboard.type(needle))
+    .then(() => hit.first().waitFor({ timeout: 10_000 }))
+    .then(() => tap(page, hit.first()))
+    .then(() => "", (e: Error) => e.message.split("\n")[0])
+  if (found) return check(false, label, found)
+  await shown(page, `${name}.md`)
+  const showing = await page.evaluate(() => decodeURIComponent(location.hash.slice(1)))
+  const focused = await focusedOn(page)
+  check(showing === `${name}.md` && focused === "", label, `${showing}, focused: ${focused}`)
+}
