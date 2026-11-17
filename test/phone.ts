@@ -39,6 +39,61 @@ export const touchScreen = async (page: Page) => {
 }
 
 /**
+ * What has the focus, which on a phone is what the keyboard types into:
+ * "the note" for the editor, "" for nothing, else the element's class.
+ */
+export const focusedOn = (page: Page) =>
+  page.evaluate(() =>
+    document.activeElement?.closest(".cm-editor")
+      ? "the note"
+      : document.activeElement === document.body
+        ? ""
+        : (document.activeElement?.className ?? ""),
+  )
+
+/**
+ * Waits until `path` is the note shown. The status names it as the last thing
+ * `showNote` does, after it has or has not focused the editor, so this is the
+ * moment to look.
+ */
+export const shown = (page: Page, path: string) =>
+  page
+    .waitForFunction(
+      (p) =>
+        decodeURIComponent(location.hash.slice(1)) === p &&
+        (document.querySelector("#status")?.textContent ?? "").startsWith(p),
+      path,
+      { timeout: 10_000 },
+    )
+    .catch(() => {})
+
+/**
+ * A note picked in the palette is opened to be read, so the keyboard goes
+ * down with the palette rather than coming up over the note. `name` is a
+ * note in the vault, other than the one showing, that typing it finds first.
+ */
+export const pickedInPaletteIsRead = async (page: Page, check: Check, name: string, where: string) => {
+  // Failing here fails the check, not the suite, and says where it stopped.
+  const opened = await tap(page, page.locator('.nib-path-button[aria-label="Open a note"]'))
+    .then(() => page.waitForSelector(".nib-switcher-input:focus", { timeout: 10_000 }))
+    .then(() => "", (e: Error) => e.message.split("\n")[0])
+  if (opened) return check(false, `${where}, a note picked in the palette is not typed into`, opened)
+  await page.keyboard.type(name)
+  await page
+    .waitForFunction((n) => document.querySelector(".nib-switcher-item")?.textContent?.includes(n), name, { timeout: 10_000 })
+    .catch(() => {})
+  await page.keyboard.press("Enter")
+  await shown(page, `${name}.md`)
+  const showing = await page.evaluate(() => decodeURIComponent(location.hash.slice(1)))
+  const focused = await focusedOn(page)
+  check(
+    showing === `${name}.md` && focused === "",
+    `${where}, a note picked in the palette is not typed into`,
+    `${showing}, focused: ${focused}`,
+  )
+}
+
+/**
  * On a phone a tag is tapped, and the list it opens is there to be tapped
  * too, so the keyboard stays down. `page` shows a note that holds a tag, and
  * `tagged` is the only note with that tag.
@@ -52,13 +107,7 @@ export const tappedTagLists = async (page: Page, check: Check, tagged: string, w
     .waitForFunction((n) => document.querySelector(".nib-switcher-item")?.textContent === n, tagged, { timeout: 10_000 })
     .catch(() => {})
   const items = await page.locator(".nib-switcher-item").allTextContents()
-  const focused = await page.evaluate(() =>
-    document.activeElement?.closest(".cm-editor")
-      ? "the note"
-      : document.activeElement === document.body
-        ? ""
-        : (document.activeElement?.className ?? ""),
-  )
+  const focused = await focusedOn(page)
   check(
     JSON.stringify(items) === JSON.stringify([tagged]) && focused === "",
     `${where}, a tapped tag lists its notes without raising the keyboard`,

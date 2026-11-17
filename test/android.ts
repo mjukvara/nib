@@ -19,7 +19,7 @@ import { mkdtempSync, writeFileSync } from "node:fs"
 import { createConnection } from "node:net"
 import { tmpdir } from "node:os"
 import { _android, type AndroidDevice } from "playwright"
-import { tappedTagLists, touchScreen } from "./phone.ts"
+import { pickedInPaletteIsRead, tappedTagLists, touchScreen } from "./phone.ts"
 
 const HOME = process.env.HOME
 process.env.JAVA_HOME ??= `${HOME}/Android/jdk-17.0.20.1+1`
@@ -333,6 +333,8 @@ try {
       adb(...pinned(`${TAGGED}.md`))
       await again.page.locator(".cm-line", { hasText: "tagged" }).waitFor({ timeout: 20_000 }).catch(() => {})
       await tappedTagLists(again.page, check, TAGGED, "in the app")
+      await again.page.keyboard.press("Escape")
+      await pickedInPaletteIsRead(again.page, check, BEFORE, "in the app")
     }
   }
 } finally {

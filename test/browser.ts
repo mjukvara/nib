@@ -26,7 +26,7 @@ import { createServer } from "vite"
 import { seed, vault } from "../server/vault.ts"
 import { imagePath } from "../src/image.ts"
 import { tagsIn } from "../src/tags.ts"
-import { tappedTagLists } from "./phone.ts"
+import { pickedInPaletteIsRead, shown as shownIn, tappedTagLists } from "./phone.ts"
 
 const PORT = 5175
 const APP_URL = `http://127.0.0.1:${PORT}/`
@@ -5503,18 +5503,7 @@ try {
   app.on("pageerror", (e) => pageErrors.push(`keyboard: ${e}`))
   const typing = () => app.evaluate(() => (window as any).__view.hasFocus as boolean)
   const showing = () => decodeURIComponent(app.url().split("#")[1] ?? "")
-  // The status names the note as the last thing `showNote` does, after it
-  // has or has not focused the editor, so this is the moment to look.
-  const shown = (path: string) =>
-    app
-      .waitForFunction(
-        (p) =>
-          decodeURIComponent(location.hash.slice(1)) === p &&
-          (document.querySelector("#status")?.textContent ?? "").startsWith(p),
-        path,
-        { timeout: 5000 },
-      )
-      .catch(() => {})
+  const shown = (path: string) => shownIn(app, path)
   const blur = () => app.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
   // A phone's tabs are behind the count of them.
   const tapTab = async (name: string) => {
@@ -5527,17 +5516,8 @@ try {
   await shown(`${READ_A}.md`)
   check(!(await typing()), "on a phone, the note opened at the start is not typed into")
 
-  await app.locator('.nib-path-button[aria-label="Open a note"]').tap()
-  await app.waitForSelector(".nib-switcher-input:focus")
-  await app.keyboard.type(READ_B)
-  await app.waitForSelector(".nib-switcher-item")
-  await app.keyboard.press("Enter")
-  await shown(`${READ_B}.md`)
-  check(
-    showing() === `${READ_B}.md` && !(await typing()),
-    "nor one picked in the palette",
-    `${showing()}, focused: ${await typing()}`,
-  )
+  // As `check:android` picks one in the app too.
+  await pickedInPaletteIsRead(app, check, READ_B, "on a phone")
 
   await tapTab(READ_A)
   await shown(`${READ_A}.md`)
