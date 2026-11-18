@@ -370,3 +370,89 @@ export const keyBarUndoesTyping = async (page: Page, check: Check, where: string
     restored || (await text()),
   )
 }
+
+/**
+ * The bar's bold and italic mark what is selected, and take a mark off again,
+ * without taking the cursor out of the note; with nothing selected, a mark is
+ * put down to type into. The word is typed on a line of its own after the
+ * cursor's, and selected with Shift and the arrow keys, as a hardware keyboard
+ * does, since a page drives no long press. A line of its own, because after an
+ * edit Android's keyboard takes up the word at the cursor as its composition
+ * again, and text inserted then replaces that word. The text checked is the
+ * cursor's line as drawn: the marks show while the cursor touches them. A
+ * tree open beside the note, as on Waydroid's wide screen, lies over the
+ * bar's marks, so it is closed first, and it stays closed. The note is left
+ * as it was found.
+ */
+export const keyBarMarksSelection = async (page: Page, check: Check, where: string) => {
+  const bar = page.locator("#keybar")
+  const text = async () => (await page.locator(".cm-line").allInnerTexts()).join("\n")
+  const line = () =>
+    page.evaluate(() => {
+      const node = getSelection()?.focusNode
+      const element = node instanceof Element ? node : node?.parentElement
+      return (element?.closest(".cm-line") as HTMLElement | null)?.innerText ?? ""
+    })
+  const settle = () => page.waitForTimeout(300)
+  const failed = (e: Error) => e.message.split("\n")[0]
+  const press = (label: string) =>
+    tap(page, bar.locator(`[aria-label="${label}"]`))
+      .then(settle)
+      .then(() => "", failed)
+  const state = async () => `${await line()}, focused: ${await focusedOn(page)}`
+  // Failing here fails the check, not the suite, and says where it stopped.
+  const typed = await (async () => {
+    if (!(await page.evaluate(() => document.querySelector<HTMLElement>("#sidebar")?.hidden ?? true))) {
+      await tap(page, page.locator("#sidebar-toggle"))
+      await settle()
+    }
+    if ((await focusedOn(page)) !== "the note") await tap(page, page.locator(".cm-line").first())
+    await bar.waitFor({ timeout: 10_000 })
+    const before = await text()
+    await page.keyboard.press("End")
+    await page.keyboard.press("Enter")
+    await settle()
+    await page.keyboard.insertText("words")
+    // CodeMirror on Android reads typing off the page a moment later, and a
+    // key pressed before then is applied to the text as it was.
+    await settle()
+    for (let i = 0; i < "words".length; i++) await page.keyboard.press("Shift+ArrowLeft")
+    await settle()
+    return before
+  })().then(
+    (before) => ({ before, error: "" }),
+    (e: Error) => ({ before: "", error: failed(e) }),
+  )
+  const label = `${where}, the bar's bold marks the selection, the cursor still in the note`
+  if (typed.error) return check(false, label, typed.error)
+
+  const bolded = await press("Bold")
+  check(
+    !bolded && (await line()) === "**words**" && (await focusedOn(page)) === "the note",
+    label,
+    bolded || (await state()),
+  )
+  const unbolded = await press("Bold")
+  check(
+    !unbolded && (await line()) === "words" && (await focusedOn(page)) === "the note",
+    `${where}, and takes the mark off again`,
+    unbolded || (await state()),
+  )
+  await page.keyboard.press("End")
+  const italic = await press("Italic")
+  await page.keyboard.insertText("so")
+  await settle()
+  check(
+    !italic && (await line()) === "words*so*" && (await focusedOn(page)) === "the note",
+    `${where}, and a mark with nothing selected is typed into`,
+    italic || (await state()),
+  )
+
+  // The line typed, and the line break before it.
+  await page.keyboard.press("End")
+  const typedLine = (await line()).length
+  for (let i = 0; i <= typedLine; i++) await page.keyboard.press("Shift+ArrowLeft")
+  await page.keyboard.press("Backspace")
+  await settle()
+  check((await text()) === typed.before, `${where}, and the note is left as it was found`, await text())
+}

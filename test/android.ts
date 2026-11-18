@@ -20,6 +20,7 @@ import { createConnection } from "node:net"
 import { tmpdir } from "node:os"
 import { _android, type AndroidDevice } from "playwright"
 import {
+  keyBarMarksSelection,
   keyBarUndoesTyping,
   madeInPaletteIsWritten,
   newFromTreeIsWritten,
@@ -375,6 +376,7 @@ try {
       await todaysNoteIsWritten(again.page, check, "in the app")
       // Today's note has the cursor now, and nothing typed into it yet.
       await keyBarUndoesTyping(again.page, check, "in the app")
+      await keyBarMarksSelection(again.page, check, "in the app")
     }
   }
 } finally {

@@ -27,6 +27,7 @@ import { seed, vault } from "../server/vault.ts"
 import { imagePath } from "../src/image.ts"
 import { tagsIn } from "../src/tags.ts"
 import {
+  keyBarMarksSelection,
   keyBarUndoesTyping,
   madeInPaletteIsWritten,
   newFromTreeIsWritten,
@@ -4572,33 +4573,7 @@ try {
 
   // As `check:android` taps them in the app too.
   await keyBarUndoesTyping(app, check, "on a phone")
-
-  await app.evaluate(() => (window as any).__view.dispatch({ selection: { anchor: 6, head: 11 } }))
-  await app.waitForTimeout(300)
-  await app.locator("#keybar .is-bold").tap()
-  await app.waitForTimeout(400)
-  check(
-    (await firstLine()) === "plain **words** here" && (await editorFocused()),
-    "the bold button marks the selection, the cursor still in the note",
-    `${await firstLine()}, focused: ${await editorFocused()}`,
-  )
-  await app.locator("#keybar .is-bold").tap()
-  await app.waitForTimeout(400)
-  check((await firstLine()) === "plain words here", "and takes it off again", await firstLine())
-  // With nothing selected, a mark is put down to type into, so the marks
-  // are there whether or not anything is selected.
-  await app.evaluate(() => (window as any).__view.dispatch({ selection: { anchor: 6 } }))
-  await app.waitForTimeout(200)
-  await app.locator("#keybar .is-italic").tap()
-  await app.waitForTimeout(300)
-  await app.keyboard.type("so")
-  await app.waitForTimeout(300)
-  check((await firstLine()) === "plain *so*words here", "and a mark with nothing selected is typed into", await firstLine())
-  await app.evaluate(() => {
-    const view = (window as any).__view
-    view.dispatch({ changes: { from: 0, to: view.state.doc.line(1).to, insert: "plain words here" }, selection: { anchor: 0 } })
-  })
-  await app.waitForTimeout(200)
+  await keyBarMarksSelection(app, check, "on a phone")
 
   // Find in the note has no key on a phone, so the path bar has a button
   // for it, and the panel's buttons are for a thumb.
