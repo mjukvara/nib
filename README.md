@@ -49,7 +49,7 @@ point: everything else is kept small and out of its way.
 | | |
 |---|---|
 | `Mod-O` | open a note; `Mod-Enter` opens it in a new tab |
-| `Mod-N` | a new note, in the folder the one open is in |
+| `Mod-N` | a new note, in the folder the one open is in unless another is picked |
 | `Mod-D` | today's note, `Daily/2026-09-26.md` |
 | `Mod-F` | find in the note showing; `Enter` and `Shift-Enter` walk the matches |
 | `Mod-H` | find and replace in the note showing; `Enter` replaces the match the cursor is on and moves to the next, `Mod-Enter` replaces them all |

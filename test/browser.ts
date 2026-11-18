@@ -35,6 +35,7 @@ import {
   keyBarUndoesTyping,
   madeInPaletteIsWritten,
   newFromTreeIsWritten,
+  newInChosenFolder,
   pickedInPaletteIsRead,
   searchHitIsRead,
   shown as shownIn,
@@ -2205,7 +2206,36 @@ try {
   }
   await page.waitForTimeout(400)
 
-  await page.locator(".nib-tree-dir", { hasText: SHELF }).click({ button: "right" })
+  // The question names the folder a new one goes in, and clicking it picks
+  // another in the palette; what was typed before is still there after.
+  const NESTED = "browser-check-nested"
+  const below = (await page.locator(".nib-tree-pane").boundingBox())!
+  await page.mouse.click(below.x + below.width / 2, below.y + below.height - 8, { button: "right" })
+  await page.waitForTimeout(250)
+  await page.locator(".nib-menu-item", { hasText: "New folder" }).click()
+  await page.waitForTimeout(300)
+  const atRoot = await page.locator(".nib-ask .nib-confirm-text").textContent()
+  check(atRoot === "New folder in /", "a new folder from the tree's empty space goes in the root", String(atRoot))
+  await page.keyboard.type(NESTED)
+  await page.locator(".nib-ask-where").click()
+  await page.waitForTimeout(300)
+  await page.locator(".nib-switcher-item", { hasText: SHELF }).click()
+  await page.waitForTimeout(300)
+  const atShelf = await page.locator(".nib-ask .nib-confirm-text").textContent()
+  const keptName = await page.locator(".nib-ask-field").inputValue()
+  check(
+    atShelf === `New folder in ${SHELF}` && keptName === NESTED,
+    "picking another folder asks again there, with the name typed kept",
+    `${atShelf}: ${keptName}`,
+  )
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(600)
+  check(
+    existsSync(`${shelfDir}/${NESTED}`) && !existsSync(`${VAULT}/${NESTED}`),
+    "and makes the folder in the one picked",
+  )
+
+  await page.locator(".nib-tree-dir", { hasText: SHELF }).first().click({ button: "right" })
   await page.waitForTimeout(250)
   await page.locator(".nib-menu-item", { hasText: "Delete folder" }).click()
   await page.waitForTimeout(300)
@@ -3371,6 +3401,8 @@ try {
 // And from inside a folder it offers that folder, not the root.
 const MADE_DIR = "browser-check-made-dir"
 const madeDir = `${VAULT}/${MADE_DIR}`
+const MADE_ROOT = "browser-check-made-root"
+const madeRoot = `${VAULT}/${MADE_ROOT}.md`
 try {
   await openSwitcher()
   await page.keyboard.type(`${MADE_DIR}/first`)
@@ -3380,7 +3412,7 @@ try {
   await page.keyboard.press("Control+n")
   await page.waitForTimeout(300)
   const asked = await page.locator(".nib-confirm-text").textContent()
-  check(asked === `New note in "${MADE_DIR}"`, "Mod-N offers the folder being worked in", String(asked))
+  check(asked === `New note in ${MADE_DIR}`, "Mod-N offers the folder being worked in", String(asked))
 
   await page.keyboard.type("second")
   await page.keyboard.press("Enter")
@@ -3403,8 +3435,51 @@ try {
     "Mod-Enter writes the new note into a tab of its own, beside the one it was asked from",
     JSON.stringify(afterNew),
   )
+
+  // The folder is a button: from the keyboard, Shift-Tab and Enter open the
+  // palette, and Escape there asks again in the same folder, the name kept.
+  await page.keyboard.press("Control+n")
+  await page.waitForTimeout(300)
+  await page.keyboard.type(MADE_ROOT)
+  await page.keyboard.press("Shift+Tab")
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(300)
+  const offered = await page.locator(".nib-switcher-item").allTextContents()
+  check(
+    offered[0] === MADE_DIR && offered.includes("/") && !(await page.locator(".nib-ask").count()),
+    "Shift-Tab and Enter on the folder open the folders, the current one first",
+    JSON.stringify(offered.slice(0, 3)),
+  )
+  await page.keyboard.press("Escape")
+  await page.waitForTimeout(300)
+  check(
+    (await page.locator(".nib-ask .nib-confirm-text").textContent()) === `New note in ${MADE_DIR}` &&
+      (await page.locator(".nib-ask-field").inputValue()) === MADE_ROOT &&
+      (await page.evaluate(() => document.activeElement?.className)) === "nib-ask-field",
+    "Escape in the folders asks again where it was, with the name kept",
+  )
+
+  // Picking the root puts the note there, not beside the one showing.
+  await page.locator(".nib-ask-where").click()
+  await page.waitForTimeout(300)
+  await page.locator(".nib-switcher-item", { hasText: /^\/$/ }).click()
+  await page.waitForTimeout(300)
+  await page.keyboard.type("!")
+  check(
+    (await page.locator(".nib-ask-field").inputValue()) === `${MADE_ROOT}!`,
+    "and the cursor is back at the end of the name",
+    await page.locator(".nib-ask-field").inputValue(),
+  )
+  await page.keyboard.press("Backspace")
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(900)
+  check(
+    existsSync(madeRoot) && !existsSync(`${madeDir}/${MADE_ROOT}.md`),
+    "a new note goes in the folder picked for it",
+  )
 } finally {
   if (existsSync(madeDir)) rmSync(madeDir, { recursive: true })
+  if (existsSync(madeRoot)) unlinkSync(madeRoot)
 }
 
 // Mod-D writes today's note and opens it: `Daily/YYYY-MM-DD.md`, named off
@@ -5363,6 +5438,7 @@ const READ_A = "browser-check-keyboard-a"
 const READ_B = "browser-check-keyboard-b"
 const NEW_ONE = "browser-check-keyboard-new"
 const NEW_TWO = "browser-check-keyboard-picked"
+const NEW_THREE = "browser-check-keyboard-placed"
 const MISSING = "browser-check-keyboard-missing"
 const readFiles = [READ_A, READ_B, NEW_ONE, NEW_TWO, MISSING].map((name) => `${VAULT}/${name}.md`)
 writeFileSync(readFiles[0], `# A\n\nsee [[${READ_B}]] for more\n\nand [[${MISSING}]] to come\n`)
@@ -5416,6 +5492,11 @@ try {
   // As `check:android` makes one in the app too.
   await madeInPaletteIsWritten(app, check, NEW_TWO, "on a phone")
   check(existsSync(readFiles[3]), "and the note the palette makes is on disk", readFiles[3])
+
+  // As `check:android` makes one in the app too. The note showing is at the
+  // root, so the question starts there.
+  await newInChosenFolder(app, check, NEW_THREE, "Daily", "on a phone")
+  check(existsSync(`${dailyDir}/${NEW_THREE}.md`), "and the note is on disk in that folder")
 
   // As `check:android` opens it in the app too.
   await todaysNoteIsWritten(app, check, "on a phone")

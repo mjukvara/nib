@@ -1383,6 +1383,18 @@ body.nib-with-sidebar #tabs { left: var(--sidebar-width); padding-left: 0.35rem;
   outline: none;
 }
 .nib-ask-field:focus { border-color: var(--accent); }
+/* The folder a new note or folder goes in, which a click changes. */
+.nib-ask-where {
+  font: inherit;
+  padding: 0.1rem 0.45rem;
+  border: 1px solid var(--rule);
+  border-radius: 5px;
+  background: transparent;
+  color: var(--accent);
+  cursor: pointer;
+}
+.nib-ask-where:hover { background: var(--code-bg); }
+.nib-ask-where:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
 /* Where a dragged note would land. */
 .nib-tree li.is-drop-target,

@@ -290,6 +290,56 @@ export const newFromTreeIsWritten = async (page: Page, check: Check, name: strin
 }
 
 /**
+ * A new note goes in the folder tapped for it. The tree's New note button
+ * asks in the folder of the note showing, which is not `folder`; the name is
+ * typed, the folder in the question is tapped, then `folder` in the palette,
+ * and the question comes back there with the name kept. Create is tapped, as
+ * on a phone, and the note opens at `folder/name` with the cursor in it.
+ */
+export const newInChosenFolder = async (page: Page, check: Check, name: string, folder: string, where: string) => {
+  const label = `${where}, a new note goes in the folder tapped for it`
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  const button = page.locator('.nib-tree-tool[aria-label^="New note"]')
+  const closed = await page.evaluate(() => document.querySelector<HTMLElement>("#sidebar")?.hidden ?? true)
+  const row = page.locator(".nib-switcher-item", { hasText: new RegExp(`^${folder}$`) })
+  let asked = ""
+  const made = await (closed ? tap(page, page.locator("#sidebar-toggle")) : Promise.resolve())
+    .then(() => button.waitFor({ timeout: 10_000 }))
+    .then(() => tap(page, button))
+    .then(() => page.waitForSelector(".nib-ask-field:focus", { timeout: 10_000 }))
+    .then(() => page.keyboard.type(name))
+    .then(() => tap(page, page.locator(".nib-ask-where")))
+    .then(() => row.waitFor({ timeout: 10_000 }))
+    .then(() => tap(page, row))
+    .then(() => page.locator(".nib-ask-where", { hasText: folder }).waitFor({ timeout: 10_000 }))
+    .then(async () => {
+      asked = `${await page.locator(".nib-ask .nib-confirm-text").textContent()}: ${await page.locator(".nib-ask-field").inputValue()}`
+    })
+    .then(() => tap(page, page.locator(".nib-ask .nib-choice-button")))
+    .then(() => "", (e: Error) => e.message.split("\n")[0])
+  if (made) {
+    // Escape in the palette asks again, and Escape there drops the question,
+    // so the checks after this one start with neither open, and with the
+    // tree closed again if this opened it.
+    for (let i = 0; i < 2 && (await page.locator(".nib-ask, .nib-switcher").count()); i++) {
+      await page.keyboard.press("Escape")
+      await page.waitForTimeout(200)
+    }
+    const open = await page.evaluate(() => !(document.querySelector<HTMLElement>("#sidebar")?.hidden ?? true))
+    if (closed && open) await tap(page, page.locator("#sidebar-toggle")).catch(() => {})
+    return check(false, label, made)
+  }
+  await shown(page, `${folder}/${name}.md`)
+  const showing = await page.evaluate(() => decodeURIComponent(location.hash.slice(1)))
+  const focused = await focusedOn(page)
+  check(
+    asked === `New note in ${folder}: ${name}` && showing === `${folder}/${name}.md` && focused === "the note",
+    label,
+    `${asked}; ${showing}, focused: ${focused}`,
+  )
+}
+
+/**
  * A note made in the palette is opened to be written, so the cursor goes into
  * it and the keyboard comes up. `name` is not in the vault, and no note in it
  * is called so; the row the palette offers to make it is tapped, as on a

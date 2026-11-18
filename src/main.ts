@@ -727,12 +727,55 @@ async function newNoteIn(folder: string) {
   // it -- puts the note in a tab of its own, the way it does everywhere a
   // note is opened. Worth having on the note you are about to write: the one
   // you are writing next to is usually why you are writing it.
-  const answer = await askText(
-    folder ? `New note in "${folder}"` : "New note",
-    "Create",
+  const asked = await askNewIn("note", folder)
+  if (!asked) return
+  await createNote(`${asked.folder ? `${asked.folder}/` : ""}${asked.text}.md`, asked.mod)
+}
+
+/**
+ * Ask for the name of a new note or folder, in `folder` unless another is
+ * chosen.
+ *
+ * The folder is the one being worked in, which is usually right, so it is
+ * the default and costs nothing to keep. Clicking it picks another in the
+ * palette, as "Move to…" does, and then the question comes back with what
+ * was typed still there: a name is often typed before noticing where it
+ * would go. Escape in the palette keeps the folder there was.
+ */
+async function askNewIn(what: "note" | "folder", folder: string) {
+  let typed = ""
+  for (;;) {
+    const answer = await askText(`New ${what} in`, "Create", typed, folder || ROOT)
+    if (!answer) return null
+    if (!answer.elsewhere) return { ...answer, folder }
+    typed = answer.text
+    const picked = await pickFolder(`New ${what} in…`, folder)
+    if (picked !== null) folder = picked
+  }
+}
+
+/** Pick a folder in the palette, the one given first. Null if dismissed. */
+async function pickFolder(placeholder: string, current: string): Promise<string | null> {
+  let folders: string[]
+  try {
+    // Fetched now, as moving to a folder does: the tree's can be behind.
+    folders = await listFolders()
+  } catch (err) {
+    status(String(err), "error")
+    return null
+  }
+  return new Promise((resolve) =>
+    openSwitcher({
+      notes: [ROOT, ...folders],
+      recent: [current || ROOT],
+      placeholder,
+      create: false,
+      onPick: (picked) => resolve(picked === ROOT ? "" : picked),
+      // The palette closes before it hands over the pick, so a dismissal
+      // waits a moment for one: the first answer is the one that counts.
+      onClose: () => queueMicrotask(() => resolve(null)),
+    }),
   )
-  if (!answer) return
-  await createNote(`${folder ? `${folder}/` : ""}${answer.text}.md`, answer.mod)
 }
 
 /**
@@ -774,12 +817,10 @@ async function openDailyNote() {
   await createNote(dailyNote(), false, true)
 }
 
-async function newFolderIn(parent: string) {
-  const answer = await askText(
-    parent ? `New folder in "${parent}"` : "New folder",
-    "Create",
-  )
+async function newFolderIn(folder: string) {
+  const answer = await askNewIn("folder", folder)
   if (!answer) return
+  const parent = answer.folder
 
   try {
     await createFolder(`${parent ? `${parent}/` : ""}${answer.text}`)

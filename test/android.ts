@@ -28,6 +28,7 @@ import {
   keyBarUndoesTyping,
   madeInPaletteIsWritten,
   newFromTreeIsWritten,
+  newInChosenFolder,
   pickedInPaletteIsRead,
   searchHitIsRead,
   tappedLinkIsRead,
@@ -301,6 +302,8 @@ const NEW = "new check"
 const NEW_FILE = `/sdcard/nib/notes/${NEW}.md`
 const MADE = "palette check"
 const MADE_FILE = `/sdcard/nib/notes/${MADE}.md`
+const PLACED = "placed check"
+const PLACED_FILE = `/sdcard/nib/notes/Daily/${PLACED}.md`
 adb("shell", "sh", "-c", `'echo first line > "${TYPED_FILE}"'`)
 adb("shell", "sh", "-c", `'echo "SHOWN BEFORE THE TYPED NOTE, see [[${TYPED}]] and [[${MISSING}]]" > "${BEFORE_FILE}"'`)
 adb("shell", "sh", "-c", `'echo "tagged #android-check-tag" > "${TAGGED_FILE}"'`)
@@ -373,6 +376,8 @@ try {
       await tappedMissingLinkIsWritten(again.page, check, MISSING, "in the app")
       await newFromTreeIsWritten(again.page, check, NEW, "in the app")
       await madeInPaletteIsWritten(again.page, check, MADE, "in the app")
+      // The note the palette made is at the root; the shortcut made Daily.
+      await newInChosenFolder(again.page, check, PLACED, "Daily", "in the app")
       // The device's midnight may have passed since DAY was read; the check
       // reads the day when it runs, so that day's note has to be there too.
       const todaysNote = `Daily/${adb("shell", "date", "+%F").trim()}`
@@ -392,7 +397,7 @@ try {
 } finally {
   // Waydroid's /sdcard outlasts `pm clear`, so leave no test notes behind.
   await device?.close()
-  adb("shell", "rm", "-f", `"${TYPED_FILE}"`, `"${BEFORE_FILE}"`, `"${TAGGED_FILE}"`, `"${MISSING_FILE}"`, `"${NEW_FILE}"`, `"${MADE_FILE}"`)
+  adb("shell", "rm", "-f", `"${TYPED_FILE}"`, `"${BEFORE_FILE}"`, `"${TAGGED_FILE}"`, `"${MISSING_FILE}"`, `"${NEW_FILE}"`, `"${MADE_FILE}"`, `"${PLACED_FILE}"`)
   // Today's note, which the shortcut wrote, and its folder if nothing else is in it.
   adb("shell", "sh", "-c", `'rm -f "${NOTE}" "${todaysFile}"; rmdir /sdcard/nib/notes/Daily 2>/dev/null; true'`)
 }

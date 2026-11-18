@@ -214,6 +214,12 @@ export type Answer = {
    * means the same here as it does anywhere else: do it aside, in a new tab.
    */
   mod: boolean
+  /**
+   * The folder was clicked rather than the answer given: the question is
+   * to be asked again somewhere else. `text` is what the field held, so
+   * that it can be asked again with what was typed.
+   */
+  elsewhere?: boolean
 }
 
 /**
@@ -221,8 +227,18 @@ export type Answer = {
  *
  * Naming a new note or folder needs this, and needs it to look like the rest
  * of the app rather than like the webview's `prompt`.
+ *
+ * With `where`, the message ends in that folder, drawn as a button that
+ * answers with `elsewhere`: a new note goes in a folder, and the one it
+ * would go in is what to click to change it. The text then keeps the cursor
+ * at its end rather than selected, since it is being asked for again.
  */
-export function askText(message: string, confirmLabel: string, initial = ""): Promise<Answer | null> {
+export function askText(
+  message: string,
+  confirmLabel: string,
+  initial = "",
+  where?: string,
+): Promise<Answer | null> {
   return new Promise((resolve) => {
     const backdrop = document.createElement("div")
     backdrop.className = "nib-switcher-backdrop"
@@ -233,6 +249,16 @@ export function askText(message: string, confirmLabel: string, initial = ""): Pr
     const text = document.createElement("p")
     text.className = "nib-confirm-text"
     text.textContent = message
+
+    let place: HTMLButtonElement | null = null
+    if (where !== undefined) {
+      place = document.createElement("button")
+      place.type = "button"
+      place.className = "nib-ask-where"
+      place.textContent = where
+      place.title = "Choose another folder"
+      text.append(" ", place)
+    }
 
     const field = document.createElement("input")
     field.className = "nib-ask-field"
@@ -265,7 +291,8 @@ export function askText(message: string, confirmLabel: string, initial = ""): Pr
       if (event.key === "Escape") {
         event.preventDefault()
         finish(null)
-      } else if (event.key === "Enter") {
+      } else if (event.key === "Enter" && !(place && event.target === place)) {
+        // Enter on the folder, reached with Tab, is a click on it.
         event.preventDefault()
         submit(event)
       }
@@ -273,6 +300,7 @@ export function askText(message: string, confirmLabel: string, initial = ""): Pr
 
     cancel.addEventListener("click", () => finish(null))
     confirm.addEventListener("click", submit)
+    place?.addEventListener("click", () => finish({ text: field.value, mod: false, elsewhere: true }))
     backdrop.addEventListener("mousedown", (event) => {
       if (event.target === backdrop) finish(null)
     })
@@ -283,6 +311,7 @@ export function askText(message: string, confirmLabel: string, initial = ""): Pr
     backdrop.appendChild(panel)
     document.body.appendChild(backdrop)
     field.focus()
-    field.select()
+    if (place) field.setSelectionRange(field.value.length, field.value.length)
+    else field.select()
   })
 }

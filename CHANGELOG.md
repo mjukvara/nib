@@ -5,6 +5,12 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-11-18
+
+- A new note or folder can go in another folder than the one it is asked
+  in: the folder named in the question is a button that picks another in
+  the palette, keeping the name typed.
+
 ## 2026-11-16
 
 - In the Android app, the keyboard no longer writes part of the note
