@@ -27,6 +27,7 @@ import { seed, vault } from "../server/vault.ts"
 import { imagePath } from "../src/image.ts"
 import { tagsIn } from "../src/tags.ts"
 import {
+  findInNote,
   keyBarMarksSelection,
   keyBarUndoesTyping,
   madeInPaletteIsWritten,
@@ -4575,119 +4576,14 @@ try {
   await keyBarUndoesTyping(app, check, "on a phone")
   await keyBarMarksSelection(app, check, "on a phone")
 
-  // Find in the note has no key on a phone, so the path bar has a button
-  // for it, and the panel's buttons are for a thumb.
-  {
-    const until = (predicate: () => boolean) =>
-      app.waitForFunction(predicate, undefined, { timeout: 5000 }).then(
-        () => true,
-        () => false,
-      )
-    const inField = () => document.activeElement?.className.includes("nib-find-field") === true
-    const counting = (text: string) =>
-      app
-        .waitForFunction((t) => document.querySelector(".nib-find-count")?.textContent === t, text, { timeout: 5000 })
-        .then(
-          () => true,
-          () => false,
-        )
-    const findButton = app.locator('#note-path .nib-path-button[aria-label="Find in the note"]')
-    await findButton.tap()
-    check(
-      (await until(inField)) &&
-        (await app.locator(".nib-find").count()) === 1,
-      "the path bar's find button opens find in the note, ready to type into",
-    )
-    const panelBox = await app.locator(".nib-find").boundingBox()
-    check(
-      panelBox !== null &&
-        panelBox.x >= 0 &&
-        panelBox.x + panelBox.width <= 390 &&
-        panelBox.y >= 0 &&
-        panelBox.y + panelBox.height <= 844,
-      "and the panel is on the screen",
-      JSON.stringify(panelBox),
-    )
-    await app.keyboard.type("e")
-    const findCount = () => app.locator(".nib-find-count").textContent()
-    check(await counting("1 of 2"), "typing finds the matches in the note", (await findCount()) ?? "")
-
-    const heights = await app
-      .locator(".nib-find-row:not([hidden]) .nib-find-button")
-      .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
-    const widths = await app
-      .locator(".nib-find-row:not([hidden]) .nib-find-button")
-      .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().width)))
-    check(
-      heights.length === 4 && heights.every((h) => h >= 40) && widths.every((w) => w >= 40),
-      "with buttons a thumb can hit",
-      `heights ${heights.join(" ")}, widths ${widths.join(" ")}`,
-    )
-    const fieldWidth = async () => (await app.locator(".nib-find-field").boundingBox())?.width ?? 0
-    const widthAtOne = await fieldWidth()
-    check(widthAtOne >= 90, "and still room in the field to see what was typed", `${widthAtOne}`)
-
-    await app.keyboard.type("zq")
-    const noMatches = await counting("no matches")
-    const widthAtNone = await fieldWidth()
-    check(
-      noMatches && widthAtNone === widthAtOne,
-      "a query with no matches leaves the field as wide as it was",
-      `${(await findCount()) ?? ""}: ${widthAtOne} to ${widthAtNone}`,
-    )
-    const countFits = await app
-      .locator(".nib-find-count")
-      .evaluate((el) => ({ needs: el.scrollWidth, has: el.clientWidth }))
-    check(countFits.needs <= countFits.has, "and shows the count in full", JSON.stringify(countFits))
-    await app.keyboard.press("Backspace")
-    await app.keyboard.press("Backspace")
-    await counting("1 of 2")
-
-    await app.locator(".nib-find-button", { hasText: "›" }).tap()
-    check(
-      (await counting("2 of 2")) && (await app.evaluate(inField)),
-      "a tap on next walks to the next match and leaves the typing in the field",
-      (await findCount()) ?? "",
-    )
-
-    await app.locator(".nib-find-toggle").tap()
-    const replaceShown = await app
-      .locator(".nib-replace-row")
-      .waitFor({ state: "visible", timeout: 5000 })
-      .then(
-        () => true,
-        () => false,
-      )
-    const replaceHeights = await app
-      .locator(".nib-replace-row .nib-find-button")
-      .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
-    check(
-      replaceShown && replaceHeights.length === 2 && replaceHeights.every((h) => h >= 40),
-      "the arrow opens replace, with buttons as big",
-      replaceHeights.join(" "),
-    )
-
-    await findButton.tap()
-    check(
-      (await until(inField)) &&
-        (await app.locator(".nib-find").count()) === 1 &&
-        (await app.locator(".nib-find-field").inputValue()) === "e",
-      "a second tap on the button keeps the panel and its query, back in the field",
-    )
-
-    await app.locator(".nib-find-button", { hasText: "✕" }).tap()
-    check(
-      (await until(() => document.querySelector(".nib-find") === null)) && (await firstLine()) === "plain words here",
-      "and a tap on close puts it away, the note as it was",
-      await firstLine(),
-    )
-    await app.evaluate(() => {
-      const view = (window as any).__view
-      view.dispatch({ selection: { anchor: 0 } })
-      view.focus()
-    })
-    await app.waitForTimeout(200)
-  }
+  // As `check:android` finds in the note in the app too.
+  await findInNote(app, check, "e", "on a phone")
+  await app.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({ selection: { anchor: 0 } })
+    view.focus()
+  })
+  await app.waitForTimeout(200)
 
   // A link to another note, which is two brackets to type and then a name
   // to pick from the list.

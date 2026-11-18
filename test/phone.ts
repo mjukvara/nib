@@ -456,3 +456,138 @@ export const keyBarMarksSelection = async (page: Page, check: Check, where: stri
   await settle()
   check((await text()) === typed.before, `${where}, and the note is left as it was found`, await text())
 }
+
+/**
+ * Find in the note has no key on a phone, so the path bar has a button for
+ * it, and the panel's buttons are for a thumb. `needle` is in the note at
+ * least twice, in lower case and in text drawn as it is written, and the
+ * cursor is after the last of them, so that the first match found is the
+ * first in the note. The panel is closed again, the note as it was found.
+ */
+export const findInNote = async (page: Page, check: Check, needle: string, where: string) => {
+  const until = (predicate: () => boolean) =>
+    page.waitForFunction(predicate, undefined, { timeout: 5000 }).then(
+      () => true,
+      () => false,
+    )
+  const inField = () => document.activeElement?.className.includes("nib-find-field") === true
+  const counting = (text: string) =>
+    page
+      .waitForFunction((t) => document.querySelector(".nib-find-count")?.textContent === t, text, { timeout: 5000 })
+      .then(
+        () => true,
+        () => false,
+      )
+  const findCount = async () => (await page.locator(".nib-find-count").textContent().catch(() => "")) ?? ""
+  const text = async () => (await page.locator(".cm-line").allInnerTexts()).join("\n")
+  const failed = (e: Error) => e.message.split("\n")[0]
+  // The panel is inside the editor, so `focusedOn` would say the note.
+  const focused = () => page.evaluate(() => document.activeElement?.className ?? "")
+  const before = await text()
+  const matches = before.split(needle).length - 1
+  const findButton = page.locator('#note-path .nib-path-button[aria-label="Find in the note"]')
+
+  // Failing here fails the check, not the suite, and says where it stopped.
+  const opened = await tap(page, findButton).then(() => "", failed)
+  check(
+    !opened && (await until(inField)) && (await page.locator(".nib-find").count()) === 1,
+    `${where}, the path bar's find button opens find in the note, ready to type into`,
+    opened || `focused: ${await focused()}`,
+  )
+  if (opened) return
+  const panelBox = await page.locator(".nib-find").boundingBox()
+  const screen = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))
+  check(
+    panelBox !== null &&
+      panelBox.x >= 0 &&
+      panelBox.x + panelBox.width <= screen.width &&
+      panelBox.y >= 0 &&
+      panelBox.y + panelBox.height <= screen.height,
+    `${where}, and the panel is on the screen`,
+    `${JSON.stringify(panelBox)} on ${JSON.stringify(screen)}`,
+  )
+  await page.keyboard.type(needle)
+  check(
+    matches >= 2 && (await counting(`1 of ${matches}`)),
+    `${where}, typing finds the matches in the note`,
+    `${await findCount()}, ${matches} in the note`,
+  )
+
+  const sizes = await page
+    .locator(".nib-find-row:not([hidden]) .nib-find-button")
+    .evaluateAll((els) =>
+      els.map((el) => {
+        const box = el.getBoundingClientRect()
+        return { height: Math.round(box.height), width: Math.round(box.width) }
+      }),
+    )
+  check(
+    sizes.length === 4 && sizes.every((size) => size.height >= 40 && size.width >= 40),
+    `${where}, with buttons a thumb can hit`,
+    sizes.map((size) => `${size.width}x${size.height}`).join(" "),
+  )
+  const fieldWidth = async () => (await page.locator(".nib-find-field").boundingBox())?.width ?? 0
+  const widthAtOne = await fieldWidth()
+  check(widthAtOne >= 90, `${where}, and still room in the field to see what was typed`, `${widthAtOne}`)
+
+  await page.keyboard.type("zq")
+  const noMatches = await counting("no matches")
+  const widthAtNone = await fieldWidth()
+  check(
+    noMatches && widthAtNone === widthAtOne,
+    `${where}, a query with no matches leaves the field as wide as it was`,
+    `${await findCount()}: ${widthAtOne} to ${widthAtNone}`,
+  )
+  const countFits = await page
+    .locator(".nib-find-count")
+    .evaluate((el) => ({ needs: el.scrollWidth, has: el.clientWidth }))
+  check(countFits.needs <= countFits.has, `${where}, and shows the count in full`, JSON.stringify(countFits))
+  await page.keyboard.press("Backspace")
+  await page.keyboard.press("Backspace")
+  await counting(`1 of ${matches}`)
+
+  const next = await tap(page, page.locator(".nib-find-button", { hasText: "›" })).then(() => "", failed)
+  check(
+    !next && (await counting(`2 of ${matches}`)) && (await page.evaluate(inField)),
+    `${where}, a tap on next walks to the next match and leaves the typing in the field`,
+    next || `${await findCount()}, focused: ${await focused()}`,
+  )
+
+  const toggled = await tap(page, page.locator(".nib-find-toggle")).then(() => "", failed)
+  const replaceShown = await page
+    .locator(".nib-replace-row")
+    .waitFor({ state: "visible", timeout: 5000 })
+    .then(
+      () => true,
+      () => false,
+    )
+  const replaceHeights = await page
+    .locator(".nib-replace-row .nib-find-button")
+    .evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)))
+  check(
+    !toggled &&
+      replaceShown &&
+      replaceHeights.length === 2 &&
+      replaceHeights.every((h) => h >= 40) &&
+      (await page.evaluate(() => document.activeElement?.className === "nib-replace-field")),
+    `${where}, the arrow opens replace, with buttons as big, ready to type the replacement`,
+    toggled || `${replaceHeights.join(" ")}, focused: ${await focused()}`,
+  )
+
+  const again = await tap(page, findButton).then(() => "", failed)
+  check(
+    !again &&
+      (await until(inField)) &&
+      (await page.locator(".nib-find").count()) === 1 &&
+      (await page.locator(".nib-find-field").inputValue()) === needle,
+    `${where}, a second tap on the button keeps the panel and its query, back in the field`,
+    again || `focused: ${await focused()}`,
+  )
+
+  const closed = await tap(page, page.locator(".nib-find-button", { hasText: "✕" })).then(() => "", failed)
+  check(
+    !closed && (await until(() => document.querySelector(".nib-find") === null)) && (await text()) === before,
+    `${where}, and a tap on close puts it away, the note as it was`,
+    closed || (await text()),
+  )
+}
