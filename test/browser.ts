@@ -6453,6 +6453,171 @@ for (const line of readFileSync(`${process.cwd()}/src-tauri/vault/tags.txt`, "ut
   }
 }
 
+// After an update, the entries the changelog gained since the last start are
+// shown once, and never again once the box says so. The first start shows
+// nothing. Its own context, so its storage starts empty.
+{
+  const SEEN = "md:changelog:seen"
+  const NEVER = "md:changelog:never"
+  // Read from the file the app bundles, independently of the app's reading.
+  const entries: { day: string; text: string }[] = []
+  {
+    let day = ""
+    let open: { day: string; text: string } | null = null
+    for (const line of readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8").split("\n")) {
+      if (line.startsWith("## ")) (day = line.slice(3).trim()), (open = null)
+      else if (line.startsWith("- ") && day) entries.push((open = { day, text: line.slice(2).trim() }))
+      else if (open && /^\s+\S/.test(line)) open.text += ` ${line.trim()}`
+      else open = null
+    }
+  }
+  const shown = (text: string) => text.replaceAll("`", "")
+  const context = await browser.newContext({ viewport: { width: 900, height: 1000 } })
+  try {
+    const app = await context.newPage()
+    app.on("pageerror", (e) => pageErrors.push(`changelog: ${e}`))
+    const seen = () => app.evaluate((key) => JSON.parse(localStorage.getItem(key) ?? "null"), SEEN) as Promise<string[] | null>
+    /**
+     * Load the app with `ids` as what the last start saw, plus one id no
+     * entry has, and wait until the start has written what it saw instead.
+     * The dialog is drawn in the same task, so its absence then means
+     * something.
+     */
+    const startWith = async (ids: string[] | null) => {
+      await app.evaluate(
+        ([key, ids]) =>
+          ids === null ? localStorage.removeItem(key) : localStorage.setItem(key, JSON.stringify([...ids, "gone"])),
+        [SEEN, ids] as const,
+      )
+      await app.reload()
+      await app
+        .waitForFunction((key) => {
+          const ids = JSON.parse(localStorage.getItem(key) ?? "null")
+          return Array.isArray(ids) && !ids.includes("gone")
+        }, SEEN, { timeout: 10000 })
+        .catch(() => {})
+    }
+    const dialog = app.locator(".nib-changelog")
+
+    await app.goto(APP_URL)
+    await app.waitForFunction((key) => localStorage.getItem(key) !== null, SEEN, { timeout: 10000 }).catch(() => {})
+    const all = (await seen()) ?? []
+    check(
+      all.length === entries.length && entries.length > 2 && (await dialog.count()) === 0,
+      "the first start shows no changelog and records every entry in it as seen",
+      `${all.length} of ${entries.length} recorded, ${await dialog.count()} shown`,
+    )
+
+    // The two newest, the first with code in it, which may be one of them,
+    // and the first from an older day, so the list has more than one day.
+    const coded = entries.findIndex((entry) => /`[^`]+`/.test(entry.text))
+    const older = entries.findIndex((entry) => entry.day !== entries[0]!.day)
+    const dropped = new Set([0, 1, coded, older])
+    const fresh = entries.filter((_, index) => dropped.has(index))
+    await startWith(all.filter((_, index) => !dropped.has(index)))
+    await dialog.waitFor({ timeout: 5000 }).catch(() => {})
+    const items = await dialog.locator("li").allTextContents()
+    check(
+      JSON.stringify(items) === JSON.stringify(fresh.map((entry) => shown(entry.text))),
+      "a start after the changelog gained entries shows those entries, and only those",
+      JSON.stringify(items),
+    )
+    const days = await dialog.locator(".nib-changelog-day").allTextContents()
+    check(
+      days.length > 1 && JSON.stringify(days) === JSON.stringify([...new Set(fresh.map((entry) => entry.day))]),
+      "under the day each was made",
+      JSON.stringify(days),
+    )
+    const spans = fresh.reduce((n, entry) => n + (entry.text.match(/`[^`]+`/g)?.length ?? 0), 0)
+    check(
+      coded >= 0 && spans > 0 && (await dialog.locator("li code").count()) === spans,
+      "with its code spans drawn as code",
+      String(await dialog.locator("li code").count()),
+    )
+    await app.keyboard.press("Escape")
+    check(
+      (await dialog.count()) === 0 &&
+        (await app.evaluate(() => document.activeElement?.closest(".cm-editor") !== null)),
+      "Escape skips it, and the note has the keyboard again",
+      String(await app.evaluate(() => document.activeElement?.className)),
+    )
+    check(
+      JSON.stringify(await seen()) === JSON.stringify(all),
+      "and every entry is seen once it was shown",
+      String((await seen())?.length),
+    )
+
+    await startWith(all)
+    check((await dialog.count()) === 0, "the next start shows nothing", "")
+
+    await startWith(all.slice(1))
+    await dialog.waitFor({ timeout: 5000 }).catch(() => {})
+    const drawn = await dialog.count()
+    // From the box, where Enter does not press Close for it.
+    await dialog.getByLabel("Never show the changelog again").focus().catch(() => {})
+    await app.keyboard.press("Enter")
+    check(
+      drawn === 1 &&
+        (await dialog.count()) === 0 &&
+        (await app.evaluate((key) => localStorage.getItem(key), NEVER)) === null,
+      "Enter closes it too, from the box without ticking it",
+      String(drawn),
+    )
+
+    await startWith(all.slice(1))
+    await dialog.waitFor({ timeout: 5000 }).catch(() => {})
+    const drawnAgain = await dialog.count()
+    await app.mouse.click(4, 4)
+    check(drawnAgain === 1 && (await dialog.count()) === 0, "and so does a click outside it", String(drawnAgain))
+
+    await startWith(all.slice(1))
+    await dialog.waitFor({ timeout: 5000 }).catch(() => {})
+    await dialog.getByLabel("Never show the changelog again").check().catch(() => {})
+    await dialog.getByRole("button", { name: "Close" }).click({ timeout: 2000 }).catch(() => {})
+    check(
+      (await dialog.count()) === 0 &&
+        (await app.evaluate((key) => localStorage.getItem(key), NEVER)) === "true",
+      "ticking never show it again and closing remembers the box",
+      String(await app.evaluate((key) => localStorage.getItem(key), NEVER)),
+    )
+    await startWith(all.slice(1))
+    check((await dialog.count()) === 0, "and later entries are not shown", "")
+  } finally {
+    await context.close()
+  }
+
+  // A phone, after an update skipped for a long time: the list is long, and
+  // closing it has to stay on the screen.
+  const phone = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    userAgent:
+      "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
+  })
+  try {
+    await phone.addInitScript((key) => {
+      if (!sessionStorage.getItem("seeded")) localStorage.setItem(key, "[]"), sessionStorage.setItem("seeded", "1")
+    }, SEEN)
+    const app = await phone.newPage()
+    app.on("pageerror", (e) => pageErrors.push(`phone changelog: ${e}`))
+    await app.goto(APP_URL)
+    const dialog = app.locator(".nib-changelog")
+    await dialog.waitFor({ timeout: 10000 }).catch(() => {})
+    const close = dialog.getByRole("button", { name: "Close" })
+    const box = (await close.count()) ? await close.boundingBox() : null
+    check(
+      (await dialog.locator("li").count()) === entries.length && box !== null && box.y + box.height <= 844 && box.y >= 0,
+      "on a phone, every entry since the first is listed and Close stays on the screen",
+      JSON.stringify({ items: await dialog.locator("li").count(), box }),
+    )
+    await close.tap({ timeout: 2000 }).catch(() => {})
+    check((await dialog.count()) === 0, "and a tap on it closes it", "")
+  } finally {
+    await phone.close()
+  }
+}
+
 const roadmapIs = readFileSync(ROADMAP, "utf8")
 const roadmapDrift = (() => {
   const was = roadmapWas.split("\n")

@@ -44,6 +44,7 @@ import { noteOpened, noteRenamed, recentNotes } from "./recent"
 import { setStorageNamespace } from "./storage"
 import { describeStall, watchForStalls } from "./stall"
 import { askText, chooseAction, confirmAction, openMenu } from "./menu"
+import { showChangelog } from "./changelog"
 import { rewriteWikiLinks } from "./rewrite"
 import { tagSyntax, taggedWith } from "./tags"
 import { mountOverview, PREVIEW_CHARS } from "./overview"
@@ -1775,6 +1776,10 @@ async function main() {
     window.history.replaceState(null, "", `#${encodeURIComponent(opening)}`)
     await showNote(opening)
   }
+
+  // Once the note is there to read behind it, and before a shortcut that
+  // started the app opens anything over it. Shown at most once per update.
+  if (await showChangelog()) backToNote()
 
   // Last, so a shortcut that started the app acts on an editor that is there.
   followShortcuts({

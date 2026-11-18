@@ -7,6 +7,10 @@ line along.
 
 ## 2026-11-18
 
+- The first start after an update shows what changed since nib last
+  started, from this `CHANGELOG.md`, once. Closing it skips it, and
+  "Never show the changelog again" turns it off. A new install shows
+  nothing.
 - In the browser, nib keeps noticing changes made in the vault after a
   folder is deleted while the vault is being read, or cannot be read at all.
 - On a phone, the path bar and the tree's button slide away while a finger

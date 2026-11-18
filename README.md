@@ -138,6 +138,11 @@ is inside and marking the row it landed on; clicking the vault takes the
 tree back to its root. The cursor stays in the note either way: the tree is
 being pointed at, not moved into.
 
+The first start after an update lists what changed since the last one,
+taken from `CHANGELOG.md`. `Escape` or "Close" puts it away, and ticking
+"Never show the changelog again" first stops it for good. A first install
+shows nothing.
+
 ### The vault
 
 The desktop app opens the last vault it was pointed at; "change" beside the
