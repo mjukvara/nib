@@ -18,7 +18,7 @@
 import { mkdtempSync, writeFileSync } from "node:fs"
 import { createConnection } from "node:net"
 import { tmpdir } from "node:os"
-import { _android, type AndroidDevice } from "playwright"
+import { _android, type AndroidDevice, type Page } from "playwright"
 import {
   composedKeyBar,
   pathBarAwayOnScroll,
@@ -335,6 +335,63 @@ const openTyped = async (device: AndroidDevice, gone = -1) => {
   await page.locator(".cm-line", { hasText: "first line" }).waitFor({ timeout: 20_000 })
   return { page, pid: webView.pid() }
 }
+/**
+ * Typing at the end of a long note with Android's own keyboard up keeps the
+ * typed line just above the bar on the keyboard: not behind it, and not
+ * pushed further up the screen. Only here, since a browser has no keyboard
+ * to come up. A tap from Android's input, not the page's, is what raises it,
+ * and the keys come through Android's input too.
+ *
+ * Just above, not merely on the screen: this screen is tall and the note
+ * can only scroll so far past its end, so counting the keyboard twice, as
+ * nib once did, leaves the line some 60 pixels short of the bar here rather
+ * than under the tabs as on the phone.
+ */
+const typedLineInSight = async (page: Page) => {
+  const where = (text: string) =>
+    page.evaluate((text) => {
+      const line = [...document.querySelectorAll(".cm-line")].find((l) => l.textContent?.includes(text))
+      const box = (selector: string) => document.querySelector(selector)?.getBoundingClientRect()
+      const bar = box("#keybar")
+      const path = box("#note-path")
+      return {
+        top: Math.round(line?.getBoundingClientRect().top ?? -1),
+        bottom: Math.round(line?.getBoundingClientRect().bottom ?? -1),
+        height: Math.round(line?.getBoundingClientRect().height ?? 0),
+        bar: Math.round(bar?.top ?? -1),
+        path: Math.round(Math.max(0, path?.bottom ?? 0)),
+        // What the keyboard takes off the page's bottom.
+        keyboard: Math.round(innerHeight - (visualViewport?.height ?? innerHeight)),
+      }
+    }, text)
+  const keyboardShown = () => /mInputShown=true/.test(adb("shell", "dumpsys", "input_method"))
+  const { width, height } = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))
+  const ratio = await page.evaluate(() => devicePixelRatio)
+  // Into the note, at the middle of the screen, in the device's pixels.
+  adb("shell", "input", "tap", `${Math.round((width / 2) * ratio)}`, `${Math.round((height / 3) * ratio)}`)
+  const up = await waitFor("the keyboard", 10, async () => keyboardShown() && (await where("long line")).keyboard > 100)
+    .then(() => true, () => false)
+  check(up, "in the app, a tap in the note brings up Android's keyboard", `covers ${(await where("long line")).keyboard}px`)
+  if (!up) return
+  await page.keyboard.press("Control+End")
+  await sleep(500)
+  const seen: Awaited<ReturnType<typeof where>>[] = []
+  for (const n of [1, 2, 3]) {
+    adb("shell", "input", "keyevent", "KEYCODE_ENTER")
+    adb("shell", "input", "text", `typed%sover%sthe%skeyboard%s${n}`)
+    await waitFor(`line ${n}`, 10, async () => (await where(`keyboard ${n}`)).height > 0).catch(() => {})
+    // CodeMirror scrolls on the next frame.
+    await sleep(500)
+    seen.push(await where(`keyboard ${n}`))
+  }
+  const inSight = seen.every((at) => at.height > 0 && at.top >= at.path && at.bottom <= at.bar + 1)
+  check(inSight, "in the app, typing at the end of a long note keeps the line above the keyboard", JSON.stringify(seen))
+  // Less than a line of slack, which the double count is over.
+  const close = seen.every((at) => at.bar - at.bottom < at.height)
+  check(close, "and just above it, not pushed up the screen", JSON.stringify(seen.map((at) => at.bar - at.bottom)))
+  check(keyboardShown(), "and the keyboard is still up after it")
+  adb("shell", "input", "keyevent", "KEYCODE_BACK")
+}
 const fileHolds = (text: string) =>
   waitFor(`the note to hold ${JSON.stringify(text)}`, 10, () =>
     Bun.spawnSync([ADB, "-s", DEVICE, "shell", "cat", `"${TYPED_FILE}"`]).stdout.toString() === text,
@@ -402,6 +459,9 @@ try {
       adb(...pinned(`${LONG}.md`))
       await again.page.locator(".cm-line", { hasText: "long line 1" }).first().waitFor({ timeout: 20_000 })
       await pathBarAwayOnScroll(again.page, check, BEFORE, "in the app")
+      adb(...pinned(`${LONG}.md`))
+      await again.page.locator(".cm-line", { hasText: "long line 1" }).first().waitFor({ timeout: 20_000 })
+      await typedLineInSight(again.page)
     }
   }
 } finally {

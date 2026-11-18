@@ -77,8 +77,10 @@ end. Playwright then attaches to the page over adb, types into a note, and
 sees it saved to `/sdcard` and read back after a cold start. It then runs the
 phone checks in `test/phone.ts`, which the browser suite runs at a phone's
 size too, with touch emulated over DevTools, since Waydroid's input is a
-mouse and nib would take the desktop's path. Waydroid's image
-is a `userdebug` build, on which Android's WebView lets DevTools attach to any
+mouse and nib would take the desktop's path. Last, a tap through Android's
+own input raises its keyboard, and typing at the end of a long note has to
+keep the line just above the bar on the keyboard. Waydroid's image is a
+`userdebug` build, on which Android's WebView lets DevTools attach to any
 app. For a system that is not debuggable, such as a Play Store emulator, the
 check's APK also turns WebView debugging on itself: `NIB_WEBVIEW_DEBUG=1` sets
 the `WEBVIEW_DEBUG` build-config field, which the phone's APK never has. A
