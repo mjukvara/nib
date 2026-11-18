@@ -207,9 +207,20 @@ export function vault(root: string): Plugin {
    *
    * Folders are reported rather than inferred from where the notes are: a
    * folder with nothing in it is still a folder.
+   *
+   * A folder below the root that cannot be read, or that was deleted after
+   * its parent listed it, holds nothing, as in the desktop's walk. Throwing
+   * there would fail the whole walk for one folder.
    */
   async function index(dir: string, found = { notes: [] as string[], folders: [] as string[] }) {
-    for (const entry of await readdir(dir, { withFileTypes: true })) {
+    let entries
+    try {
+      entries = await readdir(dir, { withFileTypes: true })
+    } catch (err) {
+      if (dir !== rootDir || (err as NodeJS.ErrnoException).code === "ENOENT") return found
+      throw err
+    }
+    for (const entry of entries) {
       if (entry.name.startsWith(".") || entry.name === "node_modules") continue
       const abs = resolve(dir, entry.name)
       if (entry.isDirectory()) {
@@ -548,15 +559,27 @@ export function vault(root: string): Plugin {
         }
       })
 
+      // A walk that throws still answers. Unanswered, the request would hang,
+      // and the window waits on it before it looks at the vault again.
       server.middlewares.use("/api/folders", async (_req, res) => {
         res.setHeader("Content-Type", "application/json")
-        res.end(JSON.stringify((await index(rootDir)).folders.sort()))
+        try {
+          res.end(JSON.stringify((await index(rootDir)).folders.sort()))
+        } catch (err) {
+          res.statusCode = 500
+          res.end(JSON.stringify({ error: String(err) }))
+        }
       })
 
       server.middlewares.use("/api/index", async (_req, res) => {
         res.setHeader("Content-Type", "application/json")
-        const found = await index(rootDir)
-        res.end(JSON.stringify({ notes: found.notes.sort(), folders: found.folders.sort() }))
+        try {
+          const found = await index(rootDir)
+          res.end(JSON.stringify({ notes: found.notes.sort(), folders: found.folders.sort() }))
+        } catch (err) {
+          res.statusCode = 500
+          res.end(JSON.stringify({ error: String(err) }))
+        }
       })
 
       // An image a note shows, as the desktop's `vault:` scheme serves it:

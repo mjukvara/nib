@@ -7,6 +7,8 @@ line along.
 
 ## 2026-11-18
 
+- In the browser, nib keeps noticing changes made in the vault after a
+  folder is deleted while the vault is being read, or cannot be read at all.
 - On a phone, the path bar and the tree's button slide away while a finger
   scrolls the note down, and come back as soon as it scrolls up, or near
   the top. Opening a note shows them again.

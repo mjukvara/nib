@@ -9,6 +9,7 @@
  *   bun run test/browser.ts            # CHROME_PATH overrides the binary
  */
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -3860,6 +3861,47 @@ try {
 } finally {
   if (existsSync(watchedFile)) unlinkSync(watchedFile)
   if (existsSync(watchedDir)) rmSync(watchedDir, { recursive: true })
+}
+
+// A folder the walk cannot read holds nothing, as on the desktop. When the
+// dev server's walk threw instead, the window waited on it for good and took
+// no notice of the vault again. A folder deleted while the walk is in it is
+// the same case, and the one CI met, but it cannot be timed from here.
+const LOCKED = `${VAULT}/browser-check-locked`
+const afterLocked = ["browser-check-beside-locked", "browser-check-after-locked"]
+const treeHasSoon = async (name: string) => {
+  for (let tries = 0; tries < 25; tries++) {
+    if ((await page.locator(".nib-tree-file").allTextContents()).includes(name)) return true
+    await page.waitForTimeout(200)
+  }
+  return false
+}
+try {
+  mkdirSync(LOCKED)
+  writeFileSync(`${LOCKED}/inside.md`, "# inside\n")
+  chmodSync(LOCKED, 0)
+  let locked = false
+  try {
+    readdirSync(LOCKED)
+  } catch {
+    locked = true
+  }
+  writeFileSync(`${VAULT}/${afterLocked[0]}.md`, "# beside\n")
+  check(
+    await treeHasSoon(afterLocked[0]),
+    "a note made outside appears beside a folder that cannot be read",
+    locked ? "unreadable" : "readable here, so not tested",
+  )
+  writeFileSync(`${VAULT}/${afterLocked[1]}.md`, "# after\n")
+  check(await treeHasSoon(afterLocked[1]), "and the vault is still watched after it")
+} finally {
+  if (existsSync(LOCKED)) {
+    chmodSync(LOCKED, 0o755)
+    rmSync(LOCKED, { recursive: true })
+  }
+  for (const name of afterLocked) {
+    if (existsSync(`${VAULT}/${name}.md`)) unlinkSync(`${VAULT}/${name}.md`)
+  }
 }
 
 // Reading a note again takes time, and the window moves on meanwhile. Each
