@@ -28,6 +28,32 @@ export const tap = async (page: Page, target: Locator) => {
 }
 
 /**
+ * Types `text` as a phone's keyboard does, through the input method rather
+ * than key by key: a word is composed a letter at a time and committed by the
+ * space or mark typed after it, and a space or mark is committed as it is.
+ * A word at the end is left composing, as on the phone until the next space.
+ * Playwright's `type` presses keys, which Gboard never sends.
+ */
+export const composeText = async (page: Page, text: string) => {
+  const cdp = await page.context().newCDPSession(page)
+  try {
+    let word = ""
+    for (const char of text) {
+      if (/[\p{L}\p{N}]/u.test(char)) {
+        word += char
+        await cdp.send("Input.imeSetComposition", { text: word, selectionStart: word.length, selectionEnd: word.length })
+        continue
+      }
+      if (word) await cdp.send("Input.insertText", { text: word })
+      word = ""
+      await cdp.send("Input.insertText", { text: char })
+    }
+  } finally {
+    await cdp.detach()
+  }
+}
+
+/**
  * Makes `page` report a touch screen, `(pointer: coarse)` included, as a
  * Playwright context with `hasTouch` does. Waydroid's input is a mouse, so the
  * app there would otherwise take the desktop's path wherever it asks.
@@ -590,4 +616,72 @@ export const findInNote = async (page: Page, check: Check, needle: string, where
     `${where}, and a tap on close puts it away, the note as it was`,
     closed || (await text()),
   )
+}
+
+/**
+ * Two brackets and the start of a name, typed as the phone's keyboard types
+ * them, offer the notes to link to while the name is still being composed,
+ * and a tap on one picks it. `name` is a note in the vault whose first three
+ * letters start no word in the note. It is typed on a line of its own after
+ * the cursor's, for the reason `keyBarMarksSelection` gives, and the note is
+ * left as it was found.
+ */
+export const composedLinkLists = async (page: Page, check: Check, name: string, where: string) => {
+  const text = async () => (await page.locator(".cm-line").allInnerTexts()).join("\n")
+  const line = () =>
+    page.evaluate(() => {
+      const node = getSelection()?.focusNode
+      const element = node instanceof Element ? node : node?.parentElement
+      return (element?.closest(".cm-line") as HTMLElement | null)?.innerText ?? ""
+    })
+  const settle = () => page.waitForTimeout(300)
+  const failed = (e: Error) => e.message.split("\n")[0]
+  const option = page.locator(".cm-tooltip-autocomplete li", {
+    hasText: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`),
+  })
+  // Failing here fails the check, not the suite, and says where it stopped.
+  const typed = await (async () => {
+    if ((await focusedOn(page)) !== "the note") await tap(page, page.locator(".cm-line").first())
+    const before = await text()
+    await page.keyboard.press("End")
+    await page.keyboard.press("Enter")
+    await settle()
+    await composeText(page, `see [[${name.slice(0, 3)}`)
+    await option.waitFor({ timeout: 5000 }).catch(() => {})
+    return before
+  })().then(
+    (before) => ({ before, error: "" }),
+    (e: Error) => ({ before: "", error: failed(e) }),
+  )
+  const offered = await page.locator(".cm-tooltip-autocomplete li").allTextContents()
+  check(
+    !typed.error && offered.includes(name),
+    `${where}, two brackets typed as the phone's keyboard does offer the notes to link to`,
+    typed.error || `${await line()}: ${offered.slice(0, 5).join(", ")}`,
+  )
+  if (typed.error) return
+  const picked = await tap(page, option)
+    .then(settle)
+    .then(() => "", failed)
+  check(
+    !picked && (await line()) === `see [[${name}` && (await focusedOn(page)) === "the note",
+    `${where}, and a tap on one picks it, the cursor still in the note`,
+    picked || `${await line()}, focused: ${await focusedOn(page)}`,
+  )
+
+  // The pick leaves the keyboard composing over the name's first letters,
+  // and keys pressed then are lost, so the composition is ended as leaving
+  // the note ends it, which keeps the text. Then the line typed, and the
+  // line break before it.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  await settle()
+  const cleared = await tap(page, page.locator(".cm-line", { hasText: `see [[${name.slice(0, 3)}` }))
+    .then(settle)
+    .then(() => "", failed)
+  await page.keyboard.press("End")
+  const typedLine = (await line()).length
+  for (let i = 0; i <= typedLine; i++) await page.keyboard.press("Shift+ArrowLeft")
+  await page.keyboard.press("Backspace")
+  await settle()
+  check(!cleared && (await text()) === typed.before, `${where}, and the note is left as it was found`, cleared || (await text()))
 }

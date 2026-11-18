@@ -20,6 +20,7 @@ import { createConnection } from "node:net"
 import { tmpdir } from "node:os"
 import { _android, type AndroidDevice } from "playwright"
 import {
+  composedLinkLists,
   findInNote,
   keyBarMarksSelection,
   keyBarUndoesTyping,
@@ -380,6 +381,7 @@ try {
       await keyBarMarksSelection(again.page, check, "in the app")
       // "written earlier today", with the cursor at its end: two of "i".
       await findInNote(again.page, check, "i", "in the app")
+      await composedLinkLists(again.page, check, TYPED, "in the app")
     }
   }
 } finally {

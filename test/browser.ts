@@ -27,6 +27,7 @@ import { seed, vault } from "../server/vault.ts"
 import { imagePath } from "../src/image.ts"
 import { tagsIn } from "../src/tags.ts"
 import {
+  composedLinkLists,
   findInNote,
   keyBarMarksSelection,
   keyBarUndoesTyping,
@@ -4584,6 +4585,9 @@ try {
     view.focus()
   })
   await app.waitForTimeout(200)
+
+  // As `check:android` types a link in the app too.
+  await composedLinkLists(app, check, "TODO", "on a phone")
 
   // A link to another note, which is two brackets to type and then a name
   // to pick from the list.
