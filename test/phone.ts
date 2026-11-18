@@ -739,6 +739,79 @@ export const composedLinkLists = async (page: Page, check: Check, name: string, 
 }
 
 /**
+ * A `#` and the start of a tag, typed as the phone's keyboard types them,
+ * offer the vault's tags while the name is still being composed, and a tap
+ * on one picks it. `tag` is in a note other than the open one, and no other
+ * tag in the vault starts with its first four letters, nor does a word in
+ * the note. It is typed on a line of its own after the cursor's, for the
+ * reason `keyBarMarksSelection` gives, and the note is left as it was found.
+ */
+export const composedTagSuggests = async (page: Page, check: Check, tag: string, where: string) => {
+  const text = async () => (await page.locator(".cm-line").allInnerTexts()).join("\n")
+  const line = () =>
+    page.evaluate(() => {
+      const node = getSelection()?.focusNode
+      const element = node instanceof Element ? node : node?.parentElement
+      return (element?.closest(".cm-line") as HTMLElement | null)?.innerText ?? ""
+    })
+  const settle = () => page.waitForTimeout(300)
+  const failed = (e: Error) => e.message.split("\n")[0]
+  const start = tag.slice(0, 4)
+  const option = page.locator(".cm-tooltip-autocomplete li .cm-completionLabel", {
+    hasText: new RegExp(`^${tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`),
+  })
+  // Failing here fails the check, not the suite, and says where it stopped.
+  const typed = await (async () => {
+    if ((await focusedOn(page)) !== "the note") await tap(page, page.locator(".cm-line").first())
+    const before = await text()
+    await page.keyboard.press("End")
+    await page.keyboard.press("Enter")
+    await settle()
+    await composeText(page, `see #${start}`)
+    await option.waitFor({ timeout: 5000 }).catch(() => {})
+    return before
+  })().then(
+    (before) => ({ before, error: "" }),
+    (e: Error) => ({ before: "", error: failed(e) }),
+  )
+  const offered = await page.locator(".cm-tooltip-autocomplete li .cm-completionLabel").allTextContents()
+  check(
+    !typed.error && JSON.stringify(offered) === JSON.stringify([tag]),
+    `${where}, a tag's start typed as the phone's keyboard does offers the vault's tags`,
+    typed.error || `${await line()}: ${offered.slice(0, 5).join(", ")}`,
+  )
+  if (typed.error) return
+  const picked = await tap(page, option)
+    .then(settle)
+    .then(() => "", failed)
+  check(
+    !picked && (await line()) === `see #${tag}` && (await focusedOn(page)) === "the note",
+    `${where}, and a tap on one picks it, the cursor still in the note`,
+    picked || `${await line()}, focused: ${await focusedOn(page)}`,
+  )
+
+  // As in `composedLinkLists`: the composition is ended by leaving the
+  // note, then the line typed goes, and the line break before it.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  await settle()
+  const cleared = await tap(page, page.locator(".cm-line", { hasText: `see #${start}` }), 0.95)
+    .then(settle)
+    .then(() => "", failed)
+  if (await page.locator(".nib-switcher").count()) await page.keyboard.press("Escape")
+  await page.keyboard.press("End")
+  const typedLine = (await line()).length
+  for (let i = 0; i <= typedLine; i++) await page.keyboard.press("Shift+ArrowLeft")
+  await page.keyboard.press("Backspace")
+  await settle()
+  const open = (await page.locator(".nib-switcher").count()) > 0
+  check(
+    !cleared && !open && (await text()) === typed.before,
+    `${where}, and the note is left as it was found`,
+    cleared || `${await text()}${open ? ", the palette open" : ""}`,
+  )
+}
+
+/**
  * A tag typed as the phone's keyboard types it, the `#` committed on its own
  * and the name composed, is drawn as a tag, and once the note is saved a tap
  * on it lists the note. `tag` is in no note in the vault, and `note` is the

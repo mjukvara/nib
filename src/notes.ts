@@ -1,7 +1,8 @@
-import type { CompletionContext, CompletionResult } from "@codemirror/autocomplete"
-import { StateEffect, StateField, type EditorState, type Extension } from "@codemirror/state"
+import type { Completion, CompletionContext, CompletionResult } from "@codemirror/autocomplete"
+import { syntaxTree } from "@codemirror/language"
+import { Facet, StateEffect, StateField, type EditorState, type Extension } from "@codemirror/state"
 import type { SyntaxNode } from "@lezer/common"
-import type { LinkMap } from "./backend"
+import type { LinkMap, TagMap } from "./backend"
 
 /**
  * The list of notes in the vault, as editor state.
@@ -102,6 +103,93 @@ export function completeWikiLink(context: CompletionContext): CompletionResult |
     })),
     validFor: /^[^\]\n]*$/,
   }
+}
+
+/**
+ * Every note's tags, as the vault read them last, and the note being edited.
+ * Its own tags are left out of the list: a save comes while a tag is still
+ * being typed, and the half typed tag would be offered back.
+ */
+export interface VaultTags {
+  tags: TagMap
+  note: string
+}
+
+export const vaultTags = Facet.define<() => VaultTags, () => VaultTags>({
+  combine: (sources) => sources[0] ?? (() => ({ tags: {}, note: "" })),
+})
+
+interface Known {
+  completion: Completion
+  /** The name and what follows each `/` in it, in lower case, to match against. */
+  starts: string[]
+}
+
+// Built once per read of the vault's tags, which replaces the map rather
+// than changing it, and note edited, so typing only filters what is
+// already sorted.
+const rankings = new WeakMap<TagMap, { note: string; known: Known[] }>()
+
+/** `a/b/c`, `b/c` and `c`: a tag can be found by what follows any `/`. */
+function tails(key: string): string[] {
+  const parts = key.split("/")
+  return parts.map((_, i) => parts.slice(i).join("/"))
+}
+
+/**
+ * The vault's tags, most used first, then by name. A tag spelt in more than
+ * one case is one tag, offered as most of its notes spell it.
+ */
+function ranked({ tags, note }: VaultTags): Known[] {
+  const cached = rankings.get(tags)
+  if (cached?.note === note) return cached.known
+  const byName = new Map<string, { notes: number; spellings: Map<string, number> }>()
+  for (const [path, names] of Object.entries(tags)) {
+    if (path === note) continue
+    // A note counts once for a tag, however many ways it spells it.
+    const counted = new Set<string>()
+    for (const name of names) {
+      const key = name.toLowerCase()
+      const entry = byName.get(key) ?? { notes: 0, spellings: new Map() }
+      if (!counted.has(key)) entry.notes += 1
+      counted.add(key)
+      entry.spellings.set(name, (entry.spellings.get(name) ?? 0) + 1)
+      byName.set(key, entry)
+    }
+  }
+  const known = [...byName.entries()]
+    .map(([key, { notes, spellings }]) => {
+      const label = [...spellings.entries()].reduce((a, b) => (b[1] > a[1] ? b : a))[0]
+      const detail = notes === 1 ? "1 note" : `${notes} notes`
+      return { notes, completion: { label, detail, type: "keyword" }, starts: tails(key) }
+    })
+    .sort((a, b) => b.notes - a.notes || a.completion.label.localeCompare(b.completion.label))
+    .map(({ completion, starts }) => ({ completion, starts }))
+  rankings.set(tags, { note, known })
+  return known
+}
+
+/**
+ * The vault's tags that start with what is typed after a `#`, or whose
+ * name after some `/` does. Offered only where the parser reads a tag, so
+ * not for a heading's `# `, in code or in a URL's `#fragment`. Nothing is
+ * offered once what is typed is a tag the vault has, even one that starts
+ * others, so that Enter after a finished tag breaks the line instead of
+ * picking a longer one.
+ */
+export function completeTag(context: CompletionContext): CompletionResult | null {
+  const node = syntaxTree(context.state).resolveInner(context.pos, -1)
+  if (node.name !== "Tag" || node.to !== context.pos) return null
+  // In an unclosed `[[`, the text is a note's name, which the links offer.
+  if (context.matchBefore(/\[\[[^\]\n]*/)) return null
+  const typed = context.state.sliceDoc(node.from + 1, context.pos).toLowerCase()
+  const options: Completion[] = []
+  for (const { completion, starts } of ranked(context.state.facet(vaultTags)())) {
+    if (starts[0] === typed) return null
+    if (starts.some((start) => start.startsWith(typed))) options.push(completion)
+  }
+  // Ordered here, by use; CodeMirror's own ranking would put case first.
+  return options.length ? { from: node.from + 1, options, filter: false } : null
 }
 
 export type { LinkMap } from "./backend"

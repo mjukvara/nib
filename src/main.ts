@@ -16,12 +16,14 @@ import { clickPlacesCursor } from "./margin"
 import { pasteOnlyWhereClicked } from "./middle"
 import {
   backlinksFor,
+  completeTag,
   completeWikiLink,
   loadLinks,
   resolveTarget,
   noteIndex,
   noteIndexField,
   setNoteIndex,
+  vaultTags,
   type LinkMap,
 } from "./notes"
 import { positionRenamed, restorePosition, savePosition } from "./position"
@@ -1431,6 +1433,8 @@ function buildState(doc: string) {
         extensions: [wikiLink, tagSyntax],
       }),
       markdownLanguage.data.of({ autocomplete: completeWikiLink }),
+      markdownLanguage.data.of({ autocomplete: completeTag }),
+      vaultTags.of(() => ({ tags: knownTags, note: currentNote })),
       syntaxHighlighting(codeHighlighting),
       noteIndex,
       livePreview,

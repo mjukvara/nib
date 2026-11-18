@@ -30,6 +30,7 @@ import {
   composedKeyBar,
   composedLinkLists,
   composedTagLists,
+  composedTagSuggests,
   findInNote,
   keyBarMarksSelection,
   keyBarUndoesTyping,
@@ -4645,6 +4646,10 @@ check((await page.locator(".nib-tab-count").count()) === 0, "a desktop counts no
 const FORMAT = "browser-check-format"
 const formatFile = `${VAULT}/${FORMAT}.md`
 writeFileSync(formatFile, "plain words here\n")
+// A tag in another note, for the list a typed `#` opens.
+const PHONE_TAG = "suggested-on-phone"
+const phoneTagFile = `${VAULT}/browser-check-phone-suggest.md`
+writeFileSync(phoneTagFile, `#${PHONE_TAG}\n`)
 try {
   const phone = await browser.newContext({
     viewport: { width: 390, height: 844 },
@@ -4779,6 +4784,7 @@ try {
   // As `check:android` types a link in the app too.
   await composedLinkLists(app, check, "TODO", "on a phone")
   await composedTagLists(app, check, "phonecomposed", FORMAT, "on a phone")
+  await composedTagSuggests(app, check, PHONE_TAG, "on a phone")
   await composedKeyBar(app, check, "TODO", "on a phone")
 
   // A link to another note, which is two brackets to type and then a name
@@ -5540,6 +5546,7 @@ try {
   await phone.close()
 } finally {
   if (existsSync(formatFile)) unlinkSync(formatFile)
+  if (existsSync(phoneTagFile)) unlinkSync(phoneTagFile)
   clearDaily()
 }
 
@@ -6205,6 +6212,167 @@ for (const line of readFileSync(`${process.cwd()}/src-tauri/vault/tags.txt`, "ut
     releaseFullRead()
     await page.unroute("**/api/links", holdFullRead)
     for (const file of tagFiles) if (existsSync(file)) unlinkSync(file)
+  }
+}
+
+// Typing a `#` and the start of a tag offers the vault's tags, most used
+// first, and picking one completes it. Only where a tag would be read: not
+// in a heading's `# `, in code, in a URL's fragment or inside a word. The
+// open note's own tags are not offered, since a save can catch one half
+// typed, and nothing is once the tag typed is one the vault has.
+{
+  const notes: Record<string, string> = {
+    "browser-check-suggest-a": "#sgcommon #sgrare #proj/sgsub/sgnested #sgcommonly\n",
+    "browser-check-suggest-b": "#sgcommon #sgmid\n",
+    "browser-check-suggest-c": "#SGcommon #Sgcommon #sgmid\n",
+    "browser-check-suggest-c2": "#sgcommon\n",
+  }
+  const EDITED = "browser-check-suggest-edit"
+  const START = "# Edit\n\nhas #sgown\n"
+  const files = [...Object.keys(notes), EDITED].map((name) => `${VAULT}/${name}.md`)
+  for (const [name, text] of Object.entries(notes)) writeFileSync(`${VAULT}/${name}.md`, text)
+  writeFileSync(`${VAULT}/${EDITED}.md`, START)
+  const labels = () => page.locator(".cm-tooltip-autocomplete li .cm-completionLabel").allTextContents()
+  const listed = () => page.locator(".cm-tooltip-autocomplete").count()
+  const lastLine = () =>
+    page.evaluate(() => {
+      const doc = (window as any).__view.state.doc
+      return doc.line(doc.lines).text as string
+    })
+  /** Put `text` on a line of its own at the end, then type `typed` after it. */
+  const typeAtEnd = async (text: string, typed: string) => {
+    await page.evaluate((text) => {
+      const view = (window as any).__view
+      const at = view.state.doc.length
+      view.dispatch({ changes: { from: at, insert: `\n${text}` }, selection: { anchor: at + 1 + text.length } })
+      view.focus()
+    }, text)
+    await page.keyboard.type(typed)
+    await page.waitForTimeout(300)
+  }
+  const clear = async () => {
+    if (await listed()) await page.keyboard.press("Escape")
+    await page.evaluate((start) => {
+      const view = (window as any).__view
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: start } })
+    }, START)
+  }
+  /**
+   * Whether tags typed in plain text show within the same wait that the
+   * checks for no list allow, so that a list opening late under load fails
+   * them rather than passing for want of time. Leaves the note cleared.
+   */
+  const listsInTime = async () => {
+    await typeAtEnd("filed", " #sg")
+    const shown = (await listed()) > 0
+    await clear()
+    return shown
+  }
+  try {
+    await page.goto(`${APP_URL}#${encodeURIComponent(`${EDITED}.md`)}`)
+    await page.waitForFunction(() => (window as any).__view?.state.doc.toString().startsWith("# Edit"), null, { timeout: 5000 })
+    // The vault's tags are read after the note shows; the list waits for none.
+    await page.waitForResponse((r) => new URL(r.url()).pathname === "/api/links", { timeout: 5000 }).catch(() => {})
+    await page.waitForTimeout(300)
+
+    await typeAtEnd("filed", " #sg")
+    await page.locator(".cm-tooltip-autocomplete").waitFor({ timeout: 3000 }).catch(() => {})
+    const offered = await labels()
+    check(
+      JSON.stringify(offered) === JSON.stringify(["sgcommon", "sgmid", "proj/sgsub/sgnested", "sgcommonly", "sgrare"]),
+      "a typed # and the start of a tag offer the vault's tags, most used first, one for each case, the open note's left out",
+      JSON.stringify(offered),
+    )
+    const details = await page.locator(".cm-tooltip-autocomplete li .cm-completionDetail").allTextContents()
+    check(details[0] === "4 notes" && details[4] === "1 note", "each with the number of notes that use it", JSON.stringify(details))
+
+    await page.keyboard.type("m")
+    await page.waitForTimeout(300)
+    check(JSON.stringify(await labels()) === JSON.stringify(["sgmid"]), "typing on narrows the list", JSON.stringify(await labels()))
+    await page.keyboard.press("Enter")
+    await page.waitForTimeout(300)
+    check(
+      (await lastLine()) === "filed #sgmid" && (await listed()) === 0,
+      "and Enter completes the tag and closes the list",
+      `${JSON.stringify(await lastLine())}, ${await listed()} lists`,
+    )
+    await page.keyboard.press("Enter")
+    await page.waitForTimeout(300)
+    check(
+      (await lastLine()) === "",
+      "and Enter after it breaks the line",
+      JSON.stringify(await page.evaluate(() => (window as any).__view.state.doc.toString())),
+    )
+    await clear()
+
+    await typeAtEnd("filed", " #sgcommon")
+    const fullTag = (await listed()) ? JSON.stringify(await labels()) : "[]"
+    await clear()
+    const fullInTime = await listsInTime()
+    check(
+      fullTag === "[]" && fullInTime,
+      "a tag typed in full offers nothing, though a longer one would match",
+      `${fullTag}, plain text listed in time: ${fullInTime}`,
+    )
+
+    await typeAtEnd("filed", " #sgn")
+    await page.locator(".cm-tooltip-autocomplete").waitFor({ timeout: 3000 }).catch(() => {})
+    check(
+      JSON.stringify(await labels()) === JSON.stringify(["proj/sgsub/sgnested"]),
+      "a tag is offered by a part after a /",
+      JSON.stringify(await labels()),
+    )
+    await page.keyboard.press("Enter")
+    await page.waitForTimeout(300)
+    check((await lastLine()) === "filed #proj/sgsub/sgnested", "and picking it writes it in full", JSON.stringify(await lastLine()))
+    await clear()
+
+    await typeAtEnd("filed", " #sgsub/sgn")
+    await page.locator(".cm-tooltip-autocomplete").waitFor({ timeout: 3000 }).catch(() => {})
+    check(
+      JSON.stringify(await labels()) === JSON.stringify(["proj/sgsub/sgnested"]),
+      "and by what follows any / in it, not only the last",
+      JSON.stringify(await labels()),
+    )
+    await clear()
+
+    // nib's own Enter continues a list at the highest precedence, as does
+    // the list's, which comes first only because it is installed first.
+    await typeAtEnd("- call", " #sgr")
+    await page.locator(".cm-tooltip-autocomplete").waitFor({ timeout: 3000 }).catch(() => {})
+    await page.keyboard.press("Enter")
+    await page.waitForTimeout(300)
+    check(
+      (await lastLine()) === "- call #sgrare" && (await listed()) === 0,
+      "in a list item, Enter picks the tag rather than starting the next item",
+      JSON.stringify(await page.evaluate(() => (window as any).__view.state.doc.toString())),
+    )
+    await clear()
+
+    for (const [where, before, typed] of [
+      ["a heading", "", "# sg"],
+      // An unclosed fence runs to the end of the note.
+      ["code", "```\nx", " #sg"],
+      ["a URL's fragment", "see https://x.org/", "#sg"],
+      ["a word", "word", "#sg"],
+      // A tag after a space parses even in an unclosed `[[`.
+      ["an unclosed link", "see [[a", " #sg"],
+    ] as const) {
+      await typeAtEnd(before, typed)
+      // An unclosed link offers notes, so the check is for tags.
+      const tags = (await labels()).filter((label) => /(^|\/)sg/.test(label))
+      const typedLine = await lastLine()
+      await clear()
+      const inTime = await listsInTime()
+      check(
+        tags.length === 0 && inTime,
+        `no tags are offered in ${where}`,
+        `${JSON.stringify(typedLine)}: ${JSON.stringify(tags)}, plain text listed in time: ${inTime}`,
+      )
+    }
+  } finally {
+    await clear().catch(() => {})
+    for (const file of files) if (existsSync(file)) unlinkSync(file)
   }
 }
 

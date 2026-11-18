@@ -7,6 +7,10 @@ line along.
 
 ## 2026-11-18
 
+- Typing a `#` and the start of a tag offers the tags already in other
+  notes, most used first with how many notes have each, and picking one
+  completes it. A tag typed in full offers nothing more, so `Enter` after
+  it breaks the line.
 - `Mod-Shift-D` opens today's note in a new tab, keeping the note that was
   showing in its own.
 - On the desktop, the path bar has a button for today's note at its right

@@ -23,6 +23,7 @@ import {
   composedKeyBar,
   composedLinkLists,
   composedTagLists,
+  composedTagSuggests,
   findInNote,
   keyBarMarksSelection,
   keyBarUndoesTyping,
@@ -391,6 +392,7 @@ try {
       await findInNote(again.page, check, "i", "in the app")
       await composedLinkLists(again.page, check, TYPED, "in the app")
       await composedTagLists(again.page, check, "appcomposed", todaysNote, "in the app")
+      await composedTagSuggests(again.page, check, "android-check-tag", "in the app")
       await composedKeyBar(again.page, check, TYPED, "in the app")
     }
   }

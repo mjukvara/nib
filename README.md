@@ -17,6 +17,8 @@ point: everything else is kept small and out of its way.
 - **Tags.** A `#tag` in a note's text is followed as a link is, to the
   palette listing every note with that tag, whatever its case. A heading's
   `# `, code, a URL's `#fragment` and an issue's `#12` are not tags.
+  Typing one offers the tags other notes have, most used first, and
+  `Enter` or a tap picks one.
 - **Tabs.** `Mod-click` on a link, or `Mod-Enter` in the palette, opens
   a note beside the others, and a tab is dragged along the strip to move
   it.
