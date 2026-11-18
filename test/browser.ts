@@ -1671,15 +1671,42 @@ check(
 await page.locator(".nib-tab-label", { hasText: TAB_A }).click()
 await page.waitForTimeout(600)
 
-// Ctrl-click in the tree selects, as in a file manager, rather than opening
-// a tab as it does on a link. A middle click is the tree's new tab.
+// Ctrl-click in the tree opens a new tab, as it does on a link, since a
+// touchpad hardly has a middle click. Ctrl-Alt-click counts as Ctrl-click, so
+// the one combination does not mean two things. Each tab is closed again, so
+// the tabs after it are as they were.
+for (const [keys, label] of [
+  [["Control"], "ctrl-clicking"],
+  [["Control", "Alt"], "ctrl-alt-clicking"],
+] as const) {
+  const tabsBeforeTreeTab = await page.locator(".nib-tab-label").allTextContents()
+  await page.locator(".nib-tree-file").filter({ hasText: /^Abc$/ }).first().click({ modifiers: [...keys] })
+  await page.waitForTimeout(600)
+  check(
+    (await page.locator(".nib-tab-label").allTextContents()).length === tabsBeforeTreeTab.length + 1 &&
+      (await page.locator(".nib-tab.is-active .nib-tab-label").textContent()) === "Abc",
+    `${label} the tree opens the note in a new tab, showing`,
+    JSON.stringify(await page.locator(".nib-tab-label").allTextContents()),
+  )
+  check(
+    (await page.locator(".nib-tree-file.is-selected").count()) === 0,
+    "and selects nothing",
+    JSON.stringify(await page.locator(".nib-tree-file.is-selected").allTextContents()),
+  )
+  await page.locator(".nib-tab.is-active .nib-tab-close").click()
+  await page.waitForTimeout(400)
+  await page.locator(".nib-tab-label", { hasText: TAB_A }).click()
+  await page.waitForTimeout(600)
+}
+
+// Alt-click in the tree selects, as in Obsidian, rather than opening.
 const tabsBeforePick = await page.locator(".nib-tab-label").allTextContents()
-await page.locator(".nib-tree-file").filter({ hasText: /^Abc$/ }).first().click({ modifiers: ["Control"] })
+await page.locator(".nib-tree-file").filter({ hasText: /^Abc$/ }).first().click({ modifiers: ["Alt"] })
 await page.waitForTimeout(600)
 check(
   JSON.stringify(await page.locator(".nib-tab-label").allTextContents()) === JSON.stringify(tabsBeforePick) &&
     decodeURIComponent(page.url().split("#")[1] ?? "") === `${TAB_A}.md`,
-  "ctrl-clicking the tree opens nothing",
+  "alt-clicking the tree opens nothing",
   `${JSON.stringify(await page.locator(".nib-tab-label").allTextContents())} ${page.url()}`,
 )
 check(
@@ -2565,28 +2592,28 @@ try {
   const pickRow = (i: number) => page.locator(`.nib-tree-pane .nib-tree-file:text-is("${PICK[i]}")`)
   const picked = async () => (await page.locator(".nib-tree-pane .nib-tree-file.is-selected").allTextContents()).sort()
 
-  await pickRow(2).click({ modifiers: ["Control"] })
+  await pickRow(2).click({ modifiers: ["Alt"] })
   await page.waitForTimeout(300)
   check(
     JSON.stringify(await picked()) === JSON.stringify([PICK[0], PICK[2]]),
-    "ctrl-click selects a second note along with the one open",
+    "alt-click selects a second note along with the one open",
     JSON.stringify(await picked()),
   )
   await pickRow(1).click({ modifiers: ["Shift"] })
   await page.waitForTimeout(300)
   check(
     JSON.stringify(await picked()) === JSON.stringify([PICK[1], PICK[2]]),
-    "shift-click selects from the last note ctrl-clicked to this one",
+    "shift-click selects from the last note alt-clicked to this one",
     JSON.stringify(await picked()),
   )
-  await pickRow(2).click({ modifiers: ["Control"] })
+  await pickRow(2).click({ modifiers: ["Alt"] })
   await page.waitForTimeout(300)
   check(
     JSON.stringify(await picked()) === JSON.stringify([PICK[1]]),
-    "ctrl-click on a selected note takes it out",
+    "alt-click on a selected note takes it out",
     JSON.stringify(await picked()),
   )
-  await pickRow(2).click({ modifiers: ["Control"] })
+  await pickRow(2).click({ modifiers: ["Alt"] })
   await page.waitForTimeout(300)
 
   await pickRow(1).click({ button: "right" })
@@ -2620,7 +2647,7 @@ try {
   await page.waitForTimeout(250)
 
   // Typing in the filter drops it too: a note it hides would go unseen.
-  await pickRow(2).click({ modifiers: ["Control"] })
+  await pickRow(2).click({ modifiers: ["Alt"] })
   await page.waitForTimeout(300)
   await page.locator(".nib-tree-tool[aria-pressed]").click()
   await page.locator(".nib-tree-filter").fill("pick")
@@ -2634,8 +2661,8 @@ try {
   const pickDirRow = page.locator(".nib-tree-pane .nib-tree-dir", { hasText: PICK_DIR })
   await pickDirRow.click()
   await page.waitForTimeout(300)
-  await page.locator(`.nib-tree-pane .nib-tree-file:text-is("inside")`).click({ modifiers: ["Control"] })
-  await pickRow(2).click({ modifiers: ["Control"] })
+  await page.locator(`.nib-tree-pane .nib-tree-file:text-is("inside")`).click({ modifiers: ["Alt"] })
+  await pickRow(2).click({ modifiers: ["Alt"] })
   await page.waitForTimeout(300)
   await pickDirRow.click()
   await page.waitForTimeout(300)
@@ -2659,8 +2686,8 @@ try {
   const inPickDir = PICK.map((name) => `${pickDir}/${name}.md`)
   const where = () =>
     PICK.map((name, i) => (existsSync(inPickDir[i]) ? `${PICK_DIR}/${name}` : existsSync(pickFiles[i]) ? name : "?"))
-  await pickRow(1).click({ modifiers: ["Control"] })
-  await pickRow(2).click({ modifiers: ["Control"] })
+  await pickRow(1).click({ modifiers: ["Alt"] })
+  await pickRow(2).click({ modifiers: ["Alt"] })
   await page.waitForTimeout(300)
   // By hand rather than with `dragAndDrop`, to look at what follows the
   // pointer on the way: the desktop app on Linux draws nothing there itself.
@@ -2726,7 +2753,7 @@ try {
     await pickDirRow.click()
     await page.waitForTimeout(300)
   }
-  await pickRow(1).click({ modifiers: ["Control"] })
+  await pickRow(1).click({ modifiers: ["Alt"] })
   await page.waitForTimeout(300)
   const aloneDrag = await dragByHand(pickRow(2), page.locator(root))
   check(
@@ -2749,8 +2776,8 @@ try {
   )
 
   // A selected note in a folder shut since stays where it is.
-  await page.locator(`.nib-tree-pane .nib-tree-file:text-is("inside")`).click({ modifiers: ["Control"] })
-  await pickRow(2).click({ modifiers: ["Control"] })
+  await page.locator(`.nib-tree-pane .nib-tree-file:text-is("inside")`).click({ modifiers: ["Alt"] })
+  await pickRow(2).click({ modifiers: ["Alt"] })
   await page.waitForTimeout(300)
   await pickDirRow.click()
   await page.waitForTimeout(300)
@@ -2930,8 +2957,8 @@ try {
 
   // The menu moves the selection too, to a folder picked in the palette.
   const choices = () => page.locator(".nib-switcher-item").allTextContents()
-  await pickRow(1).click({ modifiers: ["Control"] })
-  await pickRow(2).click({ modifiers: ["Control"] })
+  await pickRow(1).click({ modifiers: ["Alt"] })
+  await pickRow(2).click({ modifiers: ["Alt"] })
   await page.waitForTimeout(300)
   await pickRow(2).click({ button: "right" })
   await page.waitForTimeout(250)
@@ -2996,8 +3023,8 @@ try {
 
   // A selection spread over two folders is offered both, and moving it into
   // one of them moves only the notes that are elsewhere.
-  await pickRow(1).click({ modifiers: ["Control"] })
-  await pickRow(2).click({ modifiers: ["Control"] })
+  await pickRow(1).click({ modifiers: ["Alt"] })
+  await pickRow(2).click({ modifiers: ["Alt"] })
   await page.waitForTimeout(300)
   await pickRow(2).click({ button: "right" })
   await page.waitForTimeout(250)
@@ -3020,8 +3047,8 @@ try {
   await pickRow(0).click()
   await page.waitForTimeout(300)
 
-  await pickRow(1).click({ modifiers: ["Control"] })
-  await pickRow(2).click({ modifiers: ["Control"] })
+  await pickRow(1).click({ modifiers: ["Alt"] })
+  await pickRow(2).click({ modifiers: ["Alt"] })
   await page.waitForTimeout(300)
   await pickRow(2).click({ button: "right" })
   await page.waitForTimeout(250)
@@ -3033,20 +3060,20 @@ try {
   await pickRow(0).click()
   await page.waitForTimeout(300)
 
-  // Ctrl-click on the open note, with nothing else selected, selects it.
-  await pickRow(0).click({ modifiers: ["Control"] })
+  // Alt-click on the open note, with nothing else selected, selects it.
+  await pickRow(0).click({ modifiers: ["Alt"] })
   await page.waitForTimeout(300)
   check(
     JSON.stringify(await picked()) === JSON.stringify([PICK[0]]),
-    "ctrl-click on the open note selects it",
+    "alt-click on the open note selects it",
     JSON.stringify(await picked()),
   )
-  await pickRow(0).click({ modifiers: ["Control"] })
+  await pickRow(0).click({ modifiers: ["Alt"] })
   await page.waitForTimeout(300)
 
   // All three, the open one among them.
-  await pickRow(1).click({ modifiers: ["Control"] })
-  await pickRow(2).click({ modifiers: ["Control"] })
+  await pickRow(1).click({ modifiers: ["Alt"] })
+  await pickRow(2).click({ modifiers: ["Alt"] })
   await page.waitForTimeout(300)
   await pickRow(2).click({ button: "right" })
   await page.waitForTimeout(250)

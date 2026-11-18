@@ -121,14 +121,14 @@ let filterOpen = false
 let shutWhileFiltering = new Set<string>()
 
 /**
- * Notes picked out with Ctrl- or Shift-click, for the menu to act on at once.
+ * Notes picked out with Alt- or Shift-click, for the menu to act on at once.
  *
  * Empty is the usual case, and then the note a menu is about is the one it
  * was opened on. Not stored: like the filter, it is what you are doing now.
  */
 let selected = new Set<string>()
 /**
- * Where a Shift-click's range runs from: the row last Ctrl-clicked, or the
+ * Where a Shift-click's range runs from: the row last Alt-clicked, or the
  * note open when it is `null`.
  */
 let anchor: string | null = null
@@ -779,9 +779,10 @@ function backlinkSection(options: Options): HTMLElement {
  * A middle click is an `auxclick`, not a `click`. Its press, and the paste
  * that would follow it, are refused for the whole page in `middle.ts`.
  *
- * In the tree, as in a file manager, Ctrl-click and Shift-click select rather
- * than open, so a new tab is a middle click there. The backlinks are a list
- * of places to go, not things to act on, and keep Ctrl-click for a new tab.
+ * Ctrl-click opens a new tab in the tree too, as on a link, since a touchpad
+ * hardly has a middle click. Selecting takes Alt-click for one note and
+ * Shift-click for a range there instead, as Obsidian does. The backlinks are
+ * a list of places to go, not things to act on, and select nothing.
  */
 function openOn(row: HTMLElement, path: string, options: Options, selectable = false) {
   const open = (event: MouseEvent) => {
@@ -789,7 +790,7 @@ function openOn(row: HTMLElement, path: string, options: Options, selectable = f
     // would open the note underneath it.
     if (endingALongPress()) return
     if (selectable && event.button === 0) {
-      if (event.shiftKey || event.metaKey || event.ctrlKey) {
+      if (event.shiftKey || (event.altKey && !event.metaKey && !event.ctrlKey)) {
         select(path, event.shiftKey)
         return
       }
@@ -846,13 +847,12 @@ function litRows(): string[] {
 }
 
 /**
- * Ctrl-click adds a note to the selection or takes it out; Shift-click
+ * Alt-click adds a note to the selection or takes it out; Shift-click
  * selects every note shown from the last row clicked to this one.
  *
- * The note open counts as selected until something else is, as the item
- * last clicked does in a file manager: Ctrl-clicking a second note selects
- * both. Folders in a range are passed over, since what a selection can do
- * so far is delete notes.
+ * The note open counts as selected until something else is: Alt-clicking a
+ * second note selects both. Folders in a range are passed over, since what
+ * a selection can do so far is delete notes.
  */
 function select(path: string, range: boolean) {
   const rows = treeRows()
@@ -862,7 +862,7 @@ function select(path: string, range: boolean) {
     const to = rows.indexOf(path)
     selected = new Set(from < 0 ? [path] : rows.slice(Math.min(from, to), Math.max(from, to) + 1))
   } else {
-    // Ctrl-click on the open note itself selects it, rather than adding it
+    // Alt-click on the open note itself selects it, rather than adding it
     // and taking it out again in the same click.
     if (selected.size === 0 && current !== null && current !== path && rows.includes(current)) {
       selected.add(current)

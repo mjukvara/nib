@@ -7,6 +7,9 @@ line along.
 
 ## 2026-11-18
 
+- `Mod-click` on a note in the tree opens it in a new tab, as on a link,
+  so a touchpad without a middle button can. Notes are selected with
+  `Alt-click` instead, and `Shift-click` still takes a range.
 - A new note or folder can go in another folder than the one it is asked
   in: the folder named in the question is a button that picks another in
   the palette, keeping the name typed.

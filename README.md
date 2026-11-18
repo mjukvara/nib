@@ -61,8 +61,8 @@ point: everything else is kept small and out of its way.
 | `Ctrl-Tab`, `Ctrl-PageDown` | the next tab, and `Shift` or `PageUp` for the previous |
 | `Alt-Left`, `Alt-Right` | back and forward, as do the mouse's side buttons |
 | `Alt-Shift-Left`, `Alt-Shift-Right` | carry the tab showing along the strip |
-| `Mod-click`, middle click | open a link or a result in a new tab; a tree row on a middle click |
-| `Mod-click`, `Shift-click` in the tree | select notes, to move or delete them together from the menu or drag them into a folder |
+| `Mod-click`, middle click | open a link, a result or a note in the tree in a new tab |
+| `Alt-click`, `Shift-click` in the tree | select notes, to move or delete them together from the menu or drag them into a folder |
 
 `Mod-F` is the editor's own find rather than the browser's, in a browser
 too: the editor draws the lines around the viewport and nothing else, so a
@@ -87,10 +87,10 @@ so what is left still reads as the vault rather than as search results.
 has instead. It is worth the most there: `Mod-O` needs a keyboard, and the
 tree is the drawer a thumb already has open.
 
-Notes in the tree are selected as in a file manager: `Mod-click` picks one
+Notes in the tree are selected as in Obsidian: `Alt-click` picks one
 out or puts it back, and `Shift-click` takes every note shown from the last
 one picked. The note open counts until something else is picked, so
-`Mod-click` on a second note selects both. A right click on one of them
+`Alt-click` on a second note selects both. A right click on one of them
 offers to move or delete them all; on any other note, the menu is about that
 note and the selection goes. Moving asks for the folder in the palette, the
 vault's root first as `/`, and leaves out the folder the notes are already
@@ -100,6 +100,8 @@ of the tree scrolls it. A plain click opens a note and drops
 the selection, and so does typing in the filter. The menu and a drag act
 only on the selected notes in sight, so one in a folder shut since is not
 deleted or moved unseen.
+A desktop set to move windows on `Alt` and a drag may take the click
+before nib sees it; `Shift-click` still selects a range there.
 
 A folder's menu, a right click or a long press on it, renames it in place.
 Its notes go with it, and so do their tabs and the links that name them by
