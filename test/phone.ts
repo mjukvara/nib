@@ -12,12 +12,14 @@ export type Check = (ok: boolean, label: string, detail?: string) => void
  * Touches the middle of `target` and lifts again, as `Locator.tap` does.
  * Playwright refuses `tap` on an Android WebView's page, whose context it
  * does not mark as having touch, so this sends the same events over CDP.
+ * `across` moves the touch along the width, from 0 at the left to 1 at the
+ * right.
  */
-export const tap = async (page: Page, target: Locator) => {
+export const tap = async (page: Page, target: Locator, across = 0.5) => {
   // `boundingBox` waits 30s for an element that is not there.
   const box = (await target.count()) ? await target.boundingBox() : null
   if (!box) throw new Error(`nothing to tap: ${target}`)
-  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  const point = { x: box.x + box.width * across, y: box.y + box.height / 2 }
   const cdp = await page.context().newCDPSession(page)
   try {
     await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] })
@@ -684,4 +686,86 @@ export const composedLinkLists = async (page: Page, check: Check, name: string, 
   await page.keyboard.press("Backspace")
   await settle()
   check(!cleared && (await text()) === typed.before, `${where}, and the note is left as it was found`, cleared || (await text()))
+}
+
+/**
+ * A tag typed as the phone's keyboard types it, the `#` committed on its own
+ * and the name composed, is drawn as a tag, and once the note is saved a tap
+ * on it lists the note. `tag` is in no note in the vault, and `note` is the
+ * open note as the palette names it. It is typed on a line of its own after
+ * the cursor's, for the reason `keyBarMarksSelection` gives, and the note is
+ * left as it was found. Keep `tag` short: the cleanup taps that line near its
+ * right end to land past the tag, which works only while the line fits on
+ * one line of the screen.
+ */
+export const composedTagLists = async (page: Page, check: Check, tag: string, note: string, where: string) => {
+  const text = async () => (await page.locator(".cm-line").allInnerTexts()).join("\n")
+  const settle = () => page.waitForTimeout(300)
+  const failed = (e: Error) => e.message.split("\n")[0]
+  const typedTag = page.locator(".cm-md-tag", { hasText: new RegExp(`^#${tag}$`) })
+  const items = () => page.locator(".nib-switcher-item").allTextContents()
+  // Failing here fails the check, not the suite, and says where it stopped.
+  const typed = await (async () => {
+    if ((await focusedOn(page)) !== "the note") await tap(page, page.locator(".cm-line").first())
+    const before = await text()
+    await page.keyboard.press("End")
+    await page.keyboard.press("Enter")
+    await settle()
+    // The space after the name commits it, as the phone's keyboard does.
+    await composeText(page, `filed #${tag} `)
+    await typedTag.waitFor({ timeout: 5000 }).catch(() => {})
+    return before
+  })().then(
+    (before) => ({ before, error: "" }),
+    (e: Error) => ({ before: "", error: failed(e) }),
+  )
+  const drawn = await page.locator(".cm-md-tag").allTextContents()
+  check(
+    !typed.error && (await typedTag.count()) === 1 && (await focusedOn(page)) === "the note",
+    `${where}, a tag typed as the phone's keyboard does is drawn as a tag`,
+    typed.error || `${JSON.stringify(drawn)}, focused: ${await focusedOn(page)}`,
+  )
+  if (typed.error) return
+
+  // The palette lists the note as it was saved last, and the vault is read
+  // again a moment after a save, so the tap is tried again until it is.
+  let listed: string[] = []
+  let tapped = ""
+  for (const until = Date.now() + 15_000; Date.now() < until; ) {
+    await page
+      .waitForFunction(() => document.querySelector("#status")?.textContent?.startsWith("saved"), null, { timeout: 5000 })
+      .catch(() => {})
+    tapped = await tap(page, typedTag).then(() => "", failed)
+    await page
+      .waitForFunction((n) => document.querySelector(".nib-switcher-item")?.textContent === n, note, { timeout: 3000 })
+      .catch(() => {})
+    listed = await items()
+    if (JSON.stringify(listed) === JSON.stringify([note])) break
+    if (await page.locator(".nib-switcher").count()) await page.keyboard.press("Escape")
+    await page.waitForTimeout(1000)
+  }
+  check(
+    !tapped && JSON.stringify(listed) === JSON.stringify([note]),
+    `${where}, and once saved a tap on it lists the note`,
+    tapped || JSON.stringify(listed),
+  )
+
+  // The line typed, and the line break before it. The line is tapped near
+  // its right end, past the tag, which a tap would follow again.
+  if (await page.locator(".nib-switcher").count()) await page.keyboard.press("Escape")
+  await settle()
+  const cleared = await tap(page, page.locator(".cm-line", { hasText: `filed #${tag}` }), 0.95)
+    .then(settle)
+    .then(() => "", failed)
+  await page.keyboard.press("End")
+  const typedLine = `filed #${tag} `.length
+  for (let i = 0; i <= typedLine; i++) await page.keyboard.press("Shift+ArrowLeft")
+  await page.keyboard.press("Backspace")
+  await settle()
+  const open = (await page.locator(".nib-switcher").count()) > 0
+  check(
+    !cleared && !open && (await text()) === typed.before,
+    `${where}, and the note is left as it was found, the palette closed`,
+    cleared || `${await text()}${open ? ", the palette open" : ""}`,
+  )
 }

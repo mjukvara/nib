@@ -28,6 +28,7 @@ import { imagePath } from "../src/image.ts"
 import { tagsIn } from "../src/tags.ts"
 import {
   composedLinkLists,
+  composedTagLists,
   findInNote,
   keyBarMarksSelection,
   keyBarUndoesTyping,
@@ -4588,6 +4589,7 @@ try {
 
   // As `check:android` types a link in the app too.
   await composedLinkLists(app, check, "TODO", "on a phone")
+  await composedTagLists(app, check, "phonecomposed", FORMAT, "on a phone")
 
   // A link to another note, which is two brackets to type and then a name
   // to pick from the list.

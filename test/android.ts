@@ -21,6 +21,7 @@ import { tmpdir } from "node:os"
 import { _android, type AndroidDevice } from "playwright"
 import {
   composedLinkLists,
+  composedTagLists,
   findInNote,
   keyBarMarksSelection,
   keyBarUndoesTyping,
@@ -373,7 +374,8 @@ try {
       await madeInPaletteIsWritten(again.page, check, MADE, "in the app")
       // The device's midnight may have passed since DAY was read; the check
       // reads the day when it runs, so that day's note has to be there too.
-      todaysFile = `/sdcard/nib/notes/Daily/${adb("shell", "date", "+%F").trim()}.md`
+      const todaysNote = `Daily/${adb("shell", "date", "+%F").trim()}`
+      todaysFile = `/sdcard/nib/notes/${todaysNote}.md`
       adb("shell", "sh", "-c", `'[ -e "${todaysFile}" ] || echo written earlier today > "${todaysFile}"'`)
       await todaysNoteIsWritten(again.page, check, "in the app")
       // Today's note has the cursor now, and nothing typed into it yet.
@@ -382,6 +384,7 @@ try {
       // "written earlier today", with the cursor at its end: two of "i".
       await findInNote(again.page, check, "i", "in the app")
       await composedLinkLists(again.page, check, TYPED, "in the app")
+      await composedTagLists(again.page, check, "appcomposed", todaysNote, "in the app")
     }
   }
 } finally {
