@@ -811,10 +811,10 @@ async function createNote(path: string, newTab = false, write = false) {
  * template -- a template is a setting, and the vault is not where settings
  * live.
  */
-async function openDailyNote() {
+async function openDailyNote(newTab = false) {
   // Written in whether or not it was there already: today's note is opened
   // to put something down, not to read back.
-  await createNote(dailyNote(), false, true)
+  await createNote(dailyNote(), newTab, true)
 }
 
 async function newFolderIn(folder: string) {
@@ -1591,12 +1591,14 @@ async function main() {
     } else if (key === "o" && !event.shiftKey) {
       event.preventDefault()
       void showSwitcher()
-    } else if (key === "d" && !event.shiftKey) {
+    } else if (key === "d") {
       // Today's note. Taken from the browser's bookmark dialog the way
       // `Mod-O` is taken from its file picker: inside an editor, the letter
       // belongs to the day being written rather than to the page it is in.
+      // Shifted, in a new tab, as a modifier on a link does, so the note
+      // being written stays open beside it.
       event.preventDefault()
-      void openDailyNote()
+      void openDailyNote(event.shiftKey)
     } else if (key === "n" && !event.shiftKey) {
       event.preventDefault()
       // Beside the note showing rather than at the root: a new note usually

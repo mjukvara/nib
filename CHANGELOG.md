@@ -7,6 +7,8 @@ line along.
 
 ## 2026-11-18
 
+- `Mod-Shift-D` opens today's note in a new tab, keeping the note that was
+  showing in its own.
 - On the desktop, the path bar has a button for today's note at its right
   end, the same as `Mod-D`. The phone's other buttons stay on the phone.
 - `Mod-click` on a note in the tree opens it in a new tab, as on a link,

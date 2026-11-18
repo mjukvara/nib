@@ -3595,6 +3595,59 @@ try {
     "with the cursor in the note, ready to type",
     await page.evaluate(() => document.activeElement?.className ?? ""),
   )
+
+  // Shifted, it goes in a new tab and the note that was showing keeps its
+  // own. A strip of one tab is not drawn, so count what it holds as one.
+  await openSwitcher()
+  await page.keyboard.type("TODO")
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(900)
+  const tabLabels = () => page.locator(".nib-tab-label").allTextContents()
+  const heldBefore = Math.max((await tabLabels()).length, 1)
+  await page.keyboard.press("Control+Shift+D")
+  await page.waitForTimeout(900)
+  check(
+    decodeURIComponent(page.url().split("#")[1] ?? "") === `Daily/${TODAY}.md` &&
+      (await page.evaluate(() => (window as any).__view.state.doc.toString())) === "what happened today",
+    "Mod-Shift-D opens today's note as it was",
+    page.url().split("#")[1] ?? "",
+  )
+  check(
+    (await tabLabels()).length === heldBefore + 1 &&
+      (await tabLabels()).includes("TODO") &&
+      (await page.locator(".nib-tab.is-active .nib-tab-label").textContent()) === TODAY,
+    "in a new tab, with the note that was showing still in its own",
+    JSON.stringify(await tabLabels()),
+  )
+  check(
+    await page.evaluate(() => document.activeElement?.closest(".cm-editor") !== null),
+    "and the cursor in it",
+    await page.evaluate(() => document.activeElement?.className ?? ""),
+  )
+  // Already open, it is shown where it is rather than opened twice.
+  // Counted first: a click on a tab that is not there waits half a minute
+  // and takes the rest of the suite with it.
+  const todoTab = page.locator(".nib-tab-label", { hasText: "TODO" })
+  if ((await todoTab.count()) > 0) await todoTab.click()
+  else {
+    await openSwitcher()
+    await page.keyboard.type("TODO")
+    await page.keyboard.press("Enter")
+  }
+  await page.waitForTimeout(900)
+  await page.keyboard.press("Control+Shift+D")
+  await page.waitForTimeout(900)
+  check(
+    (await tabLabels()).length === heldBefore + 1 &&
+      (await page.locator(".nib-tab.is-active .nib-tab-label").textContent()) === TODAY,
+    "pressed again, it goes back to that tab rather than opening another",
+    JSON.stringify(await tabLabels()),
+  )
+  // Only the tab it opened is closed, so a failure here stays one failure.
+  if ((await tabLabels()).length === heldBefore + 1) {
+    await page.locator(".nib-tab.is-active .nib-tab-close").click()
+    await page.waitForTimeout(900)
+  }
 } finally {
   clearDaily()
 }
