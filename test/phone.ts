@@ -315,3 +315,58 @@ export const todaysNoteIsWritten = async (page: Page, check: Check, where: strin
   const focused = await focusedOn(page)
   check(showing === today && focused === "the note", label, `${showing}, focused: ${focused}`)
 }
+
+/**
+ * The bar on the keyboard is out while the note has the cursor, and its undo
+ * and redo take typing back and put it back without taking the cursor, and so
+ * the keyboard, out of the note. The text goes in as one insertion, as a phone
+ * keyboard commits a word, so one undo takes all of it. Pressing End first
+ * moves the cursor, and a cursor that moves ends the undo step before it, so
+ * an edit made just before stays out of this one. Without End, or with the
+ * cursor already at the end of a line just edited, that edit would join it
+ * when made less than half a second earlier. The note is left as it was found.
+ */
+export const keyBarUndoesTyping = async (page: Page, check: Check, where: string) => {
+  const bar = page.locator("#keybar")
+  const undo = bar.locator('.nib-path-button[aria-label="Undo"]')
+  const redo = bar.locator('.nib-path-button[aria-label="Redo"]')
+  const text = async () => (await page.locator(".cm-line").allInnerTexts()).join("\n")
+  const settle = () => page.waitForTimeout(300)
+  const failed = (e: Error) => e.message.split("\n")[0]
+  // Failing here fails the check, not the suite, and says where it stopped.
+  const typed = await (async () => {
+    if ((await focusedOn(page)) !== "the note") await tap(page, page.locator(".cm-line").first())
+    await bar.waitFor({ timeout: 10_000 })
+    const before = await text()
+    await page.keyboard.press("End")
+    await page.keyboard.insertText(" and more")
+    await settle()
+    return before
+  })().then(
+    (before) => ({ before, error: "" }),
+    (e: Error) => ({ before: "", error: failed(e) }),
+  )
+  const label = `${where}, the bar on the keyboard is out, and after typing its undo can be pressed`
+  if (typed.error) return check(false, label, typed.error)
+  const after = await text()
+  check(after !== typed.before && !(await undo.isDisabled()), label, after)
+
+  const undone = await tap(page, undo).then(settle).then(() => "", failed)
+  check(
+    !undone && (await text()) === typed.before && (await focusedOn(page)) === "the note",
+    `${where}, the bar's undo takes the typing back and leaves the cursor in the note`,
+    undone || `${await text()}, focused: ${await focusedOn(page)}`,
+  )
+  const redone = await tap(page, redo).then(settle).then(() => "", failed)
+  check(
+    !redone && (await text()) === after && (await focusedOn(page)) === "the note",
+    `${where}, the bar's redo puts it back, the cursor still in the note`,
+    redone || `${await text()}, focused: ${await focusedOn(page)}`,
+  )
+  const restored = await tap(page, undo).then(settle).then(() => "", failed)
+  check(
+    !restored && (await text()) === typed.before,
+    `${where}, a last undo on the bar leaves the note as it was found`,
+    restored || (await text()),
+  )
+}

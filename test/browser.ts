@@ -27,6 +27,7 @@ import { seed, vault } from "../server/vault.ts"
 import { imagePath } from "../src/image.ts"
 import { tagsIn } from "../src/tags.ts"
 import {
+  keyBarUndoesTyping,
   madeInPaletteIsWritten,
   newFromTreeIsWritten,
   pickedInPaletteIsRead,
@@ -4569,34 +4570,8 @@ try {
   await app.waitForTimeout(200)
   check((await keyBarBox()).bottom === 844, "and back at the bottom when it goes", JSON.stringify(await keyBarBox()))
 
-  // A tap on undo or redo leaves the cursor, and so the keyboard, in the note.
-  await app.evaluate(() => {
-    const view = (window as any).__view
-    view.dispatch({ changes: { from: 0, insert: "very " }, selection: { anchor: 5 }, userEvent: "input.type" })
-  })
-  await app.waitForTimeout(300)
-  check(
-    (await firstLine()) === "very plain words here" && !(await undoButton.isDisabled()),
-    "after typing, undo can be pressed",
-    await firstLine(),
-  )
-  await undoButton.tap()
-  await app.waitForTimeout(300)
-  check(
-    (await firstLine()) === "plain words here" && (await editorFocused()),
-    "the undo button takes the typing back and leaves the cursor in the note",
-    `${await firstLine()}, focused: ${await editorFocused()}`,
-  )
-  check(!(await redoButton.isDisabled()), "and then redo can be pressed")
-  await redoButton.tap()
-  await app.waitForTimeout(300)
-  check(
-    (await firstLine()) === "very plain words here" && (await editorFocused()),
-    "the redo button puts it back, the cursor still in the note",
-    `${await firstLine()}, focused: ${await editorFocused()}`,
-  )
-  await undoButton.tap()
-  await app.waitForTimeout(300)
+  // As `check:android` taps them in the app too.
+  await keyBarUndoesTyping(app, check, "on a phone")
 
   await app.evaluate(() => (window as any).__view.dispatch({ selection: { anchor: 6, head: 11 } }))
   await app.waitForTimeout(300)
