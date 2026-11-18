@@ -37,6 +37,7 @@ import {
   madeInPaletteIsWritten,
   newFromTreeIsWritten,
   newInChosenFolder,
+  pathBarAwayOnScroll,
   pickedInPaletteIsRead,
   searchHitIsRead,
   shown as shownIn,
@@ -5543,6 +5544,16 @@ try {
   const browserGone = await browserTab.locator("#keybar").evaluate((el) => Math.round(el.getBoundingClientRect().bottom))
   check(browserGone === 844, "and drops to the bottom when the keyboard goes", `bottom ${browserGone}`)
   await browserTab.close()
+
+  // As `check:android` scrolls a long note in the app too. A page of its
+  // own, last, so nothing after it starts scrolled.
+  const scrolling = await phone.newPage()
+  scrolling.on("pageerror", (e) => pageErrors.push(`android scrolling: ${e}`))
+  await scrolling.goto(`${APP_URL}#TODO.md`)
+  await scrolling.waitForSelector(".cm-content")
+  await scrolling.waitForTimeout(900)
+  await pathBarAwayOnScroll(scrolling, check, FORMAT, "on a phone")
+  await scrolling.close()
   await phone.close()
 } finally {
   if (existsSync(formatFile)) unlinkSync(formatFile)

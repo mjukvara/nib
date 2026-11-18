@@ -786,6 +786,23 @@ body.nib-resizing-sidebar * {
 body.nib-with-sidebar #note-path { left: var(--sidebar-width); padding-left: 0.9rem; }
 body.nib-with-tabs #note-path { top: calc(var(--tabs-height) + var(--inset-top)); padding-left: 0.9rem; }
 
+/* On a phone, scrolling down the note slides the bar up out of sight, and
+   the tree's button on it with it (`path.ts`). Past the top of the screen,
+   not only behind the status bar's strip, which the button is drawn over. */
+#note-path, #sidebar-toggle { transition: transform 0.18s ease-out; }
+body.nib-path-away #note-path { transform: translateY(calc(-100% - var(--inset-top))); }
+body.nib-path-away #sidebar-toggle {
+  transform: translateY(calc(-100% - var(--toggle-gap) - var(--inset-top)));
+}
+@media (prefers-reduced-motion: reduce) {
+  #note-path, #sidebar-toggle { transition: none; }
+}
+/* Wider, the open tree sits beside the note and its button at the tree's
+   top, not on the bar, so it stays. */
+@media (min-width: 701px) {
+  body.nib-with-sidebar.nib-path-away #sidebar-toggle { transform: none; }
+}
+
 /* The bar is fixed, so the note has to start below it. */
 body.nib-with-path { padding-top: calc(var(--path-height) + var(--inset-top)); }
 body.nib-with-path.nib-with-tabs {

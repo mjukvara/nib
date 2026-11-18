@@ -7,6 +7,9 @@ line along.
 
 ## 2026-11-18
 
+- On a phone, the path bar and the tree's button slide away while a finger
+  scrolls the note down, and come back as soon as it scrolls up, or near
+  the top. Opening a note shows them again.
 - Typing a `#` and the start of a tag offers the tags already in other
   notes, most used first with how many notes have each, and picking one
   completes it. A tag typed in full offers nothing more, so `Enter` after

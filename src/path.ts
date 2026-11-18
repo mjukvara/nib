@@ -17,6 +17,10 @@ import { tabCounter } from "./overview"
  * open notes that stands in for the tab strip (`overview.ts`). The keys for
  * typing, the marks and undo, are on the keyboard instead (`keybar.ts`). On
  * a desktop it carries today's note only.
+ *
+ * On a phone it also slides away while the note is scrolled down, as a
+ * phone's browser does with its address bar, and comes back as soon as it
+ * is scrolled up: a small screen has more of the note to show.
  */
 
 interface Options {
@@ -144,6 +148,74 @@ export function mountPath(options: Options) {
     iconButton("find", "Find in the note", options.onFind),
     tabCounter(),
   )
+  followFinger()
+}
+
+/**
+ * How far the page moves one way before the bar follows, so that a finger
+ * resting on the screen, or a line reflowing, does not make it flicker.
+ */
+const SLACK_PX = 12
+/** How long after the last scroll of a fling it still counts as the finger's. */
+const FLING_MS = 150
+let lastY = 0
+let travelled = 0
+let down = false
+let touching = false
+let flingUntil = 0
+
+function followFinger() {
+  const opts = { passive: true, capture: true }
+  // A tap on the keys above the keyboard, or on the bar itself, is not a
+  // scroll: the page an Undo or a typed key moves is moved by nib.
+  addEventListener(
+    "touchstart",
+    (event) => {
+      const at = event.target instanceof Element ? event.target : null
+      touching = !at?.closest("#keybar, #note-path, #sidebar-toggle")
+    },
+    opts,
+  )
+  const lifted = () => {
+    if (touching) flingUntil = performance.now() + FLING_MS
+    touching = false
+  }
+  addEventListener("touchend", lifted, opts)
+  addEventListener("touchcancel", lifted, opts)
+  addEventListener("scroll", awayWhileScrollingDown, { passive: true })
+}
+
+/**
+ * Put the bar away while a finger scrolls the page down, and back while it
+ * scrolls up or the page is near the top, where the bar's own room is still
+ * on screen.
+ *
+ * Only the finger's scrolls, and the fling after it lifts: the page moved
+ * by nib itself, to the place a note was left or to keep the line being
+ * typed in sight, leaves the bar as it was. One class on the body, so the
+ * bar and the tree's button that sits on it move together, in CSS.
+ */
+function awayWhileScrollingDown() {
+  const y = window.scrollY
+  const moved = y - lastY
+  lastY = y
+  const now = performance.now()
+  if (!touching && now >= flingUntil) return
+  if (!touching) flingUntil = now + FLING_MS
+  if (!bar || moved === 0) return
+  if (moved > 0 === down) {
+    travelled += Math.abs(moved)
+  } else {
+    down = moved > 0
+    travelled = Math.abs(moved)
+  }
+  if (y <= bar.offsetHeight) setAway(false)
+  else if (travelled >= SLACK_PX) setAway(down)
+}
+
+function setAway(away: boolean) {
+  if (document.body.classList.contains("nib-path-away") === away) return
+  document.body.classList.toggle("nib-path-away", away)
 }
 
 function crumb(label: string, folder: string | null): HTMLElement {
@@ -223,6 +295,10 @@ export function showPath(vault: string, note: string) {
 
   crumbs.replaceChildren(...row)
   bar.hidden = false
+  // A note just opened says where it is, wherever its page was left.
+  setAway(false)
+  lastY = window.scrollY
+  travelled = 0
   // The bar is fixed, so the page has to leave room for it.
   document.body.classList.add("nib-with-path")
 }

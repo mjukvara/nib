@@ -21,6 +21,7 @@ import { tmpdir } from "node:os"
 import { _android, type AndroidDevice } from "playwright"
 import {
   composedKeyBar,
+  pathBarAwayOnScroll,
   composedLinkLists,
   composedTagLists,
   composedTagSuggests,
@@ -305,9 +306,13 @@ const MADE = "palette check"
 const MADE_FILE = `/sdcard/nib/notes/${MADE}.md`
 const PLACED = "placed check"
 const PLACED_FILE = `/sdcard/nib/notes/Daily/${PLACED}.md`
+const LONG = "long check"
+const LONG_FILE = `/sdcard/nib/notes/${LONG}.md`
 adb("shell", "sh", "-c", `'echo first line > "${TYPED_FILE}"'`)
 adb("shell", "sh", "-c", `'echo "SHOWN BEFORE THE TYPED NOTE, see [[${TYPED}]] and [[${MISSING}]]" > "${BEFORE_FILE}"'`)
 adb("shell", "sh", "-c", `'echo "tagged #android-check-tag" > "${TAGGED_FILE}"'`)
+// Screens of it, to scroll through.
+adb("shell", "sh", "-c", `'for i in $(seq 1 200); do echo "long line $i"; echo; done > "${LONG_FILE}"'`)
 // Today's note, there already, so its button opens it rather than makes it.
 adb("shell", "sh", "-c", `'echo written earlier today > "${NOTE}"'`)
 let todaysFile = NOTE
@@ -394,12 +399,15 @@ try {
       await composedTagLists(again.page, check, "appcomposed", todaysNote, "in the app")
       await composedTagSuggests(again.page, check, "android-check-tag", "in the app")
       await composedKeyBar(again.page, check, TYPED, "in the app")
+      adb(...pinned(`${LONG}.md`))
+      await again.page.locator(".cm-line", { hasText: "long line 1" }).first().waitFor({ timeout: 20_000 })
+      await pathBarAwayOnScroll(again.page, check, BEFORE, "in the app")
     }
   }
 } finally {
   // Waydroid's /sdcard outlasts `pm clear`, so leave no test notes behind.
   await device?.close()
-  adb("shell", "rm", "-f", `"${TYPED_FILE}"`, `"${BEFORE_FILE}"`, `"${TAGGED_FILE}"`, `"${MISSING_FILE}"`, `"${NEW_FILE}"`, `"${MADE_FILE}"`, `"${PLACED_FILE}"`)
+  adb("shell", "rm", "-f", `"${TYPED_FILE}"`, `"${BEFORE_FILE}"`, `"${TAGGED_FILE}"`, `"${MISSING_FILE}"`, `"${NEW_FILE}"`, `"${MADE_FILE}"`, `"${PLACED_FILE}"`, `"${LONG_FILE}"`)
   // Today's note, which the shortcut wrote, and its folder if nothing else is in it.
   adb("shell", "sh", "-c", `'rm -f "${NOTE}" "${todaysFile}"; rmdir /sdcard/nib/notes/Daily 2>/dev/null; true'`)
 }

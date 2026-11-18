@@ -33,7 +33,9 @@ point: everything else is kept small and out of its way.
   buttons for the keys a phone does not have: the ways to another note
   and find in the note along the top, and the marks, a link, indent and
   outdent, a heading, a list item and a checkbox, a link to an address,
-  the date and time, undo and redo on top of the keyboard.
+  the date and time, undo and redo on top of the keyboard. The bar along
+  the top slides away while a note is scrolled down, and back on scrolling
+  up.
 
 <p>
   <img src="docs/palette.png" width="49%" alt="The palette, matching three notes under Kitchen and offering to make a new one">

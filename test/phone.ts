@@ -1025,3 +1025,132 @@ export const composedKeyBar = async (page: Page, check: Check, name: string, whe
     `${await text()}${open ? ", the list open" : ""}`,
   )
 }
+
+/**
+ * Drags a finger `down` pixels up the screen, which scrolls the page down,
+ * and lifts it without a fling: negative drags it down again. Over CDP, as
+ * `tap` is, for the same reason.
+ */
+const swipe = async (page: Page, down: number) => {
+  const cdp = await page.context().newCDPSession(page)
+  try {
+    const { width, height } = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))
+    const x = Math.round(width / 2)
+    // From a third of the way down for a scroll down, two thirds for one up,
+    // so the drag stays on the screen either way.
+    const from = Math.round(down > 0 ? (height * 2) / 3 : height / 3)
+    const steps = Math.max(4, Math.ceil(Math.abs(down) / 20))
+    const at = (y: number) => [{ x, y }]
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: at(from) })
+    for (let i = 1; i <= steps; i++) {
+      await cdp.send("Input.dispatchTouchEvent", { type: "touchMove", touchPoints: at(from - (down * i) / steps) })
+      await page.waitForTimeout(16)
+    }
+    // Held still before lifting, so the scroll stops where the finger did.
+    await page.waitForTimeout(200)
+    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+  } finally {
+    await cdp.detach()
+  }
+  // The bar's slide, and the scroll's last events.
+  await page.waitForTimeout(500)
+}
+
+/**
+ * The path bar goes while a long note is scrolled down and comes back as it
+ * is scrolled up, and a note opened shows it whatever was scrolled before.
+ * A note of more than a few screens is showing at its top; `other` is
+ * another note in the vault, which this leaves showing.
+ */
+export const pathBarAwayOnScroll = async (page: Page, check: Check, other: string, where: string) => {
+  // The middle of the bar where it shows, below any status bar.
+  let middle = -1
+  const bars = () =>
+    page.evaluate((at) => {
+      const bar = document.querySelector("#note-path")!.getBoundingClientRect()
+      const toggle = document.querySelector("#sidebar-toggle")!.getBoundingClientRect()
+      const y = at < 0 ? bar.top + bar.height / 2 : at
+      // What a finger lands on at the bar's place: the bar, or the note.
+      const there = document.elementFromPoint(innerWidth / 2, y)
+      return {
+        middle: y,
+        y: Math.round(scrollY),
+        bar: Math.round(bar.bottom),
+        toggle: Math.round(toggle.bottom),
+        onBar: !!there?.closest("#note-path"),
+      }
+    }, middle)
+  const showing = (b: Awaited<ReturnType<typeof bars>>) => b.bar > 0 && b.toggle > 0
+  const gone = (b: Awaited<ReturnType<typeof bars>>) => b.bar <= 0 && b.toggle <= 0
+
+  await page.evaluate(() => {
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    scrollTo(0, 0)
+  })
+  await page.waitForTimeout(300)
+  const top = await bars()
+  middle = top.middle
+  check(
+    top.y === 0 && showing(top) && top.onBar,
+    `${where}, the path bar shows at the top of a long note`,
+    JSON.stringify(top),
+  )
+
+  // As nib does to put a note back where it was left.
+  await page.evaluate(() => scrollTo(0, 600))
+  await page.waitForTimeout(500)
+  const put = await bars()
+  await page.evaluate(() => scrollTo(0, 0))
+  await page.waitForTimeout(300)
+  check(
+    put.y > 300 && showing(put),
+    `${where}, and stays when the page is moved there by nib rather than a finger`,
+    JSON.stringify(put),
+  )
+
+  // A tap on the bar, as on a key above the keyboard, and the page moved by
+  // nib right after it, as an Undo or a typed key does.
+  await page.evaluate(() => {
+    const bar = document.querySelector("#note-path")!
+    bar.dispatchEvent(new Event("touchstart", { bubbles: true }))
+    bar.dispatchEvent(new Event("touchend", { bubbles: true }))
+    scrollTo(0, 600)
+  })
+  await page.waitForTimeout(500)
+  const tapped = await bars()
+  await page.evaluate(() => scrollTo(0, 0))
+  await page.waitForTimeout(300)
+  check(
+    tapped.y > 300 && showing(tapped),
+    `${where}, and stays when nib moves the page just after a tap on a button`,
+    JSON.stringify(tapped),
+  )
+
+  await swipe(page, 500)
+  const scrolled = await bars()
+  check(
+    scrolled.y > 250 && gone(scrolled) && !scrolled.onBar,
+    `${where}, scrolling the note down puts the path bar and the tree's button away`,
+    JSON.stringify(scrolled),
+  )
+
+  await swipe(page, -120)
+  const back = await bars()
+  check(
+    back.y > 100 && back.y < scrolled.y && showing(back),
+    `${where}, and scrolling up a little brings them back, still far from the top`,
+    JSON.stringify(back),
+  )
+
+  await swipe(page, 300)
+  const again = await bars()
+  await page.evaluate((path) => (location.hash = encodeURIComponent(`${path}.md`)), other)
+  await shown(page, `${other}.md`)
+  await page.waitForTimeout(500)
+  const opened = await bars()
+  check(
+    gone(again) && showing(opened),
+    `${where}, and another note opened shows the path bar again`,
+    JSON.stringify({ again, opened }),
+  )
+}
