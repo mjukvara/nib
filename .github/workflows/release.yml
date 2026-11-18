@@ -1,15 +1,20 @@
 # The desktop packages and the phone's APK, on a version tag such as v0.2.0,
 # attached to a GitHub Release of that name. The version comes from the tag,
-# not from the 0.1.0 in tauri.conf.json, package.json and Cargo.toml, so
-# releasing is pushing a tag and nothing has to be bumped first. The APK is
+# not from the 0.1.0 in tauri.conf.json and Cargo.toml, so releasing is
+# pushing a tag and nothing has to be bumped first. The APK is
 # signed with nib's release keystore, in the ANDROID_RELEASE_KEYSTORE and
 # ANDROID_RELEASE_KEYSTORE_PASSWORD secrets, not with the debug one apk.yml
 # signs with, so it does not install over an APK from apk.yml.
+#
+# Started by hand instead (workflow_dispatch, on any branch), it does all of
+# that but the release: the same build and signing with the version in
+# tauri.conf.json, to check the packaging before a tag, with nothing published.
 name: release
 
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
 
 # To create the release and upload its files.
 permissions:
@@ -20,18 +25,26 @@ jobs:
     runs-on: ops
     timeout-minutes: 60
     steps:
+      - uses: actions/checkout@v7
       # Only plain versions: Tauri wants semver, and an rpm's version cannot
-      # hold the dash of a pre-release.
+      # hold the dash of a pre-release. A run started by hand has no tag and
+      # takes the version in tauri.conf.json, which keeps the APK's versionCode
+      # above zero, as Android requires.
       - name: version
         run: |
-          version=${GITHUB_REF_NAME#v}
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            version=${GITHUB_REF_NAME#v}
+          else
+            version=$(jq -r .version src-tauri/tauri.conf.json)
+          fi
           if ! echo "$version" | grep -Eqx '[0-9]+\.[0-9]+\.[0-9]+'; then
-            echo "::error::$GITHUB_REF_NAME is not v<major>.<minor>.<patch>"
+            echo "::error::$version is not <major>.<minor>.<patch>"
             exit 1
           fi
           echo "VERSION=$version" >> "$GITHUB_ENV"
       # Before anything is built: a release never ships an unsigned APK, or
-      # one signed with another key.
+      # one signed with another key. A run started by hand needs them too,
+      # since whether they are set and right is part of what it checks.
       - name: keystore
         env:
           ANDROID_RELEASE_KEYSTORE: ${{ secrets.ANDROID_RELEASE_KEYSTORE }}
@@ -41,7 +54,6 @@ jobs:
             echo "::error::the ANDROID_RELEASE_KEYSTORE and ANDROID_RELEASE_KEYSTORE_PASSWORD secrets are not set"
             exit 1
           fi
-      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.3.13
@@ -75,9 +87,18 @@ jobs:
             --ks-key-alias nib \
             --out "nib_${VERSION}_aarch64.apk" "$RUNNER_TEMP/aligned.apk"
           rm -f "$RUNNER_TEMP/release.keystore" "$RUNNER_TEMP/aligned.apk" nib_*.apk.idsig
+      # Every file the release would hold, by the name it gets there, so a
+      # run started by hand fails where a tag's would.
+      - name: files
+        run: |
+          bundle=src-tauri/target/release/bundle
+          files="$bundle/deb/nib_${VERSION}_amd64.deb $bundle/rpm/nib-$VERSION-1.x86_64.rpm nib_${VERSION}_aarch64.apk"
+          ls -l $files
+          echo "FILES=$files" >> "$GITHUB_ENV"
       # Through the REST API with curl and jq, which the runner has, rather
-      # than gh, which it does not.
+      # than gh, which it does not. Only for a tag.
       - name: release
+        if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -94,9 +115,7 @@ jobs:
             api -X POST --data @- "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases")
           id=$(echo "$release" | jq -r .id)
           upload=$(echo "$release" | jq -r '.upload_url | sub("\\{.*"; "")')
-          bundle=src-tauri/target/release/bundle
-          for file in "$bundle"/deb/nib_"$VERSION"_amd64.deb "$bundle"/rpm/nib-"$VERSION"-1.x86_64.rpm \
-              nib_"$VERSION"_aarch64.apk; do
+          for file in $FILES; do
             api -X POST -H 'Content-Type: application/octet-stream' --data-binary @"$file" \
               "$upload?name=$(basename "$file")" >/dev/null
           done

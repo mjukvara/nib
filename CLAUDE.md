@@ -151,6 +151,9 @@ alias `nib`, from the `ANDROID_RELEASE_KEYSTORE` (base64) and
 `ANDROID_RELEASE_KEYSTORE_PASSWORD` secrets; without them the workflow fails
 before building anything. That key is not the debug one, so a released APK
 and one from `apk.yml` or a build here do not install over each other.
+Started by hand (`gh workflow run release.yml --ref next`), it builds and
+signs the same way with the version in `tauri.conf.json` and creates no
+release, which checks the packaging and the keystore secrets before a tag.
 Agents may change the workflow but never push a tag.
 
 ## Watching the vault
