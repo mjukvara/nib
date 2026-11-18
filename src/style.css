@@ -828,6 +828,10 @@ body.nib-with-path.nib-with-tabs {
   user-select: none;
 }
 .nib-path-button:active { background: var(--code-bg); color: var(--fg); }
+/* Under a desktop's pointer, say the button is one before it is pressed. */
+@media (hover: hover) {
+  .nib-path-actions.is-desktop .nib-path-button:hover:not(:disabled) { color: var(--fg); }
+}
 .nib-path-button:disabled { opacity: 0.35; cursor: default; }
 .nib-path-button:disabled:active { background: transparent; color: var(--muted); }
 .nib-path-button.is-bold { font-weight: 700; }

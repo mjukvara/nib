@@ -15,7 +15,8 @@ import { tabCounter } from "./overview"
  * that are otherwise only a keyboard shortcut and so not there at all:
  * today's note, the palette, search, find in the note, and the count of
  * open notes that stands in for the tab strip (`overview.ts`). The keys for
- * typing, the marks and undo, are on the keyboard instead (`keybar.ts`).
+ * typing, the marks and undo, are on the keyboard instead (`keybar.ts`). On
+ * a desktop it carries today's note only.
  */
 
 interface Options {
@@ -121,12 +122,21 @@ export function mountPath(options: Options) {
   modified.hidden = true
   bar.replaceChildren(crumbs, modified)
 
-  // Only where there is no key to press instead. On a desktop these would
-  // be more things on screen that the keyboard already does better.
-  if (!android) return
-
   const actions = document.createElement("div")
   actions.className = "nib-path-actions"
+  bar.append(actions)
+
+  // On a desktop, today's note alone: it is a place to go first thing, and
+  // the button says it is there to someone who has not learnt the key. The
+  // rest are more things on screen that the keyboard already does better.
+  if (!android) {
+    const daily = iconButton("daily", "Today's note", options.onDaily)
+    daily.title = "Today's note (Mod-D)"
+    actions.classList.add("is-desktop")
+    actions.append(daily)
+    return
+  }
+
   actions.append(
     iconButton("daily", "Today's note", options.onDaily),
     iconButton("palette", "Open a note", options.onPalette),
@@ -134,7 +144,6 @@ export function mountPath(options: Options) {
     iconButton("find", "Find in the note", options.onFind),
     tabCounter(),
   )
-  bar.append(actions)
 }
 
 function crumb(label: string, folder: string | null): HTMLElement {

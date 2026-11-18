@@ -77,7 +77,8 @@ named off the local clock so the day either side of midnight is the day you
 are in rather than UTC's. It is written the moment it is opened, empty, and
 the second press of a day is a way back to it rather than a way to blank it.
 There is no template: a template is a setting, and a vault is no place to
-keep settings.
+keep settings. The calendar button at the right end of the path bar opens
+it too, on the desktop as on a phone.
 
 Above the tree is a field that filters it. It matches the way the palette
 does -- a fuzzy match on the note's path -- but answers with a tree rather

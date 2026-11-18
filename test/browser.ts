@@ -3562,6 +3562,39 @@ try {
     "pressing it again opens the same note rather than writing over it",
     JSON.stringify(readFileSync(dailyFile, "utf8")),
   )
+
+  // The desktop has the one button on the path bar for it, and none of the
+  // phone's others, which are keys here.
+  const pathButtons = () =>
+    page.locator("#note-path .nib-path-button").evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")))
+  check(
+    JSON.stringify(await pathButtons()) === JSON.stringify(["Today's note"]),
+    "on a desktop the path bar has a button for today's note, and only that",
+    JSON.stringify(await pathButtons()),
+  )
+  await openSwitcher()
+  await page.keyboard.type("TODO")
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(900)
+  const tabsBefore = await page.locator(".nib-tab").count()
+  await page.locator(`#note-path .nib-path-button[aria-label="Today's note"]`).click()
+  await page.waitForTimeout(900)
+  check(
+    decodeURIComponent(page.url().split("#")[1] ?? "") === `Daily/${TODAY}.md` &&
+      (await page.evaluate(() => (window as any).__view.state.doc.toString())) === "what happened today",
+    "clicking it opens today's note as it was",
+    page.url().split("#")[1] ?? "",
+  )
+  check(
+    (await page.locator(".nib-tab").count()) === tabsBefore,
+    "in the tab that was showing, as Mod-D does",
+    `${tabsBefore} -> ${await page.locator(".nib-tab").count()}`,
+  )
+  check(
+    await page.evaluate(() => document.activeElement?.closest(".cm-editor") !== null),
+    "with the cursor in the note, ready to type",
+    await page.evaluate(() => document.activeElement?.className ?? ""),
+  )
 } finally {
   clearDaily()
 }

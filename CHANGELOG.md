@@ -7,6 +7,8 @@ line along.
 
 ## 2026-11-18
 
+- On the desktop, the path bar has a button for today's note at its right
+  end, the same as `Mod-D`. The phone's other buttons stay on the phone.
 - `Mod-click` on a note in the tree opens it in a new tab, as on a link,
   so a touchpad without a middle button can. Notes are selected with
   `Alt-click` instead, and `Shift-click` still takes a range.
