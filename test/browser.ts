@@ -27,6 +27,7 @@ import { seed, vault } from "../server/vault.ts"
 import { imagePath } from "../src/image.ts"
 import { tagsIn } from "../src/tags.ts"
 import {
+  composedKeyBar,
   composedLinkLists,
   composedTagLists,
   findInNote,
@@ -4590,6 +4591,7 @@ try {
   // As `check:android` types a link in the app too.
   await composedLinkLists(app, check, "TODO", "on a phone")
   await composedTagLists(app, check, "phonecomposed", FORMAT, "on a phone")
+  await composedKeyBar(app, check, "TODO", "on a phone")
 
   // A link to another note, which is two brackets to type and then a name
   // to pick from the list.

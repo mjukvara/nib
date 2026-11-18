@@ -769,3 +769,136 @@ export const composedTagLists = async (page: Page, check: Check, tag: string, no
     cleared || `${await text()}${open ? ", the palette open" : ""}`,
   )
 }
+
+/**
+ * The bar on the keyboard with words typed as the phone's keyboard types
+ * them: undo and redo take back and put back words the keyboard committed,
+ * a mark put down with nothing selected takes the words composed after it,
+ * and the link button's brackets offer the notes to link to while a name is
+ * composed in them, the cursor in the note all along. Every button is tapped
+ * with no word composing, as after a space: a tap while a word is still
+ * composing changes the text under the keyboard's composition, which is
+ * where *Later*'s mangled link pick comes from too. `name` is a note in the
+ * vault whose first three letters start no word in the note. It is typed on
+ * a line of its own after the cursor's, for the reason `keyBarMarksSelection`
+ * gives, with the tree closed, and the note is left as it was found. Keep
+ * `name` short: the cleanup selects the line with Shift-Home, which goes to
+ * the start of the line on the screen, so it works only while the line fits
+ * on one line of the screen.
+ */
+export const composedKeyBar = async (page: Page, check: Check, name: string, where: string) => {
+  const bar = page.locator("#keybar")
+  const text = async () => (await page.locator(".cm-line").allInnerTexts()).join("\n")
+  const line = () =>
+    page.evaluate(() => {
+      const node = getSelection()?.focusNode
+      const element = node instanceof Element ? node : node?.parentElement
+      return (element?.closest(".cm-line") as HTMLElement | null)?.innerText ?? ""
+    })
+  const settle = () => page.waitForTimeout(300)
+  const failed = (e: Error) => e.message.split("\n")[0]
+  const press = (label: string) =>
+    tap(page, bar.locator(`[aria-label="${label}"]`))
+      .then(settle)
+      .then(() => "", failed)
+  const state = async () => `${await line()}, focused: ${await focusedOn(page)}`
+  // An empty line is drawn with a line break in it.
+  const inNote = async (want: string) =>
+    (await line()).replace(/\n$/, "") === want && (await focusedOn(page)) === "the note"
+  // Ends a word left composing as leaving the note ends it, which keeps the
+  // text, and puts the cursor back at the end of the line typed. The line is
+  // found by its first words, since the marks are drawn only while the
+  // cursor touches them.
+  const endComposing = async () => {
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    await settle()
+    await tap(page, page.locator(".cm-line", { hasText: "more words" }), 0.95)
+    await settle()
+    await page.keyboard.press("End")
+    await settle()
+  }
+  // Failing here fails the check, not the suite, and says where it stopped.
+  const typed = await (async () => {
+    if (!(await page.evaluate(() => document.querySelector<HTMLElement>("#sidebar")?.hidden ?? true))) {
+      await tap(page, page.locator("#sidebar-toggle"))
+      await settle()
+    }
+    if ((await focusedOn(page)) !== "the note") await tap(page, page.locator(".cm-line").first())
+    await bar.waitFor({ timeout: 10_000 })
+    const before = await text()
+    await page.keyboard.press("End")
+    await page.keyboard.press("Enter")
+    // Past the time CodeMirror joins changes into one undo step, so the
+    // line break is a step of its own and the undo takes only the words.
+    await page.waitForTimeout(700)
+    await composeText(page, "more words ")
+    await settle()
+    return before
+  })().then(
+    (before) => ({ before, error: "" }),
+    (e: Error) => ({ before: "", error: failed(e) }),
+  )
+  const label = `${where}, words the phone's keyboard committed reach the note, the bar's undo enabled`
+  if (typed.error) return check(false, label, typed.error)
+  check((await line()) === "more words " && !(await bar.locator('[aria-label="Undo"]').isDisabled()), label, await state())
+  const undone = await press("Undo")
+  check(!undone && (await inNote("")), `${where}, and the bar's undo takes them back, the cursor still in the note`, undone || (await state()))
+  const redone = await press("Redo")
+  check(
+    !redone && (await inNote("more words ")),
+    `${where}, and its redo puts them back, the cursor still in the note`,
+    redone || (await state()),
+  )
+
+  const italic = await press("Italic")
+  if (!italic) await composeText(page, "so far")
+  await settle()
+  check(
+    !italic && (await inNote("more words *so far*")),
+    `${where}, a mark with nothing selected takes the words composed after it`,
+    italic || (await state()),
+  )
+  await endComposing()
+
+  // The brackets offer every note at first, so what counts is the list
+  // narrowed to the letters composed. CodeMirror narrows a list already open
+  // itself, without asking `completeWikiLink` again, so this does not cover
+  // the source while composing; `composedLinkLists` does.
+  const start = name.slice(0, 3).toLowerCase()
+  const narrowed = (names: string[]) => names.length > 0 && names.every((n) => n.toLowerCase().includes(start))
+  const linked = await press("Link to a note")
+  if (!linked) {
+    await composeText(page, name.slice(0, 3))
+    await page
+      .waitForFunction(
+        (s) => {
+          const names = [...document.querySelectorAll(".cm-tooltip-autocomplete li")].map((li) => li.textContent ?? "")
+          return names.length > 0 && names.every((n) => n.toLowerCase().includes(s))
+        },
+        start,
+        { timeout: 5000 },
+      )
+      .catch(() => {})
+  }
+  const names = await page.locator(".cm-tooltip-autocomplete li").allTextContents()
+  check(
+    !linked && narrowed(names) && names.includes(name) && (await focusedOn(page)) === "the note",
+    `${where}, and the link button's brackets offer the notes named by the letters composed in them`,
+    linked || `${await line()}: ${names.slice(0, 5).join(", ")}, focused: ${await focusedOn(page)}`,
+  )
+  await page.keyboard.press("Escape")
+  await endComposing()
+
+  // The line typed, and the line break before it, selected from its end,
+  // where the cursor hides the italic's marks, so they cannot be counted.
+  await page.keyboard.press("Shift+Home")
+  await page.keyboard.press("Shift+ArrowLeft")
+  await page.keyboard.press("Backspace")
+  await settle()
+  const open = (await page.locator(".cm-tooltip-autocomplete").count()) > 0
+  check(
+    !open && (await text()) === typed.before,
+    `${where}, and the note is left as it was found, the list closed`,
+    `${await text()}${open ? ", the list open" : ""}`,
+  )
+}

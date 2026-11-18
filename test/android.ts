@@ -20,6 +20,7 @@ import { createConnection } from "node:net"
 import { tmpdir } from "node:os"
 import { _android, type AndroidDevice } from "playwright"
 import {
+  composedKeyBar,
   composedLinkLists,
   composedTagLists,
   findInNote,
@@ -385,6 +386,7 @@ try {
       await findInNote(again.page, check, "i", "in the app")
       await composedLinkLists(again.page, check, TYPED, "in the app")
       await composedTagLists(again.page, check, "appcomposed", todaysNote, "in the app")
+      await composedKeyBar(again.page, check, TYPED, "in the app")
     }
   }
 } finally {
