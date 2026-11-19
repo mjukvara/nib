@@ -263,6 +263,31 @@ export const tappedMissingLinkIsWritten = async (page: Page, check: Check, name:
 }
 
 /**
+ * Taps the tree's New note button, opening the tree first if it is closed,
+ * as on a phone. Under load the tree can be redrawn, or closed again by the
+ * note taking the focus late, between finding the button and tapping it, so
+ * a tap that found nothing to tap, and so did nothing, is tried again, up to
+ * three times. Fails with what it found the last time.
+ */
+const tapNewNote = async (page: Page) => {
+  const button = page.locator('.nib-tree-tool[aria-label^="New note"]')
+  let last = ""
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const closed = await page.evaluate(() => document.querySelector<HTMLElement>("#sidebar")?.hidden ?? true)
+    if (closed) await tap(page, page.locator("#sidebar-toggle"))
+    try {
+      await button.waitFor({ timeout: 10_000 })
+      return await tap(page, button)
+    } catch (e) {
+      const tree = await page.evaluate(() => (document.querySelector<HTMLElement>("#sidebar")?.hidden ? "closed" : "open"))
+      last = `${(e as Error).message.split("\n")[0]} (tree ${tree}, try ${attempt + 1})`
+      await page.waitForTimeout(300)
+    }
+  }
+  throw new Error(last)
+}
+
+/**
  * A note made with the tree's New note button is opened to be written, so the
  * cursor goes into it and the keyboard comes up. `name` is not in the vault;
  * the note is made in the folder of the note showing. The tree is opened first
@@ -272,12 +297,8 @@ export const tappedMissingLinkIsWritten = async (page: Page, check: Check, name:
 export const newFromTreeIsWritten = async (page: Page, check: Check, name: string, where: string) => {
   const label = `${where}, a new note made in the tree is typed into`
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-  const button = page.locator('.nib-tree-tool[aria-label^="New note"]')
   // Failing here fails the check, not the suite, and says where it stopped.
-  const closed = await page.evaluate(() => document.querySelector<HTMLElement>("#sidebar")?.hidden ?? true)
-  const made = await (closed ? tap(page, page.locator("#sidebar-toggle")) : Promise.resolve())
-    .then(() => button.waitFor({ timeout: 10_000 }))
-    .then(() => tap(page, button))
+  const made = await tapNewNote(page)
     .then(() => page.waitForSelector(".nib-ask-field:focus", { timeout: 10_000 }))
     .then(() => page.keyboard.type(name))
     .then(() => page.keyboard.press("Enter"))
@@ -299,13 +320,10 @@ export const newFromTreeIsWritten = async (page: Page, check: Check, name: strin
 export const newInChosenFolder = async (page: Page, check: Check, name: string, folder: string, where: string) => {
   const label = `${where}, a new note goes in the folder tapped for it`
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-  const button = page.locator('.nib-tree-tool[aria-label^="New note"]')
   const closed = await page.evaluate(() => document.querySelector<HTMLElement>("#sidebar")?.hidden ?? true)
   const row = page.locator(".nib-switcher-item", { hasText: new RegExp(`^${folder}$`) })
   let asked = ""
-  const made = await (closed ? tap(page, page.locator("#sidebar-toggle")) : Promise.resolve())
-    .then(() => button.waitFor({ timeout: 10_000 }))
-    .then(() => tap(page, button))
+  const made = await tapNewNote(page)
     .then(() => page.waitForSelector(".nib-ask-field:focus", { timeout: 10_000 }))
     .then(() => page.keyboard.type(name))
     .then(() => tap(page, page.locator(".nib-ask-where")))
