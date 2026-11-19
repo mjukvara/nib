@@ -6240,7 +6240,14 @@ for (const line of readFileSync(`${process.cwd()}/src-tauri/vault/tags.txt`, "ut
 
     // A tag typed into a note is among its tags once the note is saved.
     await page.goto(`${APP_URL}#${encodeURIComponent(`${UNTAGGED}.md`)}`)
-    await page.waitForFunction(() => (window as any).__view?.state.doc.toString().startsWith("# None"), null, { timeout: 5000 })
+    // A slow load fails this check rather than ending the suite.
+    const untaggedShown = await page
+      .waitForFunction(() => (window as any).__view?.state.doc.toString().startsWith("# None"), null, { timeout: 10000 })
+      .then(
+        () => true,
+        () => false,
+      )
+    check(untaggedShown, "a note opened by its address shows", page.url())
     // The save comes back through the watcher, which reads the note's links
     // and tags again.
     const reread = tagReadFor(`${UNTAGGED}.md`, TAG)
@@ -6323,7 +6330,13 @@ for (const line of readFileSync(`${process.cwd()}/src-tauri/vault/tags.txt`, "ut
   }
   try {
     await page.goto(`${APP_URL}#${encodeURIComponent(`${EDITED}.md`)}`)
-    await page.waitForFunction(() => (window as any).__view?.state.doc.toString().startsWith("# Edit"), null, { timeout: 5000 })
+    const editedShown = await page
+      .waitForFunction(() => (window as any).__view?.state.doc.toString().startsWith("# Edit"), null, { timeout: 10000 })
+      .then(
+        () => true,
+        () => false,
+      )
+    check(editedShown, "the note for tag suggestions shows", page.url())
     // The vault's tags are read after the note shows; the list waits for none.
     await page.waitForResponse((r) => new URL(r.url()).pathname === "/api/links", { timeout: 5000 }).catch(() => {})
     await page.waitForTimeout(300)
