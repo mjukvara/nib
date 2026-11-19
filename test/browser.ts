@@ -6082,11 +6082,22 @@ try {
     await route.continue()
   })
   await picked("note:Other ideas.md")
-  await app.waitForFunction(() => decodeURIComponent(location.hash.slice(1)) === "Other ideas.md", null, { timeout: 5000 }).catch(() => {})
+  // The address changes before the note is read and shown, and showing it
+  // ends by writing its name to the status line. Wait for that too, or it
+  // can land on top of what the next shortcut says.
+  const shown = await app
+    .waitForFunction(
+      () =>
+        decodeURIComponent(location.hash.slice(1)) === "Other ideas.md" &&
+        document.querySelector("#status")?.textContent === "Other ideas.md",
+      null,
+      { timeout: 10000 },
+    )
+    .then(() => true, () => false)
   check(
-    decodeURIComponent(app.url().split("#")[1] ?? "") === "Other ideas.md",
+    shown,
     "a pinned note's shortcut opens that note, without waiting for a walk of the vault",
-    app.url(),
+    `${app.url()} ${await app.locator("#status").textContent()}`,
   )
   holding = false
   release()
