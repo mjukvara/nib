@@ -30,3 +30,8 @@ reason = "zbus_names is unmaintained, with no known vulnerability. It comes with
 id = "RUSTSEC-2026-0372"
 ignoreUntil = 2027-02-03
 reason = "zvariant_derive is unmaintained, with no known vulnerability. It comes with zbus 5, through tauri-plugin-opener"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+ignoreUntil = 2027-02-19
+reason = "chrono is unmaintained, with no known vulnerability. It is in the lockfile only as an optional dependency of serde_with, through tauri-utils, and no build of nib compiles it"
