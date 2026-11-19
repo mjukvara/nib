@@ -29,6 +29,16 @@ jobs:
           bun-version: 1.3.13
       - run: bun install --frozen-lockfile
       - run: bun run check
+      # Renovate writes `bun.lock` with the Bun its constraint names. A newer
+      # one writes a lockfile this Bun cannot read, and every job fails at
+      # `bun install` (#79), so the two have to move together.
+      - name: Renovate's Bun is the one the workflows install
+        run: |
+          want=$(jq -r .constraints.bun renovate.json)
+          if grep -rhE '^ *bun-version: ' .github/workflows | sed 's/^ *//' |
+            grep -vxF "bun-version: $want"; then
+            exit 1
+          fi
 
   # `check:vault` without bun: the vault has no dependencies and no Tauri, so
   # the runner's own cargo is enough and none of Tauri's system libraries are
