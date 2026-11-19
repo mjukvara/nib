@@ -1418,6 +1418,26 @@ function showState(state: EditorState) {
     ?.editContext?.reset(view.state)
 }
 
+/**
+ * End what the keyboard is composing, keeping the text, before or after nib
+ * changes the text itself.
+ *
+ * The keyboard's composition covers a range of the EditContext's copy, and
+ * a change nib makes there does not move it: a link picked while `[[TOD`
+ * was composing wrote `[[TODO`, and the space typed next replaced the old
+ * three letters, leaving `[[ O`. Taking the context off the note and
+ * putting it back ends the composition as leaving the note would, without
+ * taking the cursor, and so the keyboard, away. Only where CodeMirror uses
+ * an EditContext, which is on Android.
+ */
+function endComposition(view: EditorView) {
+  const content = view.contentDOM as HTMLElement & { editContext?: unknown }
+  if (!view.compositionStarted || !content.editContext) return
+  const context = content.editContext
+  content.editContext = null
+  content.editContext = context
+}
+
 function buildState(doc: string) {
   return EditorState.create({
     doc,
@@ -1462,6 +1482,8 @@ function buildState(doc: string) {
         // The typing keys are on the keyboard while the note has the
         // cursor. On a desktop there is no such bar and this does nothing.
         if (update.focusChanged) showKeyBar(update.view.hasFocus)
+        // A picked link or tag changes the word the keyboard is composing.
+        if (update.transactions.some((tr) => tr.isUserEvent("input.complete"))) endComposition(update.view)
         // Every transaction, since opening a note replaces the history and
         // is followed by one. Two numbers read, and the buttons are touched
         // only when one of them crosses zero.
@@ -1641,6 +1663,7 @@ async function main() {
   })
   // Only shown while the note has the cursor, which the buttons leave there.
   mountKeyBar({
+    onPress: () => endComposition(view),
     onFormat: (mark: MarkName) => void toggleMark(MARKS[mark])(view),
     onLink: () => void startWikiLink(view),
     // What Tab and Shift-Tab do, list items and all.

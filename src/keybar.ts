@@ -30,6 +30,12 @@ import { iconButton } from "./path"
  */
 
 interface Options {
+  /**
+   * Before any button acts. A button changes the text under the cursor,
+   * where the keyboard may still be composing a word, so this ends that
+   * first and the word is kept as typed.
+   */
+  onPress: () => void
   /** Put a mark on the selection, or take it off again. */
   onFormat: (mark: MarkName) => void
   /** Start a `[[link]]`, which is typing two brackets where there are keys. */
@@ -118,6 +124,15 @@ export function mountKeyBar(options: Options) {
   // focus would close the keyboard the bar sits on, and leave a mark
   // nothing to go on.
   bar.addEventListener("mousedown", (event) => event.preventDefault())
+  // Captured, so it runs before the button's own handler, and only for a
+  // button: a tap between them changes nothing.
+  bar.addEventListener(
+    "click",
+    (event) => {
+      if ((event.target as Element).closest("button")) options.onPress()
+    },
+    true,
+  )
   document.body.append(bar)
 
   addEventListener("nib-keyboard", (event) => {

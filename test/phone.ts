@@ -689,14 +689,46 @@ export const findInNote = async (page: Page, check: Check, needle: string, where
 }
 
 /**
+ * Starts counting the compositions that end on the note's EditContext, and
+ * returns whether one has ended since. False where there is no EditContext.
+ */
+const compositionEnds = async (page: Page) => {
+  const before = await page.evaluate(() => {
+    const w = window as unknown as { __nibCompositionEnds?: number }
+    const context = (document.querySelector(".cm-content") as (HTMLElement & { editContext?: EventTarget }) | null)
+      ?.editContext
+    if (!context) return -1
+    if (w.__nibCompositionEnds === undefined) {
+      w.__nibCompositionEnds = 0
+      context.addEventListener("compositionend", () => w.__nibCompositionEnds!++)
+    }
+    return w.__nibCompositionEnds
+  })
+  return async () =>
+    before >= 0 &&
+    (await page.evaluate(() => (window as unknown as { __nibCompositionEnds: number }).__nibCompositionEnds)) > before
+}
+
+/**
  * Two brackets and the start of a name, typed as the phone's keyboard types
  * them, offer the notes to link to while the name is still being composed,
  * and a tap on one picks it. `name` is a note in the vault whose first three
  * letters start no word in the note. It is typed on a line of its own after
  * the cursor's, for the reason `keyBarMarksSelection` gives, and the note is
  * left as it was found.
+ *
+ * `androidKeyboard` says Android's own keyboard is up, as in `check:android`.
+ * It composes the word at the cursor again once a composition ends, and a
+ * space sent over DevTools, which is not that keyboard, would replace the
+ * word it composes. So the space after the pick is typed only without it.
  */
-export const composedLinkLists = async (page: Page, check: Check, name: string, where: string) => {
+export const composedLinkLists = async (
+  page: Page,
+  check: Check,
+  name: string,
+  where: string,
+  androidKeyboard = false,
+) => {
   const text = async () => (await page.locator(".cm-line").allInnerTexts()).join("\n")
   const line = () =>
     page.evaluate(() => {
@@ -730,6 +762,7 @@ export const composedLinkLists = async (page: Page, check: Check, name: string, 
     typed.error || `${await line()}: ${offered.slice(0, 5).join(", ")}`,
   )
   if (typed.error) return
+  const ended = await compositionEnds(page)
   const picked = await tap(page, option)
     .then(settle)
     .then(() => "", failed)
@@ -738,11 +771,23 @@ export const composedLinkLists = async (page: Page, check: Check, name: string, 
     `${where}, and a tap on one picks it, the cursor still in the note`,
     picked || `${await line()}, focused: ${await focusedOn(page)}`,
   )
+  // The pick changed the word the keyboard was composing, and a keyboard
+  // still composing over its first letters would replace them with the
+  // next word it commits.
+  const over = !picked && (await ended())
+  check(over, `${where}, and the pick ends what the keyboard was composing`, picked || (over ? "" : "it is still composing"))
+  if (!androidKeyboard) {
+    if (!picked) await composeText(page, " ")
+    await settle()
+    check(
+      !picked && (await line()) === `see [[${name} `,
+      `${where}, and a space typed after the pick keeps the link`,
+      picked || (await line()),
+    )
+  }
 
-  // The pick leaves the keyboard composing over the name's first letters,
-  // and keys pressed then are lost, so the composition is ended as leaving
-  // the note ends it, which keeps the text. Then the line typed, and the
-  // line break before it.
+  // Then the line typed, and the line break before it, with the cursor put
+  // back by leaving the note, as it is left when a check fails midway.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
   await settle()
   const cleared = await tap(page, page.locator(".cm-line", { hasText: `see [[${name.slice(0, 3)}` }))
@@ -763,8 +808,15 @@ export const composedLinkLists = async (page: Page, check: Check, name: string, 
  * tag in the vault starts with its first four letters, nor does a word in
  * the note. It is typed on a line of its own after the cursor's, for the
  * reason `keyBarMarksSelection` gives, and the note is left as it was found.
+ * `androidKeyboard` is as for `composedLinkLists`.
  */
-export const composedTagSuggests = async (page: Page, check: Check, tag: string, where: string) => {
+export const composedTagSuggests = async (
+  page: Page,
+  check: Check,
+  tag: string,
+  where: string,
+  androidKeyboard = false,
+) => {
   const text = async () => (await page.locator(".cm-line").allInnerTexts()).join("\n")
   const line = () =>
     page.evaluate(() => {
@@ -799,6 +851,7 @@ export const composedTagSuggests = async (page: Page, check: Check, tag: string,
     typed.error || `${await line()}: ${offered.slice(0, 5).join(", ")}`,
   )
   if (typed.error) return
+  const ended = await compositionEnds(page)
   const picked = await tap(page, option)
     .then(settle)
     .then(() => "", failed)
@@ -807,9 +860,21 @@ export const composedTagSuggests = async (page: Page, check: Check, tag: string,
     `${where}, and a tap on one picks it, the cursor still in the note`,
     picked || `${await line()}, focused: ${await focusedOn(page)}`,
   )
+  // As in `composedLinkLists`.
+  const over = !picked && (await ended())
+  check(over, `${where}, and the pick ends what the keyboard was composing`, picked || (over ? "" : "it is still composing"))
+  if (!androidKeyboard) {
+    if (!picked) await composeText(page, " ")
+    await settle()
+    check(
+      !picked && (await line()) === `see #${tag} `,
+      `${where}, and a space typed after the pick keeps the tag`,
+      picked || (await line()),
+    )
+  }
 
-  // As in `composedLinkLists`: the composition is ended by leaving the
-  // note, then the line typed goes, and the line break before it.
+  // As in `composedLinkLists`: the note is left, then the line typed goes,
+  // and the line break before it.
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
   await settle()
   const cleared = await tap(page, page.locator(".cm-line", { hasText: `see #${start}` }), 0.95)
@@ -916,10 +981,8 @@ export const composedTagLists = async (page: Page, check: Check, tag: string, no
  * them: undo and redo take back and put back words the keyboard committed,
  * a mark put down with nothing selected takes the words composed after it,
  * and the link button's brackets offer the notes to link to while a name is
- * composed in them, the cursor in the note all along. Every button is tapped
- * with no word composing, as after a space: a tap while a word is still
- * composing changes the text under the keyboard's composition, which is
- * where *Later*'s mangled link pick comes from too. `name` is a note in the
+ * composed in them, the cursor in the note all along, and a mark put down
+ * while a word is still composing keeps the word. `name` is a note in the
  * vault whose first three letters start no word in the note. It is typed on
  * a line of its own after the cursor's, for the reason `keyBarMarksSelection`
  * gives, with the tree closed, and the note is left as it was found. Keep
@@ -998,6 +1061,33 @@ export const composedKeyBar = async (page: Page, check: Check, name: string, whe
     !italic && (await inNote("more words *so far*")),
     `${where}, a mark with nothing selected takes the words composed after it`,
     italic || (await state()),
+  )
+  await endComposing()
+
+  // The keyboard is still composing `w` when the bar puts the marks down
+  // after it, and would replace it with the next word it commits. The
+  // italic's marks are not drawn now that the cursor has left them.
+  const bold = await composeText(page, " w").then(() => press("Bold"), failed)
+  if (!bold) await composeText(page, "x ")
+  await settle()
+  check(
+    !bold && (await inNote("more words so far w**x **")),
+    `${where}, and a mark put down while a word is composing keeps the word`,
+    bold || (await state()),
+  )
+  await endComposing()
+
+  // Undo while `y` is composing takes back the space and `y`, a step of
+  // their own after the wait, and the keyboard would put the next word it
+  // commits over where `y` was.
+  await page.waitForTimeout(700)
+  const undo = await composeText(page, " y").then(() => press("Undo"), failed)
+  if (!undo) await composeText(page, "z ")
+  await settle()
+  check(
+    !undo && (await inNote("more words so far w**x **z ")),
+    `${where}, and the bar's undo while a word is composing leaves the next word whole`,
+    undo || (await state()),
   )
   await endComposing()
 

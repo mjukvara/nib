@@ -5,6 +5,13 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-11-19
+
+- On a phone, picking a link or a tag from the list while the keyboard is
+  still composing the name keeps it: the next word typed no longer
+  replaces part of it. Bold, the other buttons on the bar and Undo keep a
+  word that is still being composed in the same way.
+
 ## 2026-11-18
 
 - The first start after an update shows what changed since nib last

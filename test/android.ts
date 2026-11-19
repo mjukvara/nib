@@ -452,9 +452,9 @@ try {
       await keyBarMarksSelection(again.page, check, "in the app")
       // "written earlier today", with the cursor at its end: two of "i".
       await findInNote(again.page, check, "i", "in the app")
-      await composedLinkLists(again.page, check, TYPED, "in the app")
+      await composedLinkLists(again.page, check, TYPED, "in the app", true)
       await composedTagLists(again.page, check, "appcomposed", todaysNote, "in the app")
-      await composedTagSuggests(again.page, check, "android-check-tag", "in the app")
+      await composedTagSuggests(again.page, check, "android-check-tag", "in the app", true)
       await composedKeyBar(again.page, check, TYPED, "in the app")
       adb(...pinned(`${LONG}.md`))
       await again.page.locator(".cm-line", { hasText: "long line 1" }).first().waitFor({ timeout: 20_000 })
