@@ -231,8 +231,30 @@ const offered = ["today", "new", "search"].filter((word) =>
 )
 check(offered.length === 3, "the launcher is offered three shortcuts", offered.join(", "))
 
+/**
+ * The notes the checks write, removed on the way out however that comes, an
+ * interrupt included: Waydroid's /sdcard outlasts `pm clear`, and notes an
+ * interrupted run left there failed the next run's today's-note and new-note
+ * checks. Before `stop`, which may end the session adb reaches them through.
+ */
+const testNotes = new Set<string>()
+const testNote = (name: string) => {
+  const path = `/sdcard/nib/notes/${name}.md`
+  testNotes.add(path)
+  return path
+}
+const removeTestNotes = () => {
+  if (!testNotes.size) return
+  const paths = [...testNotes].map((path) => `"${path}"`).join(" ")
+  // The Daily folder too, if nothing else is in it.
+  const script = `'rm -f ${paths}; rmdir /sdcard/nib/notes/Daily 2>/dev/null; true'`
+  Bun.spawnSync([ADB, "-s", DEVICE, "shell", "sh", "-c", script], { timeout: 10_000 })
+  testNotes.clear()
+}
+process.prependListener("exit", removeTestNotes)
+
 const DAY = adb("shell", "date", "+%F").trim()
-const NOTE = `/sdcard/nib/notes/Daily/${DAY}.md`
+const NOTE = testNote(`Daily/${DAY}`)
 const noteThere = () => Bun.spawnSync([ADB, "-s", DEVICE, "shell", "ls", NOTE]).exitCode === 0
 const appears = (what: string) =>
   waitFor(what, 20, noteThere).then(() => true, () => false)
@@ -260,7 +282,7 @@ check(!onScreen().includes("Type to search"), "in place of the search that was o
 // A note pinned to the home screen: its intent names the note by its path.
 // The launcher's own question, which pins it, is not driven here.
 const PINNED = "pinned check"
-const PINNED_FILE = `/sdcard/nib/notes/${PINNED}.md`
+const PINNED_FILE = testNote(PINNED)
 adb("shell", "sh", "-c", `'echo pinned > "${PINNED_FILE}"'`)
 const pinned = (path: string) => [...SHORTCUT("note"), "--es", `${PACKAGE}.note`, `'${path}'`]
 await sleep(1500)
@@ -292,22 +314,22 @@ check(!onScreen().includes("Create"), "reopening from Recents does not act on th
 // note shows first, so the typed one replaces it in the editor: Android's
 // keyboard once edited the note before, through a stale copy of its text.
 const TYPED = "typed check"
-const TYPED_FILE = `/sdcard/nib/notes/${TYPED}.md`
+const TYPED_FILE = testNote(TYPED)
 const TYPING = "typed on Android"
 const BEFORE = "shown before"
-const BEFORE_FILE = `/sdcard/nib/notes/${BEFORE}.md`
+const BEFORE_FILE = testNote(BEFORE)
 const TAGGED = "tagged check"
-const TAGGED_FILE = `/sdcard/nib/notes/${TAGGED}.md`
+const TAGGED_FILE = testNote(TAGGED)
 const MISSING = "missing check"
-const MISSING_FILE = `/sdcard/nib/notes/${MISSING}.md`
+const MISSING_FILE = testNote(MISSING)
 const NEW = "new check"
-const NEW_FILE = `/sdcard/nib/notes/${NEW}.md`
+const NEW_FILE = testNote(NEW)
 const MADE = "palette check"
-const MADE_FILE = `/sdcard/nib/notes/${MADE}.md`
+const MADE_FILE = testNote(MADE)
 const PLACED = "placed check"
-const PLACED_FILE = `/sdcard/nib/notes/Daily/${PLACED}.md`
+const PLACED_FILE = testNote(`Daily/${PLACED}`)
 const LONG = "long check"
-const LONG_FILE = `/sdcard/nib/notes/${LONG}.md`
+const LONG_FILE = testNote(LONG)
 adb("shell", "sh", "-c", `'echo first line > "${TYPED_FILE}"'`)
 adb("shell", "sh", "-c", `'echo "SHOWN BEFORE THE TYPED NOTE, see [[${TYPED}]] and [[${MISSING}]]" > "${BEFORE_FILE}"'`)
 adb("shell", "sh", "-c", `'echo "tagged #android-check-tag" > "${TAGGED_FILE}"'`)
@@ -496,7 +518,7 @@ try {
       // The device's midnight may have passed since DAY was read; the check
       // reads the day when it runs, so that day's note has to be there too.
       const todaysNote = `Daily/${adb("shell", "date", "+%F").trim()}`
-      todaysFile = `/sdcard/nib/notes/${todaysNote}.md`
+      todaysFile = testNote(todaysNote)
       adb("shell", "sh", "-c", `'[ -e "${todaysFile}" ] || echo written earlier today > "${todaysFile}"'`)
       await todaysNoteIsWritten(again.page, check, "in the app")
       // Today's note has the cursor now, and nothing typed into it yet.
@@ -523,11 +545,8 @@ try {
     }
   }
 } finally {
-  // Waydroid's /sdcard outlasts `pm clear`, so leave no test notes behind.
   await device?.close()
-  adb("shell", "rm", "-f", `"${TYPED_FILE}"`, `"${BEFORE_FILE}"`, `"${TAGGED_FILE}"`, `"${MISSING_FILE}"`, `"${NEW_FILE}"`, `"${MADE_FILE}"`, `"${PLACED_FILE}"`, `"${LONG_FILE}"`)
-  // Today's note, which the shortcut wrote, and its folder if nothing else is in it.
-  adb("shell", "sh", "-c", `'rm -f "${NOTE}" "${todaysFile}"; rmdir /sdcard/nib/notes/Daily 2>/dev/null; true'`)
+  removeTestNotes()
 }
 
 Bun.spawnSync([ADB, "-s", DEVICE, "shell", "rm", "-f", UI_DUMP])
