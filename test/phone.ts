@@ -1012,11 +1012,24 @@ export const composedKeyBar = async (page: Page, check: Check, name: string, whe
   // Ends a word left composing as leaving the note ends it, which keeps the
   // text, and puts the cursor back at the end of the line typed. The line is
   // found by its first words, since the marks are drawn only while the
-  // cursor touches them.
+  // cursor touches them. When the line is not found, as when the words came
+  // out doubled, the cursor is left outside the note, so the steps after it
+  // fail their checks with why instead of typing into the wrong place. The
+  // cursor goes back into the note at its first line, so the checks after
+  // these find the keyboard bar up, as they would have.
+  let lost = ""
   const endComposing = async () => {
+    if (lost) return
     await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
     await settle()
-    await tap(page, page.locator(".cm-line", { hasText: "more words" }), 0.95)
+    lost = await tap(page, page.locator(".cm-line", { hasText: "more words" }), 0.95).then(
+      () => "",
+      (e: Error) => `the cursor was not put back: ${failed(e)}`,
+    )
+    if (lost) {
+      await tap(page, page.locator(".cm-line").first()).catch(() => {})
+      return await settle()
+    }
     await settle()
     await page.keyboard.press("End")
     await settle()
@@ -1067,7 +1080,7 @@ export const composedKeyBar = async (page: Page, check: Check, name: string, whe
   // The keyboard is still composing `w` when the bar puts the marks down
   // after it, and would replace it with the next word it commits. The
   // italic's marks are not drawn now that the cursor has left them.
-  const bold = await composeText(page, " w").then(() => press("Bold"), failed)
+  const bold = lost || (await composeText(page, " w").then(() => press("Bold"), failed))
   if (!bold) await composeText(page, "x ")
   await settle()
   check(
@@ -1081,7 +1094,7 @@ export const composedKeyBar = async (page: Page, check: Check, name: string, whe
   // their own after the wait, and the keyboard would put the next word it
   // commits over where `y` was.
   await page.waitForTimeout(700)
-  const undo = await composeText(page, " y").then(() => press("Undo"), failed)
+  const undo = lost || (await composeText(page, " y").then(() => press("Undo"), failed))
   if (!undo) await composeText(page, "z ")
   await settle()
   check(
@@ -1097,7 +1110,7 @@ export const composedKeyBar = async (page: Page, check: Check, name: string, whe
   // the source while composing; `composedLinkLists` does.
   const start = name.slice(0, 3).toLowerCase()
   const narrowed = (names: string[]) => names.length > 0 && names.every((n) => n.toLowerCase().includes(start))
-  const linked = await press("Link to a note")
+  const linked = lost || (await press("Link to a note"))
   if (!linked) {
     await composeText(page, name.slice(0, 3))
     await page
@@ -1122,15 +1135,17 @@ export const composedKeyBar = async (page: Page, check: Check, name: string, whe
 
   // The line typed, and the line break before it, selected from its end,
   // where the cursor hides the italic's marks, so they cannot be counted.
-  await page.keyboard.press("Shift+Home")
-  await page.keyboard.press("Shift+ArrowLeft")
-  await page.keyboard.press("Backspace")
-  await settle()
+  if (!lost) {
+    await page.keyboard.press("Shift+Home")
+    await page.keyboard.press("Shift+ArrowLeft")
+    await page.keyboard.press("Backspace")
+    await settle()
+  }
   const open = (await page.locator(".cm-tooltip-autocomplete").count()) > 0
   check(
-    !open && (await text()) === typed.before,
+    !lost && !open && (await text()) === typed.before,
     `${where}, and the note is left as it was found, the list closed`,
-    `${await text()}${open ? ", the list open" : ""}`,
+    lost || `${await text()}${open ? ", the list open" : ""}`,
   )
 }
 
