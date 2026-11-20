@@ -396,6 +396,30 @@ const fileHolds = (text: string) =>
   waitFor(`the note to hold ${JSON.stringify(text)}`, 10, () =>
     Bun.spawnSync([ADB, "-s", DEVICE, "shell", "cat", `"${TYPED_FILE}"`]).stdout.toString() === text,
   ).then(() => true, () => false)
+/**
+ * Whether Android's own keyboard is up and which activity is in front, read
+ * without throwing, so a failing check can say so. Each read gives up after
+ * ten seconds, so an `adb` stuck on a dead device cannot stall the suite.
+ */
+const androidInput = () => {
+  const dumpsys = (...args: string[]) =>
+    Bun.spawnSync([ADB, "-s", DEVICE, "shell", "dumpsys", ...args], { timeout: 10_000 }).stdout.toString()
+  const shown = dumpsys("input_method").match(/mInputShown=\w+/)?.[0] ?? "mInputShown unknown"
+  const top =
+    dumpsys("activity", "activities")
+      .split("\n")
+      .find((line) => line.includes("topResumedActivity"))
+      ?.trim() ?? "topResumedActivity unknown"
+  return `${shown}, ${top}`
+}
+/**
+ * `check` for the checks that compose over DevTools, which under load have
+ * now and then had the composed text doubled. A failure also says what
+ * `androidInput` reads then, since whether Android's keyboard was up, or nib
+ * was not in front, is what tells the likely causes apart.
+ */
+const checkComposed = (ok: boolean, label: string, detail = "") =>
+  check(ok, label, ok ? detail : `${detail}  [${androidInput()}]`)
 try {
   if (device) {
     const opened = await openTyped(device).catch(() => undefined)
@@ -452,10 +476,10 @@ try {
       await keyBarMarksSelection(again.page, check, "in the app")
       // "written earlier today", with the cursor at its end: two of "i".
       await findInNote(again.page, check, "i", "in the app")
-      await composedLinkLists(again.page, check, TYPED, "in the app", true)
-      await composedTagLists(again.page, check, "appcomposed", todaysNote, "in the app")
-      await composedTagSuggests(again.page, check, "android-check-tag", "in the app", true)
-      await composedKeyBar(again.page, check, TYPED, "in the app")
+      await composedLinkLists(again.page, checkComposed, TYPED, "in the app", true)
+      await composedTagLists(again.page, checkComposed, "appcomposed", todaysNote, "in the app")
+      await composedTagSuggests(again.page, checkComposed, "android-check-tag", "in the app", true)
+      await composedKeyBar(again.page, checkComposed, TYPED, "in the app")
       adb(...pinned(`${LONG}.md`))
       await again.page.locator(".cm-line", { hasText: "long line 1" }).first().waitFor({ timeout: 20_000 })
       await pathBarAwayOnScroll(again.page, check, BEFORE, "in the app")
