@@ -225,7 +225,14 @@ export const searchHitIsRead = async (page: Page, check: Check, needle: string, 
   const label = `${where}, a note a search hit leads to is not typed into`
   // A hit says where it is as `<note>:<line>`.
   const at = new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}:\\d+$`)
-  const hit = page.locator(".nib-search-hit", { has: page.locator(".nib-search-where", { hasText: at }) })
+  // Each answer redraws the whole list, and one comes for every pause in the
+  // typing, so a hit drawn for the first letters is gone by the time it is
+  // tapped. Only the answer to all of `needle` is the last, and its hits mark
+  // all of it.
+  const all = new RegExp(`^${needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, "i")
+  const hit = page.locator(".nib-search-hit", {
+    has: page.locator(".nib-search-where", { hasText: at }),
+  }).filter({ has: page.locator("mark", { hasText: all }) })
   // Failing here fails the check, not the suite, and says where it stopped.
   const found = await tap(page, page.locator('.nib-path-button[aria-label="Search the vault"]'))
     .then(() => page.waitForSelector(".nib-switcher-input:focus", { timeout: 10_000 }))
