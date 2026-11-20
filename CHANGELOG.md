@@ -5,6 +5,13 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-11-20
+
+- On an Android screen wide enough for the file tree beside the note, such
+  as a tablet or a phone held sideways, the bar on the keyboard starts at
+  the tree's edge, so Bold, Italic and the keys beside them are no longer
+  hidden under the tree.
+
 ## 2026-11-19
 
 - On a phone, picking a link or a tag from the list while the keyboard is

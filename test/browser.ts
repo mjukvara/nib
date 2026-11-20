@@ -4755,6 +4755,45 @@ try {
     await own.close()
   }
 
+  // Wide enough for the tree beside the note (Waydroid's 960 pixels, a
+  // tablet, a phone held sideways), the bar starts at the tree's edge, so
+  // its first keys are not under the tree. In a context of its own, as above.
+  {
+    const own = await browser.newContext({
+      viewport: { width: 960, height: 600 },
+      hasTouch: true,
+      isMobile: true,
+      userAgent:
+        "Mozilla/5.0 (Linux; Android 15; Pixel Tablet) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+    })
+    const wide = await own.newPage()
+    wide.on("pageerror", (e) => pageErrors.push(`android wide: ${e}`))
+    await wide.goto(`${APP_URL}#${encodeURIComponent(`${FORMAT}.md`)}`)
+    await wide.waitForSelector(".cm-content")
+    await wide.waitForTimeout(600)
+    await wide.evaluate(() => (window as any).__view.focus())
+    await wide.locator("#keybar").waitFor({ timeout: 5000 }).catch(() => {})
+    const layout = await wide.evaluate(() => {
+      const tree = document.querySelector("#sidebar")!.getBoundingClientRect()
+      const bar = document.querySelector("#keybar")!.getBoundingClientRect()
+      const bold = document.querySelector('#keybar [aria-label="Bold"]')!.getBoundingClientRect()
+      const hit = document.elementFromPoint(bold.left + bold.width / 2, bold.top + bold.height / 2)
+      return {
+        beside: document.body.classList.contains("nib-with-sidebar") && tree.width > 0,
+        tree: Math.round(tree.right),
+        bar: Math.round(bar.left),
+        barRight: Math.round(bar.right),
+        bold: hit?.closest("#keybar [aria-label]")?.getAttribute("aria-label") ?? hit?.id ?? hit?.className ?? null,
+      }
+    })
+    check(
+      layout.beside && layout.bar === layout.tree && layout.barRight === 960 && layout.bold === "Bold",
+      "on a wide screen with the tree beside the note, the bar starts at the tree's edge and its Bold is what a tap there reaches",
+      JSON.stringify(layout),
+    )
+    await own.close()
+  }
+
   const firstLine = () => app.evaluate(() => (window as any).__view.state.doc.line(1).text)
   const editorFocused = () => app.evaluate(() => (window as any).__view.hasFocus)
   const keyBarBox = () =>

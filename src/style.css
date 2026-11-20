@@ -877,6 +877,9 @@ body.nib-with-path.nib-with-tabs {
   font-size: 12px;
 }
 #keybar[hidden] { display: none; }
+/* Wide enough for the tree beside the note, the bar starts at its edge, as
+   the path does, rather than run on under the tree with its first keys. */
+body.nib-with-sidebar #keybar { left: var(--sidebar-width); }
 /* Everything but undo and redo, which keep the right end: on a screen too
    narrow for the lot, this scrolls sideways under the thumb, without a bar. */
 .nib-keybar-marks {
@@ -1513,7 +1516,8 @@ body.nib-with-sidebar #tabs { left: var(--sidebar-width); padding-left: 0.35rem;
   /* A drawer is as wide as the screen allows, not as wide as it was left. */
   body.nib-with-sidebar #sidebar-resize { display: none; }
   body.nib-with-sidebar #tabs { left: 0; padding-left: 2.8rem; }
-  body.nib-with-sidebar #note-path { left: 0; }
+  body.nib-with-sidebar #note-path,
+  body.nib-with-sidebar #keybar { left: 0; }
   body.nib-with-sidebar #sidebar-toggle {
     left: calc(min(80vw, 17rem) - var(--button-size) - 0.55rem);
   }
