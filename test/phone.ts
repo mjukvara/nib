@@ -716,18 +716,12 @@ const compositionEnds = async (page: Page) => {
  * letters start no word in the note. It is typed on a line of its own after
  * the cursor's, for the reason `keyBarMarksSelection` gives, and the note is
  * left as it was found.
- *
- * `androidKeyboard` says Android's own keyboard is up, as in `check:android`.
- * It composes the word at the cursor again once a composition ends, and a
- * space sent over DevTools, which is not that keyboard, would replace the
- * word it composes. So the space after the pick is typed only without it.
  */
 export const composedLinkLists = async (
   page: Page,
   check: Check,
   name: string,
   where: string,
-  androidKeyboard = false,
 ) => {
   const text = async () => (await page.locator(".cm-line").allInnerTexts()).join("\n")
   const line = () =>
@@ -776,15 +770,13 @@ export const composedLinkLists = async (
   // next word it commits.
   const over = !picked && (await ended())
   check(over, `${where}, and the pick ends what the keyboard was composing`, picked || (over ? "" : "it is still composing"))
-  if (!androidKeyboard) {
-    if (!picked) await composeText(page, " ")
-    await settle()
-    check(
-      !picked && (await line()) === `see [[${name} `,
-      `${where}, and a space typed after the pick keeps the link`,
-      picked || (await line()),
-    )
-  }
+  if (!picked) await composeText(page, " ")
+  await settle()
+  check(
+    !picked && (await line()) === `see [[${name} `,
+    `${where}, and a space typed after the pick keeps the link`,
+    picked || (await line()),
+  )
 
   // Then the line typed, and the line break before it, with the cursor put
   // back by leaving the note, as it is left when a check fails midway.
@@ -808,14 +800,12 @@ export const composedLinkLists = async (
  * tag in the vault starts with its first four letters, nor does a word in
  * the note. It is typed on a line of its own after the cursor's, for the
  * reason `keyBarMarksSelection` gives, and the note is left as it was found.
- * `androidKeyboard` is as for `composedLinkLists`.
  */
 export const composedTagSuggests = async (
   page: Page,
   check: Check,
   tag: string,
   where: string,
-  androidKeyboard = false,
 ) => {
   const text = async () => (await page.locator(".cm-line").allInnerTexts()).join("\n")
   const line = () =>
@@ -863,15 +853,13 @@ export const composedTagSuggests = async (
   // As in `composedLinkLists`.
   const over = !picked && (await ended())
   check(over, `${where}, and the pick ends what the keyboard was composing`, picked || (over ? "" : "it is still composing"))
-  if (!androidKeyboard) {
-    if (!picked) await composeText(page, " ")
-    await settle()
-    check(
-      !picked && (await line()) === `see #${tag} `,
-      `${where}, and a space typed after the pick keeps the tag`,
-      picked || (await line()),
-    )
-  }
+  if (!picked) await composeText(page, " ")
+  await settle()
+  check(
+    !picked && (await line()) === `see #${tag} `,
+    `${where}, and a space typed after the pick keeps the tag`,
+    picked || (await line()),
+  )
 
   // As in `composedLinkLists`: the note is left, then the line typed goes,
   // and the line break before it.

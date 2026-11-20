@@ -420,6 +420,34 @@ const androidInput = () => {
  */
 const checkComposed = (ok: boolean, label: string, detail = "") =>
   check(ok, label, ok ? detail : `${detail}  [${androidInput()}]`)
+/**
+ * Turns Waydroid's own keyboard, AOSP's LatinIME, off for the checks that
+ * compose over DevTools, and back on. With it up, those checks under load
+ * typed parts of a word twice (`mormorewor`), in 48 of 50 lines composed
+ * at a load of 13 to 20, and in none of 50 with it off (run
+ * 2026-11-20-124023). Likely it ends a composition it did not start when the
+ * cursor moves under it, so the next update over DevTools begins a new one.
+ * On the phone the keyboard composing is the only one, so these checks
+ * stand in for it alone.
+ */
+// A run killed before it turned the keyboard back on may leave no default;
+// LatinIME is the only keyboard Waydroid has.
+const defaultKeyboard = adb("shell", "settings", "get", "secure", "default_input_method").trim()
+const keyboard = defaultKeyboard && defaultKeyboard !== "null" ? defaultKeyboard : "com.android.inputmethod.latin/.LatinIME"
+let keyboardOff = false
+const androidKeyboard = (on: boolean) => {
+  if (keyboardOff === !on) return
+  adb("shell", "ime", on ? "enable" : "disable", keyboard)
+  if (on) adb("shell", "ime", "set", keyboard)
+  keyboardOff = !on
+}
+// Interrupted, too, and before `stop` ends the session: a Waydroid left with
+// no keyboard would fail the next run's keyboard checks.
+process.prependListener("exit", () => {
+  try {
+    if (keyboardOff) androidKeyboard(true)
+  } catch {}
+})
 try {
   if (device) {
     const opened = await openTyped(device).catch(() => undefined)
@@ -476,10 +504,16 @@ try {
       await keyBarMarksSelection(again.page, check, "in the app")
       // "written earlier today", with the cursor at its end: two of "i".
       await findInNote(again.page, check, "i", "in the app")
-      await composedLinkLists(again.page, checkComposed, TYPED, "in the app", true)
-      await composedTagLists(again.page, checkComposed, "appcomposed", todaysNote, "in the app")
-      await composedTagSuggests(again.page, checkComposed, "android-check-tag", "in the app", true)
-      await composedKeyBar(again.page, checkComposed, TYPED, "in the app")
+      androidKeyboard(false)
+      try {
+        await composedLinkLists(again.page, checkComposed, TYPED, "in the app")
+        await composedTagLists(again.page, checkComposed, "appcomposed", todaysNote, "in the app")
+        await composedTagSuggests(again.page, checkComposed, "android-check-tag", "in the app")
+        await composedKeyBar(again.page, checkComposed, TYPED, "in the app")
+      } finally {
+        // `typedLineInSight` types with it.
+        androidKeyboard(true)
+      }
       adb(...pinned(`${LONG}.md`))
       await again.page.locator(".cm-line", { hasText: "long line 1" }).first().waitFor({ timeout: 20_000 })
       await pathBarAwayOnScroll(again.page, check, BEFORE, "in the app")
