@@ -898,6 +898,38 @@ try {
     JSON.stringify(bare),
   )
 
+  // WebKitGTK 2.54 fires `cut` twice for one Ctrl-X, and with nothing
+  // selected each one cuts a whole line. A second `cut` with no key press
+  // since is that, so it cuts nothing; a second press cuts again. On the
+  // phone, Cut from the selection handles sends no press, so a `cut` well
+  // after the last one still cuts.
+  const cutTwice = async (presses: number, wait = 0) => {
+    await page.evaluate(() => {
+      const view = (window as any).__view
+      view.dispatch({
+        changes: { from: 0, to: view.state.doc.length, insert: "one\n\ntwo\nthree\nfour" },
+        selection: { anchor: 4 },
+      })
+      view.focus()
+    })
+    for (let i = 0; i < presses; i++) await page.keyboard.press("Control+x")
+    if (wait) await page.waitForTimeout(wait)
+    await page.evaluate(() => {
+      const view = (window as any).__view
+      view.contentDOM.dispatchEvent(
+        new ClipboardEvent("cut", { clipboardData: new DataTransfer(), bubbles: true, cancelable: true }),
+      )
+    })
+    await page.waitForTimeout(150)
+    return page.evaluate(() => (window as any).__view.state.doc.toString())
+  }
+  const once = await cutTwice(1)
+  check(once === "one\ntwo\nthree\nfour", "one Ctrl-X fired as two cuts cuts one line", JSON.stringify(once))
+  const twice = await cutTwice(2)
+  check(twice === "one\nthree\nfour", "two Ctrl-X presses cut two lines", JSON.stringify(twice))
+  const later = await cutTwice(1, 600)
+  check(later === "one\nthree\nfour", "a cut half a second after the last one still cuts", JSON.stringify(later))
+
   await page.waitForTimeout(900) // let the autosave settle before cleanup
 
   await openSwitcher()

@@ -5,6 +5,12 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-11-21
+
+- Ctrl-X cuts one line again with WebKitGTK 2.54, which sends the cut
+  twice for one press, so cutting an empty line, or a line with nothing
+  selected, took the line after it as well.
+
 ## 2026-11-20
 
 - On an Android screen wide enough for the file tree beside the note, such

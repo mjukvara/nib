@@ -5,6 +5,7 @@ import { syntaxHighlighting } from "@codemirror/language"
 import { languages } from "@codemirror/language-data"
 import { Annotation, EditorState, Prec, Transaction } from "@codemirror/state"
 import { EditorView, keymap, tooltips } from "@codemirror/view"
+import { oneCutPerPress } from "./cut"
 import { followLink, openNoteHandler, openTagHandler, openUrlHandler } from "./follow"
 import { MARKS, insertText, startLink, startWikiLink, toggleBold, toggleItalic, toggleMark, type MarkName } from "./format"
 import { codeHighlighting } from "./highlight"
@@ -1524,6 +1525,7 @@ async function main() {
   view = new EditorView({ state: buildState(""), parent: page })
   clickPlacesCursor(view, page)
   pasteOnlyWhereClicked()
+  oneCutPerPress()
   // Touching the note is the end of whatever the tree was opened for, and
   // on a phone the tree is over the note being touched.
   view.contentDOM.addEventListener("focus", () => closeDrawer())
