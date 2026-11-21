@@ -75,6 +75,21 @@ const run = (cmd: string[], env: Record<string, string> = {}) => {
   return out
 }
 const adb = (...args: string[]) => run([ADB, "-s", DEVICE, ...args])
+/**
+ * nib's entries in the crash log: those of every process that names nib in
+ * one of its lines. That covers an exception in the app ("Process:
+ * org.dlon.nib"), a native crash ("pid 1234 (org.dlon.nib)", and crash_dump's
+ * ">>> org.dlon.nib <<<"), and a webview renderer whose death the app does
+ * not handle, which Android turns into a crash in the app. What the check's
+ * own tools crash with, such as `uiautomator dump`'s "FATAL EXCEPTION:
+ * UiAutomation", is not nib's, and once failed a run with nib fine.
+ */
+const nibCrashes = () => {
+  const lines = adb("logcat", "-d", "-b", "crash", "-v", "threadtime").split("\n").filter((line) => line.trim())
+  const pidOf = (line: string) => line.match(/^\S+ \S+\s+(\d+)\s/)?.[1]
+  const nibs = new Set(lines.filter((line) => line.includes(PACKAGE)).map(pidOf).filter(Boolean))
+  return lines.filter((line) => nibs.has(pidOf(line)))
+}
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const waitFor = async (what: string, seconds: number, ready: () => boolean | Promise<boolean>) => {
   for (const until = Date.now() + seconds * 1000; Date.now() < until; await sleep(1000))
@@ -216,8 +231,8 @@ const drawn = await waitFor("the editor in the accessibility tree", 30, () => {
   return ui.includes('content-desc="Open a note"')
 }).then(() => true, () => false)
 check(drawn, "the editor has drawn")
-const crashes = adb("logcat", "-d", "-b", "crash").trim()
-check(crashes === "", "nothing in the crash log", crashes.split("\n").slice(0, 5).join("; "))
+const crashes = nibCrashes()
+check(crashes.length === 0, "nothing of nib's in the crash log", crashes.slice(0, 5).join("; "))
 
 // The home-screen shortcuts: what the launcher is offered, then what its
 // intent does, in the window already open and then from nothing. A launcher
@@ -550,8 +565,8 @@ try {
 }
 
 Bun.spawnSync([ADB, "-s", DEVICE, "shell", "rm", "-f", UI_DUMP])
-const crashesAfter = adb("logcat", "-d", "-b", "crash").trim()
-check(crashesAfter === "", "and still nothing in the crash log", crashesAfter.split("\n").slice(0, 5).join("; "))
+const crashesAfter = nibCrashes()
+check(crashesAfter.length === 0, "and still nothing of nib's in the crash log", crashesAfter.slice(0, 5).join("; "))
 
 const shot = `${OUT}/nib.png`
 writeFileSync(shot, Bun.spawnSync([ADB, "-s", DEVICE, "exec-out", "screencap", "-p"]).stdout)
