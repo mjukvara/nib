@@ -5,6 +5,12 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-11-22
+
+- A folder can be dragged onto another folder in the tree to move it there,
+  or below the tree to the vault's root. Its notes, their tabs and the links
+  that name them by path follow, as they do when a folder is renamed.
+
 ## 2026-11-21
 
 - Ctrl-X cuts one line again with WebKitGTK 2.54, which sends the cut

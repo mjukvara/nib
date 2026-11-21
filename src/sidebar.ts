@@ -308,6 +308,8 @@ interface Options {
   onFolderMenu: (path: string, x: number, y: number) => void
   /** Notes dragged onto a folder, in the order shown; the vault's root is "". */
   onMove: (notes: string[], folder: string) => void
+  /** A folder dragged onto another, or onto the vault's root, "". */
+  onMoveFolder: (folder: string, into: string) => void
   /** The toolbar's buttons, which ask where as the menu's do. */
   onNewNote: () => void
   onNewFolder: () => void
@@ -717,6 +719,17 @@ function item(node: TreeNode, options: Options): HTMLLIElement {
     if (latest) renderSidebar(latest)
   })
   menuOn(row, (x, y) => options.onFolderMenu(node.path, x, y))
+  // A folder is moved as a note is, by dragging it, though only on its own:
+  // the selection is notes.
+  row.draggable = true
+  row.addEventListener("dragstart", (event) => {
+    event.dataTransfer?.setData(FOLDER_TYPE, node.path)
+    event.dataTransfer?.setData("text/plain", node.path)
+    if (event.dataTransfer) event.dataTransfer.effectAllowed = "move"
+    liftLabel(event, node.name)
+    draggedFolder = node.path
+  })
+  row.addEventListener("dragend", dropLabel)
   li.appendChild(row)
 
   if (isOpen) {
@@ -935,6 +948,7 @@ function dropLabel() {
   dragLabel?.remove()
   dragLabel = null
   heldAt = null
+  draggedFolder = null
 }
 
 const EDGE_REACH = 32
@@ -992,8 +1006,8 @@ function scrollAtEdge(now: number) {
     pane.scrollTop += whole
     if (pane.scrollTop === before) return
     // The rows moved under a pointer at rest, and a drop goes to the one there.
-    const under = document.elementFromPoint(heldAt.x, heldAt.y)
-    markDrop(under?.closest<HTMLElement>("[data-drop]") ?? null)
+    const under = document.elementFromPoint(heldAt.x, heldAt.y)?.closest<HTMLElement>("[data-drop]")
+    markDrop(under && !refused(under.dataset.drop ?? "") ? under : null)
   }
   edgeFrame = requestAnimationFrame(scrollAtEdge)
 }
@@ -1007,15 +1021,35 @@ document.addEventListener("drop", dropLabel, true)
 
 /** What a dragged row carries besides plain text: the paths it moves, as JSON. */
 const NOTES_TYPE = "application/x-nib-notes"
+/** What a dragged folder's row carries: its path. */
+const FOLDER_TYPE = "application/x-nib-folder"
 
-/** Let notes be dropped on `element` to move them into `folder`. */
+/**
+ * The folder being dragged, if one is. A drag's data cannot be read until the
+ * drop, and where a folder may go has to show before then.
+ */
+let draggedFolder: string | null = null
+
+/** Whether the folder being dragged cannot go into `folder`: itself, or one inside it. */
+function refused(folder: string): boolean {
+  return draggedFolder !== null && (folder === draggedFolder || folder.startsWith(`${draggedFolder}/`))
+}
+
+/** Let notes and folders be dropped on `element` to move them into `folder`. */
 function acceptDrops(element: HTMLElement, folder: string, options: Options) {
   element.dataset.drop = folder
   element.addEventListener("dragover", (event) => {
-    // Without this the drop never happens: the default is to refuse. The
-    // innermost target claims it, which is the folder being pointed at.
-    event.preventDefault()
+    // The innermost target claims it, which is the folder being pointed at.
     event.stopPropagation()
+    // Not passed on to the folder around it either: a drop over a folder's
+    // own contents going to its parent would be a move nobody pointed at.
+    if (refused(folder)) {
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "none"
+      markDrop(null)
+      return
+    }
+    // Without this the drop never happens: the default is to refuse.
+    event.preventDefault()
     if (event.dataTransfer) event.dataTransfer.dropEffect = "move"
     markDrop(element)
   })
@@ -1029,6 +1063,8 @@ function acceptDrops(element: HTMLElement, folder: string, options: Options) {
     markDrop(null)
     const notes = droppedNotes(event.dataTransfer?.getData(NOTES_TYPE))
     if (notes.length) options.onMove(notes, folder)
+    const dragged = event.dataTransfer?.getData(FOLDER_TYPE)
+    if (dragged) options.onMoveFolder(dragged, folder)
   })
 }
 

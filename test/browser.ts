@@ -2433,6 +2433,73 @@ try {
     "a folder can be renamed to change only its case",
     `${(await page.textContent("#status")) ?? ""} ${JSON.stringify(readdirSync(VAULT).filter((name) => name.toLowerCase().startsWith("browser-check-")))}`,
   )
+
+  // Dragging a folder onto another moves it there, with what knows its
+  // notes by path, and below the tree back to the root. Into itself or a
+  // folder inside it shows no target and moves nothing.
+  const caseRow = `.nib-tree-dir[data-path="${SHELVED_CASE}"]`
+  const innerRow = page.locator(`.nib-tree-dir[data-path="${SHELVED_CASE}/deeper"]`)
+  if ((await innerRow.count()) === 0) await page.locator(caseRow).click()
+  const lit = async (over: Locator) => {
+    const from = (await page.locator(caseRow).boundingBox())!
+    await page.mouse.move(from.x + 20, from.y + from.height / 2)
+    await page.mouse.down()
+    const to = (await over.boundingBox())!
+    await page.mouse.move(to.x + 30, to.y + to.height / 2, { steps: 4 })
+    await page.mouse.move(to.x + 31, to.y + to.height / 2)
+    await page.waitForTimeout(100)
+    const marked = await page.locator(".is-drop-target").count()
+    await page.mouse.up()
+    await page.waitForTimeout(800)
+    return marked
+  }
+  const ontoItself = await lit(page.locator(caseRow))
+  check(
+    ontoItself === 0 && existsSync(`${VAULT}/${SHELVED_CASE}/rack-two.md`),
+    "a folder dragged over its own row shows nowhere to drop, and stays where it is",
+    `${ontoItself} lit; ${JSON.stringify(readdirSync(VAULT).filter((name) => name.startsWith("browser-check-")))}`,
+  )
+  const intoInner = await lit(innerRow)
+  check(
+    intoInner === 0 && existsSync(`${VAULT}/${SHELVED_CASE}/deeper/rack-three.md`),
+    "a folder dragged over a folder inside it shows nowhere to drop, and stays where it is",
+    `${intoInner} lit; ${JSON.stringify(readdirSync(VAULT).filter((name) => name.startsWith("browser-check-")))}`,
+  )
+  const intoTaken = await lit(page.locator(`.nib-tree-dir[data-path="${TAKEN}"]`))
+  await page.waitForTimeout(1200)
+  check(
+    intoTaken === 1 &&
+      !existsSync(`${VAULT}/${SHELVED_CASE}`) &&
+      existsSync(`${VAULT}/${TAKEN}/${SHELVED_CASE}/rack-two.md`) &&
+      existsSync(`${VAULT}/${TAKEN}/${SHELVED_CASE}/deeper/rack-three.md`),
+    "dragging a folder onto another moves it and everything in it there",
+    `${intoTaken} lit; ${JSON.stringify(readdirSync(`${VAULT}/${TAKEN}`))}`,
+  )
+  check(
+    readFileSync(RACK_POINTER, "utf8") ===
+      `[[${TAKEN}/${SHELVED_CASE}/rack-one|the first]], [[${TAKEN}/${SHELVED_CASE}/deeper/rack-three.md]] and [[rack-two]]`,
+    "and the links naming its notes by path follow it",
+    readFileSync(RACK_POINTER, "utf8"),
+  )
+  const movedTabs = await page.locator(".nib-tab-label").evaluateAll((els) => els.map((el) => (el as HTMLElement).title))
+  check(
+    movedTabs.includes(`${TAKEN}/${SHELVED_CASE}/deeper/rack-three.md`) &&
+      movedTabs.includes(`${TAKEN}/${SHELVED_CASE}/rack-one.md`),
+    "and so do its open tabs",
+    JSON.stringify(movedTabs),
+  )
+  const takenRow = page.locator(`.nib-tree-dir[data-path="${TAKEN}"]`)
+  if ((await takenRow.getAttribute("aria-expanded")) !== "true") await takenRow.click()
+  const pane = (await page.locator(".nib-tree-pane").boundingBox())!
+  await page.dragAndDrop(`.nib-tree-dir[data-path="${TAKEN}/${SHELVED_CASE}"]`, ".nib-tree-pane", {
+    targetPosition: { x: 60, y: pane.height - 8 },
+  })
+  await page.waitForTimeout(1200)
+  check(
+    existsSync(`${VAULT}/${SHELVED_CASE}/rack-one.md`) && readdirSync(`${VAULT}/${TAKEN}`).length === 0,
+    "and dropping a folder below the tree moves it to the root",
+    JSON.stringify(readdirSync(`${VAULT}/${TAKEN}`)),
+  )
 } finally {
   while ((await page.locator(".nib-tab").count()) > 0) {
     await page.locator(".nib-tab.is-active .nib-tab-close").click()

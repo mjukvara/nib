@@ -111,7 +111,9 @@ before nib sees it; `Shift-click` still selects a range there.
 A folder's menu, a right click or a long press on it, renames it in place.
 Its notes go with it, and so do their tabs and the links that name them by
 path; a link by title alone still finds them. A name already taken is
-refused.
+refused. Dragging a folder onto another moves it there, and onto the space
+below the tree to the vault's root, with the same following along; it
+cannot go into itself or a folder inside it.
 
 A tab is dragged along the strip to move it: press and it lifts, a line
 shows where it would land, and letting go puts it there. On a touch screen

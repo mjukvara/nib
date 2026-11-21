@@ -841,11 +841,8 @@ async function newFolderIn(folder: string) {
 /**
  * Rename a folder in place, from its menu.
  *
- * The name only, in the folder it is already in: moving a folder elsewhere
- * is not asked for, and a slash here would make a rename into a move. The
- * notes inside follow as a renamed note does, and so do the links that name
- * them by path; a link by title alone still finds them, since their titles
- * stay the same.
+ * The name only, in the folder it is already in: a folder is moved by
+ * dragging it, and a slash here would make a rename into a move.
  */
 async function renameFolderFromMenu(path: string) {
   const parent = folderOf(path)
@@ -857,8 +854,26 @@ async function renameFolderFromMenu(path: string) {
     status("a folder's name cannot have a slash in it", "error")
     return
   }
-  const to = parent ? `${parent}/${wanted}` : wanted
+  await moveFolder(path, parent ? `${parent}/${wanted}` : wanted)
+}
 
+/**
+ * A folder dragged into another, or onto the vault's root, keeps its name.
+ * Into itself or a folder inside it is refused, as the vaults refuse it.
+ */
+async function moveFolderInto(path: string, into: string) {
+  if (into === path || into.startsWith(`${path}/`)) return
+  const name = path.slice(path.lastIndexOf("/") + 1)
+  const to = into ? `${into}/${name}` : name
+  if (to !== path) await moveFolder(path, to)
+}
+
+/**
+ * Give a folder a new path, renamed or moved. The notes inside follow as a
+ * renamed note does, and so do the links that name them by path; a link by
+ * title alone still finds them, since their titles stay the same.
+ */
+async function moveFolder(path: string, to: string) {
   // The index from before: the watcher can read the vault again before the
   // links are found, and then the old paths are gone from `knownNotes`.
   const notes = knownNotes
@@ -1243,6 +1258,7 @@ function drawSidebar() {
     onMenu: (path, x, y) => noteMenu(path, x, y),
     onFolderMenu: (path, x, y) => folderMenu(path, x, y),
     onMove: (notes, folder) => void moveInto(notes, folder),
+    onMoveFolder: (folder, into) => void moveFolderInto(folder, into),
     // Where Mod-N puts one, and for the same reason.
     onNewNote: () => void newNoteIn(folderOf(currentNote)),
     onNewFolder: () => void newFolderIn(folderOf(currentNote)),
