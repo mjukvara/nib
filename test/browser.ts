@@ -32,6 +32,7 @@ import {
   composedLinkLists,
   composedTagLists,
   composedTagSuggests,
+  composeText,
   findInNote,
   keyBarMarksSelection,
   keyBarUndoesTyping,
@@ -4715,6 +4716,97 @@ try {
 check((await page.locator("#keybar").count()) === 0, "a desktop has no bar on the keyboard")
 // Nor a count of its tabs: it has the strip, which the checks above use.
 check((await page.locator(".nib-tab-count").count()) === 0, "a desktop counts no tabs in the path bar")
+
+/** A phone's screen, touch and browser, as the phone checks' contexts have them. */
+const PHONE_DEVICE = {
+  viewport: { width: 390, height: 844 },
+  hasTouch: true,
+  isMobile: true,
+  userAgent:
+    "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
+}
+
+/**
+ * Words composed by an input method next to what the editor draws in place
+ * of markdown -- a checkbox, an image, a table -- reach the note once and
+ * whole, the cursor after them and the line on the screen what the note
+ * holds, and the drawing is there once the cursor leaves. A widget that comes
+ * or goes beside a word being composed is what usually breaks composition,
+ * and in some cases here it comes while the word is composing: the image's
+ * syntax is hidden as soon as the cursor is past it. A desktop's Chromium
+ * composes into the editable DOM as WebKitGTK does, and a phone's into
+ * CodeMirror's EditContext. In a context of its own, on a note of its own.
+ */
+const composedAroundWidgets = async (device: Parameters<typeof browser.newContext>[0], where: string) => {
+  const NAME = "browser-check-composing"
+  const file = `${VAULT}/${NAME}.md`
+  writeFileSync(file, "\n")
+  const context = await browser.newContext(device)
+  try {
+    const p = await context.newPage()
+    p.on("pageerror", (e) => pageErrors.push(`${where}: ${e}`))
+    await p.goto(`${APP_URL}#${encodeURIComponent(`${NAME}.md`)}`)
+    await p.waitForSelector(".cm-content")
+    await p.waitForTimeout(900)
+    const TABLE = "| a | b |\n| - | - |\n| 1 | 2 |\n"
+    const cases = [
+      { label: "the words of a task item composed from an empty line", doc: "\n", at: 0, text: "- [ ] buy milk ", shown: "-  buy milk ", drawn: ".cm-md-checkbox" },
+      { label: "words composed after a checkbox", doc: "- [ ] \n", at: 6, text: "call mum ", shown: "-  call mum ", drawn: ".cm-md-checkbox" },
+      { label: "words composed right after an image's syntax, which it hides", doc: "\n", at: 0, text: "![dot](x.png)right after ", shown: "right after ", drawn: ".cm-md-image" },
+      { label: "words composed on the line under an image", doc: "![dot](x.png)\n\n", at: 14, text: "a caption ", shown: "a caption ", drawn: ".cm-md-image" },
+      { label: "words composed into a table's cell", doc: `${TABLE}\n`, at: TABLE.indexOf("1") + 1, text: " one two", shown: "| 1 one two | 2 |", drawn: ".cm-md-table" },
+      { label: "words composed under a table", doc: `${TABLE}\n\n`, at: TABLE.length + 1, text: "below it ", shown: "below it ", drawn: ".cm-md-table" },
+    ]
+    for (const { label, doc, at, text, shown, drawn } of cases) {
+      await p.evaluate(
+        ([doc, at]) => {
+          const view = (window as any).__view
+          view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: doc }, selection: { anchor: at } })
+          view.focus()
+        },
+        [doc, at] as const,
+      )
+      await p.waitForTimeout(150)
+      // A word left composing, as " two" leaves "two", is committed as
+      // leaving the note does.
+      await composeText(p, text)
+      await p.waitForTimeout(200)
+      await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+      await p.waitForTimeout(200)
+      const typed = await p.evaluate(() => {
+        const view = (window as any).__view
+        const head = view.state.selection.main.head as number
+        const { node } = view.domAtPos(head)
+        const element = node instanceof Element ? node : node.parentElement
+        return {
+          doc: view.state.doc.toString() as string,
+          head,
+          shown: ((element?.closest(".cm-line") as HTMLElement | null)?.textContent ?? "") as string,
+        }
+      })
+      const want = doc.slice(0, at) + text + doc.slice(at)
+      check(
+        typed.doc === want && typed.head === at + text.length && typed.shown === shown,
+        `${where}, ${label} reach the note once and whole`,
+        JSON.stringify(typed),
+      )
+      // The cursor goes to the last line, which touches no widget.
+      await p.evaluate(() => {
+        const view = (window as any).__view
+        view.dispatch({ selection: { anchor: view.state.doc.length } })
+      })
+      await p.waitForTimeout(200)
+      const count = await p.locator(`.cm-content ${drawn}`).count()
+      check(count === 1, `${where}, and what the editor draws there is drawn once the cursor leaves`, `${label}: ${count}`)
+    }
+    check(await diskHolds(file, (await p.evaluate(() => (window as any).__view.state.doc.toString())) as string), `${where}, and the composed note is saved`)
+  } finally {
+    await context.close()
+    rmSync(file, { force: true })
+  }
+}
+await composedAroundWidgets({ viewport: { width: 900, height: 1000 } }, "on a desktop")
+await composedAroundWidgets(PHONE_DEVICE, "on a phone")
 
 // Android, where there is no modifier to hold and no key to press: opening
 // a note keeps the one before it, and what was a shortcut is a button.
