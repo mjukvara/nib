@@ -1,13 +1,16 @@
 # The three checks from CLAUDE.md, and a build of the desktop app, on every
-# pull request and every push to main and next. Each is a job of its own, so a
-# failure says which one without opening the log, and the slow browser check
-# does not hold up the others.
+# pull request and every push to main. Each is a job of its own, so a failure
+# says which one without opening the log, and the slow browser check does not
+# hold up the others.
 name: checks
 
+# Not on pushes to next: a change lands there by moving next to the very
+# commit its pull request's run already checked, so a second run would check
+# the same commit again.
 on:
   pull_request:
   push:
-    branches: [main, next]
+    branches: [main]
 
 permissions:
   contents: read

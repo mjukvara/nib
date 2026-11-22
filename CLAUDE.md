@@ -130,18 +130,22 @@ Run all three before committing anything that touches the front end. A check
 that fails identically with your work stashed is not yours -- prove it that
 way before chasing it.
 
-CI runs the same three on every pull request and every push to `main` and
-`next`, from `.github/workflows/checks.yml`, along with the desktop app's
-`cargo test` and a `tauri build --no-bundle` on Linux. The build is what
+CI runs the same three on every pull request and every push to `main`, from
+`.github/workflows/checks.yml`, along with the desktop app's `cargo test`
+and a `tauri build --no-bundle` on Linux. The build is what
 notices Tauri's npm packages and crates on different minor releases, which
 the CLI refuses to build with. It is a second opinion on a clean machine, not
 a replacement for running them here first.
 
 `.github/workflows/apk.yml` builds the phone's APK, release and aarch64 as
-above, on every pull request and every push to `main` and `next`, and keeps
+above, on every pull request and every push to `main`, and keeps
 it as the run's `nib-apk` download. It is signed with the keystore in the
 `ANDROID_KEYSTORE` secret (base64) when that is set, and left unsigned, with
 `-unsigned` in its name, when it is not.
+
+Neither workflow runs on pushes to `next`: a change lands there as the very
+commit its pull request's run checked, so that run, and its `nib-apk`, is the
+one to read.
 
 `.github/workflows/release.yml` runs on a pushed tag `v<major>.<minor>.<patch>`.
 It builds the `deb`, the `rpm` and the phone's APK with the tag's version,

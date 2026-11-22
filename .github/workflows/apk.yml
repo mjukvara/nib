@@ -5,10 +5,12 @@
 # unsigned and named so.
 name: apk
 
+# Not on pushes to next: a change lands there as the very commit its pull
+# request's run already built, and that run's APK is the one to install.
 on:
   pull_request:
   push:
-    branches: [main, next]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
