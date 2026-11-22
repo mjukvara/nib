@@ -67,3 +67,7 @@ jobs:
           name: nib-apk
           path: apk/
           if-no-files-found: error
+          # A week covers the builds between two check-ins. The default 90
+          # days filled the repository's artifact storage in six weeks, and
+          # then every pull request's upload failed.
+          retention-days: 7
