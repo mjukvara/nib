@@ -7,6 +7,10 @@ line along.
 
 ## 2026-11-22
 
+- `NIB_VAULT=rust` runs the dev server, and with it `bun run check:browser`,
+  on the Rust vault the app ships, built with `cargo` as the server starts,
+  instead of the dev server's own copy of it in TypeScript.
+
 - A folder can be dragged onto another folder in the tree to move it there,
   or below the tree to the vault's root. Its notes, their tabs and the links
   that name them by path follow, as they do when a folder is renamed.

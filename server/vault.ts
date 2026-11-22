@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import type { Plugin } from "vite"
 import { tagsIn } from "../src/tags.ts"
+import { IMAGE_POLICY, rustRoutes } from "./rust-vault.ts"
 
 /** How long changes are collected for before the app is told about them. */
 const SETTLE_MS = 120
@@ -129,9 +130,6 @@ const IMAGE_TYPES: Record<string, string> = {
   bmp: "image/bmp",
   ico: "image/x-icon",
 }
-
-/** What an image served to the page may do: draw itself and nothing more. */
-const IMAGE_POLICY = "default-src 'none'; style-src 'unsafe-inline'; sandbox"
 
 /** The note an empty vault is given: the desktop app's, so there is one. */
 const DEMO = fileURLToPath(new URL("../src-tauri/demo.md", import.meta.url))
@@ -385,6 +383,10 @@ export function vault(root: string): Plugin {
         listeners.add(res)
         req.on("close", () => listeners.delete(res))
       })
+
+      // `NIB_VAULT=rust` answers the routes below with the Rust vault the app
+      // ships instead, ahead of them, so they never see a request.
+      if (process.env.NIB_VAULT === "rust") rustRoutes(server, rootDir)
 
       server.middlewares.use("/api/dir", async (req, res) => {
         const url = new URL(req.url ?? "/", "http://localhost")
