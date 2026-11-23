@@ -25,6 +25,14 @@ Down, pastes a newline and clicks a checkbox and drawn text, through Slint's
 row holds after each step (`src/drive.rs`). It goes through Slint's event
 handling, not the compositor's input or an input method.
 
+`./check-seat.sh` goes through the compositor: on a headless sway, a
+virtual keyboard and pointer and an input method type, select, copy, cut,
+paste, undo, middle-click and compose, and it compares the note on disk and
+both clipboards after each step (`examples/seat.rs`). It needs sway and
+wl-clipboard, and runs in sway's own session, so it leaves your clipboard
+alone. Its steps say what the prototype does today, losses included, such
+as undo that is gone once the cursor leaves a line.
+
 ## Why it draws a line at a time
 
 In Slint 1.19, `TextInput` is the only element that gets the input method
@@ -50,3 +58,9 @@ the cursor touches and keeps the rest of the line styled:
   primary selection. Undo is kept by each `TextInput` and lost when the
   cursor leaves its line.
 - Up and Down move by source line, not by the line drawn on screen.
+- A selection made with the keyboard does not reach the primary selection;
+  only one made with the mouse does. Shift with Up or Down moves to the
+  next line and drops the selection.
+- A composition from the input method is dropped, not committed, when you
+  click another line before finishing it. Slint commits one when a field
+  loses the focus only on Android.

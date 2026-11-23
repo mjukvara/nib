@@ -2685,6 +2685,10 @@ dependencies = [
  "nib-vault",
  "slint",
  "slint-build",
+ "wayland-client",
+ "wayland-protocols-misc",
+ "wayland-protocols-wlr",
+ "xkbcommon",
 ]
 
 [[package]]
