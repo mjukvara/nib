@@ -1,0 +1,15 @@
+[package]
+name = "nib-slint"
+version = "0.1.0"
+edition = "2021"
+license = "GPL-3.0-or-later"
+publish = false
+
+[dependencies]
+nib-vault = { path = "../src-tauri/vault" }
+slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software", "accessibility"] }
+
+[build-dependencies]
+slint-build = "1.19"
+
+[workspace]

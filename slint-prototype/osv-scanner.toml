@@ -1,0 +1,43 @@
+# Findings accepted after looking at them. Each says why, and each ends, so
+# that it gets looked at again. The prototype lives on the slint branch only
+# and is never built into the app or shipped.
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0592"
+ignoreUntil = 2026-11-27
+reason = "url 2.5.9 has the fix but is less than 7 days old until 2026-11-27. url comes with Slint's compiler and webbrowser, and the prototype opens no blob: URLs"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2025-0141"
+ignoreUntil = 2027-02-23
+reason = "bincode is unmaintained, with no known vulnerability. It comes with typed-index-collections, through Slint's compiler"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0441"
+ignoreUntil = 2027-02-23
+reason = "pin-utils is unmaintained, with no known vulnerability. It comes with spin_on, through slint-build and slint-macros"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0192"
+ignoreUntil = 2027-02-23
+reason = "ttf-parser is unmaintained, with no known vulnerability. It comes with ab_glyph, through winit's window decorations"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0543"
+ignoreUntil = 2027-02-23
+reason = "chrono is unmaintained, with no known vulnerability. It comes with Slint's core"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0370"
+ignoreUntil = 2027-02-23
+reason = "zvariant is unmaintained, with no known vulnerability. It comes with zbus 5, through AccessKit's AT-SPI support"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0371"
+ignoreUntil = 2027-02-23
+reason = "zbus_names is unmaintained, with no known vulnerability. It comes with zbus 5, through AccessKit's AT-SPI support"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0372"
+ignoreUntil = 2027-02-23
+reason = "zvariant_derive is unmaintained, with no known vulnerability. It comes with zbus 5, through AccessKit's AT-SPI support"
