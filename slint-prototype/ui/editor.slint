@@ -1,0 +1,149 @@
+// The prototype's editor: one row per line of the note. The row with the
+// cursor is a TextInput holding the raw markdown; every other row is drawn,
+// with its block syntax taken off in `src/lines.rs` and its inline syntax
+// drawn by StyledText. See README.md for why it has to be built this way.
+
+import { ScrollView } from "std-widgets.slint";
+
+export struct Row {
+    raw: string,
+    // 0 paragraph, 1 heading, 2 bullet, 3 task, 4 code, 5 blank
+    kind: int,
+    level: int,
+    done: bool,
+    indent: int,
+    styled: styled-text,
+}
+
+export component Editor inherits Window {
+    title: "nib (Slint prototype)";
+    preferred-width: 760px;
+    preferred-height: 900px;
+    background: #fdfdfc;
+    default-font-size: 16px;
+
+    in property <[Row]> rows;
+    in-out property <int> active: 0;
+    // Where the cursor goes in the active row once it is drawn.
+    in-out property <int> cursor: 0;
+    // Where the cursor is in the active row now.
+    out property <int> caret: 0;
+    in property <string> status;
+
+    // The row, its text and the cursor's byte offset in it.
+    callback edited(int, string, int);
+    callback split(int, int);
+    callback join(int);
+    callback toggle(int);
+    callback moved(int, int);
+
+    function heading-size(level: int) -> length {
+        level == 1 ? 28px : level == 2 ? 23px : level == 3 ? 19px : 16px
+    }
+
+    VerticalLayout {
+        ScrollView {
+            VerticalLayout {
+                padding: 32px;
+                spacing: 4px;
+                // Rows keep their own height on a note shorter than the window.
+                alignment: start;
+                for row[i] in root.rows: VerticalLayout {
+                    min-height: 22px;
+                    if i == root.active: HorizontalLayout {
+                      padding-left: row.indent * 8px;
+                      TextInput {
+                        text: row.raw;
+                        // Return is taken in key-pressed, so it splits the
+                        // line instead of inserting a newline.
+                        single-line: false;
+                        wrap: word-wrap;
+                        font-size: row.kind == 1 ? root.heading-size(row.level) : 16px;
+                        font-family: row.kind == 4 ? "Noto Sans Mono" : "";
+                        color: #222;
+                        init => {
+                            self.focus();
+                            self.set-selection-offsets(root.cursor, root.cursor);
+                            root.caret = root.cursor;
+                        }
+                        cursor-position-changed => {
+                            root.caret = self.cursor-position-byte-offset;
+                        }
+                        edited => { root.edited(i, self.text, self.cursor-position-byte-offset); }
+                        key-pressed(event) => {
+                            if event.text == Key.Return {
+                                root.split(i, self.cursor-position-byte-offset);
+                                return accept;
+                            }
+                            if event.text == Key.Backspace && i > 0
+                                && self.cursor-position-byte-offset == 0
+                                && self.anchor-position-byte-offset == 0 {
+                                root.join(i);
+                                return accept;
+                            }
+                            if event.text == Key.UpArrow && i > 0 {
+                                root.moved(i - 1, self.cursor-position-byte-offset);
+                                return accept;
+                            }
+                            if event.text == Key.DownArrow && i + 1 < root.rows.length {
+                                root.moved(i + 1, self.cursor-position-byte-offset);
+                                return accept;
+                            }
+                            reject
+                        }
+                      }
+                    }
+                    // StyledText accepts every mouse event, for its links, so
+                    // the row's TouchArea lies on top of the drawn text, and
+                    // the checkbox's on top of that.
+                    if i != root.active: Rectangle {
+                      HorizontalLayout {
+                        padding-left: row.indent * 8px;
+                        spacing: 8px;
+                        if row.kind == 2: Text {
+                            text: "•";
+                            color: #888;
+                            horizontal-stretch: 0;
+                            vertical-alignment: top;
+                        }
+                        if row.kind == 3: Rectangle {
+                            width: 16px;
+                            height: 16px;
+                            y: 3px;
+                            border-width: 1.5px;
+                            border-radius: 3px;
+                            border-color: #888;
+                            background: row.done ? #4a7 : transparent;
+                        }
+                        if row.kind == 4: Text {
+                            text: row.raw;
+                            font-family: "Noto Sans Mono";
+                            color: #555;
+                        }
+                        if row.kind <= 3: StyledText {
+                            text: row.styled;
+                            horizontal-stretch: 1;
+                            default-font-size: row.kind == 1 ? root.heading-size(row.level) : 16px;
+                            default-color: row.done ? #999 : #222;
+                        }
+                      }
+                      TouchArea {
+                          clicked => { root.moved(i, -1); }
+                      }
+                      if row.kind == 3: TouchArea {
+                          x: row.indent * 8px;
+                          width: 16px;
+                          clicked => { root.toggle(i); }
+                      }
+                    }
+                }
+            }
+        }
+        Text {
+            text: root.status;
+            color: #888;
+            font-size: 12px;
+            horizontal-alignment: right;
+        }
+    }
+}
