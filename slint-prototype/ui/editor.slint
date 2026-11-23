@@ -41,6 +41,12 @@ export component Editor inherits Window {
         level == 1 ? 28px : level == 2 ? 23px : level == 3 ? 19px : 16px
     }
 
+    // Holds the focus for a moment while the rows are drawn again.
+    sink := FocusScope {
+        width: 0;
+        height: 0;
+    }
+
     VerticalLayout {
         ScrollView {
             VerticalLayout {
@@ -127,13 +133,23 @@ export component Editor inherits Window {
                             default-color: row.done ? #999 : #222;
                         }
                       }
+                      // A tap draws every row again, which destroys the
+                      // active row's TextInput without taking its focus, so a
+                      // composition in it would be lost. Taking the focus
+                      // first lets Slint commit it, which it does on Android.
                       TouchArea {
-                          clicked => { root.moved(i, -1); }
+                          clicked => {
+                              sink.focus();
+                              root.moved(i, -1);
+                          }
                       }
                       if row.kind == 3: TouchArea {
                           x: row.indent * 8px;
                           width: 16px;
-                          clicked => { root.toggle(i); }
+                          clicked => {
+                              sink.focus();
+                              root.toggle(i);
+                          }
                       }
                     }
                 }

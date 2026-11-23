@@ -33,6 +33,25 @@ wl-clipboard, and runs in sway's own session, so it leaves your clipboard
 alone. Its steps say what the prototype does today, losses included, such
 as undo that is gone once the cursor leaves a line.
 
+## On Android
+
+`./build-android.sh [x86_64|aarch64]` builds a signed APK, x86_64 for
+Waydroid by default, aarch64 for a phone, and prints its path. It needs the
+JDK, SDK and NDK where the repository's `CLAUDE.md` says, and no cargo-apk:
+cargo builds `libnib_slint.so` with Slint's Android backend, and the APK is
+a bare `NativeActivity` (`android/AndroidManifest.xml`). The app,
+`org.dlon.nib.slint`, installs beside nib and keeps its vault in
+`/sdcard/Android/data/org.dlon.nib.slint/files/vault`.
+
+`./check-android.sh` installs it in Waydroid and types with Android's own
+keyboard by tapping its keys on the screen, so the text goes through the
+keyboard's composing, and compares the note on disk after each step.
+`--observe` also runs the steps about a word the keyboard takes up, which
+it does most times but not every time, and prints the note after each step.
+
+`android/hash_memory.cpp` is there because the Skia that skia-bindings
+downloads was built against a newer libc++ than NDK 27's.
+
 ## Why it draws a line at a time
 
 In Slint 1.19, `TextInput` is the only element that gets the input method
@@ -63,4 +82,10 @@ the cursor touches and keeps the rest of the line styled:
   next line and drops the selection.
 - A composition from the input method is dropped, not committed, when you
   click another line before finishing it. Slint commits one when a field
-  loses the focus only on Android.
+  loses the focus only on Android, where tapping another line commits it.
+- On Android, the keyboard takes up the word before the cursor as a
+  composition, and Slint keeps a composition out of the text, so the note on
+  disk lacks that word until it is committed. Slint commits it at the
+  cursor, which can put the word at the end of the line.
+- Enter while composing drops the composition, and Android's Backspace at
+  the start of a line does not join it to the line above.

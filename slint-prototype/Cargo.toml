@@ -9,6 +9,10 @@ publish = false
 nib-vault = { path = "../src-tauri/vault" }
 slint = { version = "1.19", default-features = false, features = ["std", "compat-1-2", "backend-winit", "renderer-femtovg", "renderer-software", "accessibility"] }
 
+# Slint's own Android backend, for running the prototype in Waydroid.
+[target.'cfg(target_os = "android")'.dependencies]
+slint = { version = "1.19", default-features = false, features = ["backend-android-activity-06"] }
+
 [build-dependencies]
 slint-build = "1.19"
 
