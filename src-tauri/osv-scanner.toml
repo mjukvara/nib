@@ -35,3 +35,13 @@ reason = "zvariant_derive is unmaintained, with no known vulnerability. It comes
 id = "RUSTSEC-2026-0543"
 ignoreUntil = 2027-02-19
 reason = "chrono is unmaintained, with no known vulnerability. It is in the lockfile only as an optional dependency of serde_with, through tauri-utils, and no build of nib compiles it"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0592"
+ignoreUntil = 2026-11-27
+reason = "url 2.5.9 has the fix but is less than 7 days old until 2026-11-27. nib opens no blob: URLs"
+
+[[IgnoredVulns]]
+id = "RUSTSEC-2026-0594"
+ignoreUntil = 2026-11-30
+reason = "cookie 0.18.3 has the fix but is less than 7 days old until 2026-11-30. Only private cookies added after fork() are affected; tauri takes cookie without the private feature"
