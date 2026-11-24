@@ -21,7 +21,7 @@ class VaultError extends Error {
     super(message)
   }
 
-  /** The HTTP status the TypeScript routes answer the same failure with. */
+  /** The HTTP status the page is answered with for this kind of failure. */
   get status(): number {
     const statuses: Record<string, number> = {
       rejected: 400,
@@ -107,7 +107,7 @@ async function body(req: IncomingMessage): Promise<string> {
   return Buffer.concat(chunks).toString("utf8")
 }
 
-/** Answer a failure as the TypeScript routes do: its status, and its message. */
+/** Answer a failure with its status and its message. */
 function failed(res: ServerResponse, err: unknown, json = false) {
   res.statusCode = err instanceof VaultError ? err.status : 500
   const message = err instanceof Error ? err.message : String(err)
@@ -115,11 +115,9 @@ function failed(res: ServerResponse, err: unknown, json = false) {
 }
 
 /**
- * The dev server's vault routes, answered by the Rust vault the app ships
- * rather than by `vault.ts`'s own: the same paths, methods and statuses.
+ * The dev server's vault routes, answered by the Rust vault the app ships.
  *
- * Registered ahead of `vault.ts`'s routes, which then never see a request.
- * The watch and `/api/watch` stay where they are.
+ * The watch and `/api/watch` are `vault.ts`'s.
  */
 export function rustRoutes(server: ViteDevServer, root: string) {
   const vault = helper(root)
@@ -247,7 +245,7 @@ export function rustRoutes(server: ViteDevServer, root: string) {
       if (req.method === "PUT") {
         const text = await body(req)
         // `X-Expect-Stamp` is what the writer last saw, or `none`; absent
-        // means it is not checking, as `vault.ts` reads it.
+        // means it is not checking, which copying and link rewriting are not.
         const expected = req.headers["x-expect-stamp"]
         const stamp =
           typeof expected === "string"

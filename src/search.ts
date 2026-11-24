@@ -1,8 +1,8 @@
 /**
  * Full-text search across the vault.
  *
- * The matching is ripgrep's, on the server: it already knows how to walk a
- * directory quickly and how to not read what it should not.
+ * The matching is the vault's (`Vault::search` in the vault crate), which
+ * walks the notes on disk rather than the page's copies of them.
  */
 
 import { searchVault, type Match } from "./backend"

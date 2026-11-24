@@ -422,9 +422,8 @@ fn tag_char(c: char) -> bool {
 /// so `#12` is an issue number rather than a tag. That leaves out a
 /// heading's `# `, a URL's `#fragment` and `C#`. Fenced code blocks, inline
 /// code and `[[links]]` are skipped, as the editor's parser skips them; an
-/// indented code block is not recognised here. `tagsIn` in `src/tags.ts`,
-/// which `server/vault.ts` uses, reads tags the same way, and both are
-/// checked against the cases in `tags.txt`.
+/// indented code block is not recognised here. Checked against the cases in
+/// `tags.txt`.
 fn tags_in(text: &str) -> Vec<String> {
     let mut tags: Vec<String> = Vec::new();
     let mut fence: Option<(char, usize)> = None;
@@ -800,8 +799,7 @@ mod tests {
 
     #[test]
     fn search_lists_hits_by_path() {
-        // The dev server's search sorts ripgrep's hits to match this, and
-        // its browser check expects `x-c.md` before `x/b.md`.
+        // The browser check expects `x-c.md` before `x/b.md` too.
         let f = Fixture::new("order");
         f.put("x/b.md", "needle\n");
         f.put("x-c.md", "needle\nneedle\n");

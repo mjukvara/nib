@@ -8,8 +8,7 @@
  *
  *   bun run screenshots              # CHROME_PATH overrides the binary
  */
-import { mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs"
-import { tmpdir } from "node:os"
+import { readdirSync, utimesSync } from "node:fs"
 import { chromium, type Page } from "playwright"
 import { createServer } from "vite"
 import { vault } from "../server/vault.ts"
@@ -24,13 +23,6 @@ const NOW = new Date("2026-10-10T10:00:00")
 const SAVED = new Date("2026-10-10T09:12:00")
 for (const entry of readdirSync(VAULT, { recursive: true, withFileTypes: true }))
   if (entry.isFile()) utimesSync(`${entry.parentPath}/${entry.name}`, SAVED, SAVED)
-
-// The dev server searches with ripgrep, whose threads report the notes in
-// whatever order they finish. The desktop app's vault goes through them by
-// path, and so does ripgrep here.
-const rgConfig = mkdtempSync(`${tmpdir()}/nib-screenshots-`)
-writeFileSync(`${rgConfig}/ripgreprc`, "--sort=path\n")
-process.env.RIPGREP_CONFIG_PATH = `${rgConfig}/ripgreprc`
 
 const server = await createServer({
   configFile: false,
@@ -101,5 +93,4 @@ try {
 } finally {
   await browser.close()
   await server.close()
-  rmSync(rgConfig, { recursive: true })
 }

@@ -5,6 +5,13 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-11-24
+
+- The dev server, and with it `bun run check:browser`, always runs on the
+  Rust vault the app ships, built with `cargo` as it starts. Its own copy of
+  the vault in TypeScript is gone, and ripgrep is no longer needed. The
+  `NIB_VAULT=rust` switch is gone with it.
+
 ## 2026-11-22
 
 - `NIB_VAULT=rust` runs the dev server, and with it `bun run check:browser`,

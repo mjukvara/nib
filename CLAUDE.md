@@ -118,13 +118,17 @@ bun run check:android  # Waydroid, for a change that reaches Android
 ```
 
 `check:browser` starts a dev server of its own on 127.0.0.1:5175, on a
-fresh copy of `test/vault`, and drives a real page against it. It takes about
-four minutes, so background it. `notes/` and a `bun run dev` already running
-are left alone. Do not edit any source file while it runs: its server
-hot-reloads too, and a run that picked up an edit halfway through is not a
-result. It drives the Chromium the locked Playwright was released with, as CI
-does; when Playwright moves, `bunx playwright install chromium` fetches the
-new one. `CHROME_PATH` points it at another.
+fresh copy of `test/vault`, and drives a real page against it. The dev
+server's vault is the Rust one the app ships: `server/rust-vault.ts` builds
+the crate's `nib-vault` helper with `cargo` as the server starts and hands it
+every operation, so `cargo` has to be on `PATH`. Only the watch is
+TypeScript. It takes about four minutes, so background it. `notes/` and a
+`bun run dev` already running are left alone. Do not edit any source file
+while it runs: its server hot-reloads too, and a run that picked up an edit
+halfway through is not a result. It drives the Chromium the locked
+Playwright was released with, as CI does; when Playwright moves, `bunx
+playwright install chromium` fetches the new one. `CHROME_PATH` points it at
+another.
 
 Run all three before committing anything that touches the front end. A check
 that fails identically with your work stashed is not yours -- prove it that

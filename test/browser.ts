@@ -26,7 +26,6 @@ import { chromium, type Locator, type Request, type Route } from "playwright"
 import { createServer } from "vite"
 import { seed, vault } from "../server/vault.ts"
 import { imagePath } from "../src/image.ts"
-import { tagsIn } from "../src/tags.ts"
 import {
   composedKeyBar,
   composedLinkLists,
@@ -1144,8 +1143,8 @@ try {
   await page.waitForTimeout(1200)
   check(existsSync(`${folderDir}/nested note.md`), "a note can be written into a new folder")
 
-  // The vault is gitignored, and ripgrep honours that unless told not to,
-  // which used to leave every subdirectory unsearchable.
+  // The vault is gitignored, and the dev server's search once honoured that,
+  // which left every subdirectory unsearchable.
   const inFolder = await (await page.request.get(`${APP_URL}api/search?q=${encodeURIComponent("in a folder")}`)).json()
   check(
     inFolder.some((hit: { path: string }) => hit.path.startsWith(`${FOLDER}/`)),
@@ -4278,10 +4277,10 @@ try {
 
 // Search lists its hits in the same order every time, by path, as the
 // desktop's vault does: `order-x-c.md` before `order-x/b.md`, which a walk
-// that sorts each folder as it goes puts the other way round. ripgrep's
-// threads report files as they finish, so the order used to change from one
-// search to the next. `order-z.md`, last by path, takes the hits past the
-// server's limit of 200, which must cut the sorted hits, not ripgrep's.
+// that sorts each folder as it goes puts the other way round. The dev
+// server's search once reported files as its threads finished, so the order
+// changed from one search to the next. `order-z.md`, last by path, takes the
+// hits past the limit of 200, which must cut the sorted hits.
 {
   const dir = `${VAULT}/order-x`
   const notes = ["order-x-c.md", "order-x/b.md", ...Array.from({ length: 16 }, (_, i) => `order-x/n${i}.md`), "order-z.md"]
@@ -6349,19 +6348,6 @@ try {
     "and a word it does not know, or nothing waiting, does nothing",
   )
   await phone.close()
-}
-
-// The dev server reads tags as the desktop's vault does: both are held to the
-// same cases.
-for (const line of readFileSync(`${process.cwd()}/src-tauri/vault/tags.txt`, "utf8").split("\n")) {
-  if (!line || line.startsWith("//")) continue
-  const [text, expected] = line.split(" =>") as [string, string]
-  const got = tagsIn(text.replaceAll("\\n", "\n"))
-  check(
-    JSON.stringify(got) === JSON.stringify(expected.split(" ").filter(Boolean)),
-    `the dev server's tags in ${JSON.stringify(text)} are ${expected.trim() || "none"}`,
-    JSON.stringify(got),
-  )
 }
 
 // Tags. A `#tag` in a note is drawn as a link, and following it lists the

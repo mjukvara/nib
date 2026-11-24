@@ -86,10 +86,8 @@ jobs:
         with:
           bun-version: 1.3.13
       - run: bun install --frozen-lockfile
-      # The dev server searches the vault and finds its links with ripgrep.
-      # The check runs on the Chromium that matches the locked Playwright.
-      - run: |
-          sudo apt-get update
-          sudo apt-get install -y ripgrep
-          bunx playwright install --with-deps chromium
+      # The dev server builds the Rust vault's helper with cargo as it
+      # starts. The check runs on the Chromium that matches the locked
+      # Playwright.
+      - run: bunx playwright install --with-deps chromium
       - run: bun run check:browser

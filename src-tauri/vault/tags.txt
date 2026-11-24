@@ -1,7 +1,6 @@
-// What the vaults read as tags. Each case is the note's text, ` => `, and the
+// What the vault reads as tags. Each case is the note's text, ` => `, and the
 // tags it holds, separated by spaces. In the text, `\n` is a line break.
-// `tags_in` in `src/lib.rs` and `tagsIn` in `src/tags.ts` are both checked
-// against these, so that the two do not drift apart.
+// `tags_in` in `src/lib.rs` is checked against these.
 #first, then #two-part/sub and #first again. => first two-part/sub
 # Heading #inside => inside
 no tags, # just a heading =>

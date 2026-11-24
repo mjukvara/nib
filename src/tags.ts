@@ -7,12 +7,10 @@ import type { MarkdownConfig } from "@lezer/markdown"
  *
  * So a heading's `# ` is not one, nor a URL's `#fragment`, `C#` or an issue's
  * `#12`. In the editor the markdown parser decides what is code, so a tag
- * inside code is not parsed as one; the vaults, which read every note
- * without parsing it, skip fenced code blocks, code spans and `[[links]]`
- * the same way. The Rust vault's `tags_in` reads them as `tagsIn` does here,
- * and both are checked against the cases in `src-tauri/vault/tags.txt`.
+ * inside code is not parsed as one; the vault, which reads every note
+ * without parsing it, skips fenced code blocks, code spans and `[[links]]`
+ * the same way (`tags_in` in `src-tauri/vault/src/lib.rs`).
  */
-const NAME = /[\p{Alphabetic}\p{N}_/-]+/uy
 const NAME_CHAR = /^[\p{Alphabetic}\p{N}_/-]$/u
 const HASH = 35 /* # */
 
@@ -46,59 +44,6 @@ export const tagSyntax: MarkdownConfig = {
 
 /** A tag's name as the `#tag` text the editor holds, without the `#`. */
 export const tagName = (text: string) => text.replace(/^#/, "")
-
-/** The tags in `text`, without the `#`, each once, in the order met. */
-export function tagsIn(text: string): string[] {
-  const found: string[] = []
-  let fence: { mark: string; length: number } | null = null
-  for (const line of text.split(/\r?\n/)) {
-    const trimmed = line.replace(/^[ >]*/, "")
-    const run = (mark: string) => trimmed.length - trimmed.replace(new RegExp(`^\\${mark}+`), "").length
-    if (fence) {
-      if (run(fence.mark) >= fence.length && !trimmed.slice(run(fence.mark)).trim()) fence = null
-      continue
-    }
-    // A backtick fence's info string has no backtick in it: ```` ```js``` ````
-    // is a code span.
-    const mark = ["`", "~"].find((mark) => run(mark) >= 3 && !(mark === "`" && trimmed.slice(run(mark)).includes("`")))
-    if (mark) {
-      fence = { mark, length: run(mark) }
-      continue
-    }
-
-    let index = 0
-    while (index < line.length) {
-      if (line[index] === "`") {
-        // A code span ends at the next run of as many backticks.
-        const ticks = /^`+/.exec(line.slice(index))![0].length
-        index += ticks
-        for (const closing of line.slice(index).matchAll(/`+/g)) {
-          if (closing[0].length !== ticks) continue
-          index += closing.index! + ticks
-          break
-        }
-        continue
-      }
-      if (line.startsWith("[[", index)) {
-        // A wiki link takes its text, as in the editor: `[[Note #x]]` is a link.
-        const close = line.indexOf("]]", index + 2)
-        if (close > index + 2) {
-          index = close + 2
-          continue
-        }
-      }
-      if (line[index] === "#" && (index === 0 || /\s/.test(line[index - 1]!))) {
-        NAME.lastIndex = index + 1
-        const name = NAME.exec(line)?.[0] ?? ""
-        if (named(name) && !found.includes(name)) found.push(name)
-        index += 1 + name.length
-        continue
-      }
-      index++
-    }
-  }
-  return found
-}
 
 /**
  * The notes tagged `tag`, by path. Tags are told apart without regard to

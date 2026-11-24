@@ -231,7 +231,9 @@ bun install
 bun run dev          # http://127.0.0.1:5173
 ```
 
-The vault is `notes/`, served by dev-server middleware in `server/vault.ts`.
+The vault is `notes/`, served by dev-server middleware in `server/vault.ts`,
+which hands every operation to the Rust vault the desktop app ships. The dev
+server builds it with `cargo` as it starts, so it needs a Rust toolchain.
 An empty one is given the same welcome note as the desktop app's,
 `src-tauri/demo.md`, so a fresh clone opens on a tour of the editor.
 
@@ -321,8 +323,9 @@ filesystem readable, so the app browses it itself.
 | | |
 |---|---|
 | `src/` | the editor: live preview, links, palette, sidebar, search |
-| `server/vault.ts` | the vault over HTTP, for the browser |
-| `src-tauri/vault/` | the vault in Rust, for the desktop app |
+| `server/vault.ts` | the vault over HTTP, for the browser, and its watch |
+| `server/rust-vault.ts` | the routes, answered by the Rust vault's `nib-vault` helper |
+| `src-tauri/vault/` | the vault in Rust, for the app and the dev server |
 | `src-tauri/` | the desktop shell |
 | `src-tauri/gen/android` | the phone's Gradle project, generated but committed |
 | `test/browser.ts` | checks that need real layout |

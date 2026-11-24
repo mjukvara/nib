@@ -1,8 +1,8 @@
 /**
  * Find within the note.
  *
- * `search.ts` is the other one: that searches the vault, through ripgrep,
- * and answers with notes. This searches the note on screen and answers by
+ * `search.ts` is the other one: that searches the vault and answers with
+ * notes. This searches the note on screen and answers by
  * moving the cursor.
  *
  * CodeMirror's own search is underneath -- the matching, the highlight on
