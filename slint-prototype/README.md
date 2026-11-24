@@ -35,13 +35,20 @@ as undo that is gone once the cursor leaves a line.
 
 ## Measuring it against today's app
 
-`./measure.sh [runs]` runs today's desktop app (`../src-tauri/target/release/nib`,
-from `bun run tauri build --no-bundle`, or `NIB_APP`) and the prototype the
-same way on a headless sway, three times by default, and prints each one's
-memory idle on the demo note and after typing into a note of 3,200 lines,
-summed over its processes, and what it needs on disk: the binary, and the rpm
-packages of every library its running processes map, WebKitGTK's included.
-`seat --type <text>` does the typing.
+`./measure.sh [runs] [memory|speed]` runs today's desktop app
+(`../src-tauri/target/release/nib`, from `bun run tauri build --no-bundle`, or
+`NIB_APP`) and the prototype the same way on a headless sway, three times by
+default, and measures both halves unless told one:
+
+- memory: each one's memory idle on the demo note and after typing into a
+  note of 3,200 lines, summed over its processes, and what it needs on disk:
+  the binary, and the rpm packages of every library its running processes
+  map, WebKitGTK's included. `seat --type <text>` does the typing.
+- speed: on the demo note and the large one, how long each takes from
+  starting to its first frame and to keeping a typed key, and how long after
+  a key sway shows the frame that changes, over 60 keys. `seat --start` and
+  `seat --latency` do the timing, from the frames sway reports through
+  wlr-screencopy.
 
 ## On Android
 

@@ -13,7 +13,18 @@
 //! after each step and does not compare.
 //!
 //! `seat --type <text>` only types the text into the window that has the
-//! focus, and exits; `measure.sh` uses it on both apps.
+//! focus, and exits; `measure.sh` uses it on both apps, as it does the two
+//! modes that time what reaches the screen, through wlr-screencopy:
+//!
+//! - `seat --latency <keys>` types that many keys into the focused window,
+//!   each once the screen has been still for `QUIET`, and prints for each
+//!   how long after the key sway showed the first frame that changed, and
+//!   the last one before the screen was still again.
+//! - `seat --start <note> <command>...` starts the command and types a
+//!   number and a space every `TOKEN_EVERY` from then on, until three
+//!   seconds after the first frame. Once the note on disk is still, it
+//!   prints when the window was first drawn, and from when on a key typed
+//!   was not lost, read from the first number that reached the note.
 
 use std::io::Write;
 use std::os::fd::AsFd;
@@ -21,10 +32,14 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 use wayland_client::globals::{registry_queue_init, GlobalList, GlobalListContents};
+use wayland_client::protocol::wl_buffer::WlBuffer;
 use wayland_client::protocol::wl_keyboard;
+use wayland_client::protocol::wl_output::WlOutput;
 use wayland_client::protocol::wl_pointer::ButtonState;
 use wayland_client::protocol::wl_registry::WlRegistry;
 use wayland_client::protocol::wl_seat::WlSeat;
+use wayland_client::protocol::wl_shm::{self, WlShm};
+use wayland_client::protocol::wl_shm_pool::WlShmPool;
 use wayland_client::{delegate_noop, Connection, Dispatch, EventQueue, Proxy, QueueHandle};
 use wayland_protocols_misc::zwp_input_method_v2::client::zwp_input_method_manager_v2::ZwpInputMethodManagerV2;
 use wayland_protocols_misc::zwp_input_method_v2::client::zwp_input_method_v2::{
@@ -32,6 +47,10 @@ use wayland_protocols_misc::zwp_input_method_v2::client::zwp_input_method_v2::{
 };
 use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::zwp_virtual_keyboard_manager_v1::ZwpVirtualKeyboardManagerV1;
 use wayland_protocols_misc::zwp_virtual_keyboard_v1::client::zwp_virtual_keyboard_v1::ZwpVirtualKeyboardV1;
+use wayland_protocols_wlr::screencopy::v1::client::zwlr_screencopy_frame_v1::{
+    self, ZwlrScreencopyFrameV1,
+};
+use wayland_protocols_wlr::screencopy::v1::client::zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1;
 use wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1;
 use wayland_protocols_wlr::virtual_pointer::v1::client::zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1;
 
@@ -182,6 +201,47 @@ struct State {
     active: bool,
     /// The `done` events so far; a commit names this as its serial.
     done: u32,
+    /// The shm buffer a screencopy frame asks for: format, width, height
+    /// and stride.
+    buffer: Option<(wl_shm::Format, u32, u32, u32)>,
+    /// Frames sway has copied, by number, with when it showed them, in
+    /// nanoseconds of `CLOCK_MONOTONIC`, or `None` when the copy failed.
+    copied: Vec<(u32, Option<u64>)>,
+}
+
+impl Dispatch<ZwlrScreencopyFrameV1, u32> for State {
+    fn event(
+        state: &mut Self,
+        _: &ZwlrScreencopyFrameV1,
+        event: zwlr_screencopy_frame_v1::Event,
+        number: &u32,
+        _: &Connection,
+        _: &QueueHandle<Self>,
+    ) {
+        match event {
+            zwlr_screencopy_frame_v1::Event::Buffer {
+                format,
+                width,
+                height,
+                stride,
+            } => {
+                if let Ok(format) = format.into_result() {
+                    state.buffer = Some((format, width, height, stride));
+                }
+            }
+            zwlr_screencopy_frame_v1::Event::Ready {
+                tv_sec_hi,
+                tv_sec_lo,
+                tv_nsec,
+            } => {
+                let secs = (u64::from(tv_sec_hi) << 32) | u64::from(tv_sec_lo);
+                let at = secs * 1_000_000_000 + u64::from(tv_nsec);
+                state.copied.push((*number, Some(at)));
+            }
+            zwlr_screencopy_frame_v1::Event::Failed => state.copied.push((*number, None)),
+            _ => {}
+        }
+    }
 }
 
 impl Dispatch<WlRegistry, GlobalListContents> for State {
@@ -224,6 +284,35 @@ delegate_noop!(State: ZwpVirtualKeyboardV1);
 delegate_noop!(State: ZwlrVirtualPointerManagerV1);
 delegate_noop!(State: ZwlrVirtualPointerV1);
 delegate_noop!(State: ZwpInputMethodManagerV2);
+delegate_noop!(State: ZwlrScreencopyManagerV1);
+delegate_noop!(State: ignore WlOutput);
+delegate_noop!(State: ignore WlShm);
+delegate_noop!(State: WlShmPool);
+delegate_noop!(State: ignore WlBuffer);
+
+/// Now on `CLOCK_MONOTONIC`, in nanoseconds: the clock sway stamps a copied
+/// frame with. `Instant` reads the same clock but does not show its value.
+fn monotonic() -> u64 {
+    #[repr(C)]
+    struct Timespec {
+        sec: i64,
+        nsec: i64,
+    }
+    extern "C" {
+        fn clock_gettime(clock: i32, time: *mut Timespec) -> i32;
+    }
+    const CLOCK_MONOTONIC: i32 = 1;
+    let mut time = Timespec { sec: 0, nsec: 0 };
+    // SAFETY: clock_gettime only writes the struct it is given, which has
+    // the layout of a timespec on 64-bit Linux.
+    let status = unsafe { clock_gettime(CLOCK_MONOTONIC, &mut time) };
+    assert_eq!(status, 0, "clock_gettime reads the monotonic clock");
+    time.sec as u64 * 1_000_000_000 + time.nsec as u64
+}
+
+fn ms(nanos: i64) -> f64 {
+    nanos as f64 / 1e6
+}
 
 /// A US keymap, in a file the compositor can map, and its size. The seat
 /// has no keyboard of its own to take one from.
@@ -279,7 +368,24 @@ struct Seat {
     pointer: ZwlrVirtualPointerV1,
     method: ZwpInputMethodV2,
     clock: Instant,
+    globals: GlobalList,
 }
+
+/// Copies of the output into one shm buffer, used only for when sway shows
+/// a frame, not for what is in it.
+struct Screen {
+    manager: ZwlrScreencopyManagerV1,
+    output: WlOutput,
+    buffer: WlBuffer,
+    _file: std::fs::File,
+    frames: u32,
+}
+
+/// How long the screen must show no new frame before a key is typed.
+const QUIET: Duration = Duration::from_millis(150);
+
+/// How often `--start` types a number.
+const TOKEN_EVERY: Duration = Duration::from_millis(50);
 
 impl Seat {
     fn open() -> Seat {
@@ -308,6 +414,89 @@ impl Seat {
             pointer,
             method,
             clock: Instant::now(),
+            globals,
+        }
+    }
+
+    /// Reads what has come from the compositor, without waiting for it.
+    fn pump(&mut self) {
+        self.queue.flush().expect("the compositor takes requests");
+        if let Some(guard) = self.queue.prepare_read() {
+            // Nothing to read yet is not an error here.
+            let _ = guard.read();
+        }
+        self.queue
+            .dispatch_pending(&mut self.state)
+            .expect("the compositor's events are handled");
+    }
+
+    fn screen(&mut self) -> Screen {
+        let qh = self.queue.handle();
+        let manager: ZwlrScreencopyManagerV1 = bind(&self.globals, &qh, 3, "screencopy");
+        let output: WlOutput = bind(&self.globals, &qh, 1, "output");
+        let shm: WlShm = bind(&self.globals, &qh, 1, "shm");
+        let probe = manager.capture_output(0, &output, &qh, u32::MAX);
+        self.flush();
+        let (format, width, height, stride) = self
+            .state
+            .buffer
+            .expect("sway offers an shm buffer to copy into");
+        probe.destroy();
+        let file = tempfile();
+        file.set_len(u64::from(stride * height))
+            .expect("the buffer's file has room");
+        let pool = shm.create_pool(file.as_fd(), (stride * height) as i32, &qh, ());
+        let buffer = pool.create_buffer(
+            0,
+            width as i32,
+            height as i32,
+            stride as i32,
+            format,
+            &qh,
+            (),
+        );
+        pool.destroy();
+        self.flush();
+        Screen {
+            manager,
+            output,
+            buffer,
+            _file: file,
+            frames: 0,
+        }
+    }
+
+    /// Asks for the next frame that changes anything on screen, and gives
+    /// its number, for `shown`.
+    fn watch(&mut self, screen: &mut Screen) -> u32 {
+        screen.frames += 1;
+        let frame =
+            screen
+                .manager
+                .capture_output(0, &screen.output, &self.queue.handle(), screen.frames);
+        frame.copy_with_damage(&screen.buffer);
+        self.queue.flush().expect("the compositor takes requests");
+        screen.frames
+    }
+
+    /// When frame `number` was shown, once it has been; `None` until then.
+    fn shown(&mut self, number: u32) -> Option<u64> {
+        self.pump();
+        let copied = self.state.copied.iter().find(|(n, _)| *n == number)?;
+        Some(copied.1.expect("sway copies the frame"))
+    }
+
+    /// Waits up to `limit` for frame `number`, and says when it was shown.
+    fn wait_shown(&mut self, number: u32, limit: Duration) -> Option<u64> {
+        let until = Instant::now() + limit;
+        loop {
+            if let Some(at) = self.shown(number) {
+                return Some(at);
+            }
+            if Instant::now() >= until {
+                return None;
+            }
+            std::thread::sleep(Duration::from_millis(1));
         }
     }
 
@@ -324,6 +513,12 @@ impl Seat {
     /// Presses a key with modifiers held. The modifiers are keys of their
     /// own, since sway works out the modifiers from the keys that are down.
     fn key(&mut self, code: u32, modifiers: u32) {
+        self.press(code, modifiers);
+        std::thread::sleep(Duration::from_millis(30));
+    }
+
+    /// Presses and releases a key, without waiting after it.
+    fn press(&mut self, code: u32, modifiers: u32) {
         let held: Vec<u32> = [(SHIFT, KEY_LEFTSHIFT), (CTRL, KEY_LEFTCTRL)]
             .into_iter()
             .filter(|(mask, _)| modifiers & mask != 0)
@@ -338,7 +533,6 @@ impl Seat {
             self.keyboard.key(self.time(), key, 0);
         }
         self.flush();
-        std::thread::sleep(Duration::from_millis(30));
     }
 
     fn to(&mut self, x: f64, row: usize) {
@@ -527,11 +721,23 @@ fn main() {
             }
             return;
         }
+        if flag == "--latency" {
+            let keys = text.parse().expect("--latency takes a number of keys");
+            latency(keys);
+            return;
+        }
+    }
+    if args.len() >= 3 && args[0] == "--start" {
+        start(&args[1], &args[2..]);
+        return;
     }
     let observe = args.iter().any(|a| a == "--observe");
     let paths: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
     let [app, vault, note] = paths[..] else {
-        eprintln!("usage: seat [--observe] <nib-slint> <vault> <note>, or seat --type <text>");
+        eprintln!(
+            "usage: seat [--observe] <nib-slint> <vault> <note>, seat --type <text>, \
+             seat --latency <keys> or seat --start <note> <command>..."
+        );
         std::process::exit(2);
     };
     let file = std::path::Path::new(vault).join(note);
@@ -603,4 +809,148 @@ fn run(seat: &mut Seat, file: &std::path::Path, observe: bool) -> i32 {
         println!("seat: all {} steps passed", steps.len());
     }
     0
+}
+
+/// What `--latency` types, a key at a time, over and over.
+const TYPED: &str = "the quick brown fox jumps over the lazy dog ";
+
+/// Waits until the screen has shown no new frame for `QUIET`, and gives the
+/// frame still waiting for a change, and when the last one before it was
+/// shown, if one was.
+fn quiet(seat: &mut Seat, screen: &mut Screen, mut frame: u32) -> (u32, Option<u64>) {
+    let mut last = None;
+    while let Some(at) = seat.wait_shown(frame, QUIET) {
+        last = Some(at);
+        frame = seat.watch(screen);
+    }
+    (frame, last)
+}
+
+/// Types `keys` keys into the focused window, each on a still screen, and
+/// prints a line for each: `key <n> <first ms> <last ms> <frames>`, or
+/// `key <n> none` when no frame came within two seconds.
+fn latency(keys: usize) {
+    let mut seat = Seat::open();
+    let mut screen = seat.screen();
+    // The window is told about the new keyboard first, as for --type.
+    std::thread::sleep(Duration::from_millis(500));
+    let mut frame = seat.watch(&mut screen);
+    for (n, c) in TYPED.chars().cycle().take(keys).enumerate() {
+        frame = quiet(&mut seat, &mut screen, frame).0;
+        let (code, modifiers) = keycode(c).unwrap_or_else(|| panic!("no key for {c:?}"));
+        let sent = monotonic();
+        seat.press(code, modifiers);
+        let Some(first) = seat.wait_shown(frame, Duration::from_secs(2)) else {
+            println!("key {} none", n + 1);
+            continue;
+        };
+        let mut frames = 1;
+        let mut last = first;
+        frame = seat.watch(&mut screen);
+        while let Some(at) = seat.wait_shown(frame, QUIET) {
+            frames += 1;
+            last = at;
+            frame = seat.watch(&mut screen);
+        }
+        println!(
+            "key {} {:.1} {:.1} {frames}",
+            n + 1,
+            ms(first as i64 - sent as i64),
+            ms(last as i64 - sent as i64)
+        );
+    }
+}
+
+/// Starts `command`, types numbers into it from the start, and prints
+/// `start <first frame ms> <first kept key ms> <numbers lost after it>`,
+/// all from when the command started, or `start <first frame ms> none`.
+fn start(note: &str, command: &[String]) {
+    let mut seat = Seat::open();
+    let mut screen = seat.screen();
+    std::thread::sleep(Duration::from_millis(500));
+    // Sway answers a new client's first copy at once, so let the screen
+    // settle before the app starts.
+    let first = seat.watch(&mut screen);
+    let frame = quiet(&mut seat, &mut screen, first).0;
+    let began = monotonic();
+    let clock = Instant::now();
+    let mut app = Command::new(&command[0])
+        .args(&command[1..])
+        .spawn()
+        .expect("the app starts");
+    let mut first_frame = None;
+    // When each number was typed: number n at sent[n - 1].
+    let mut sent = Vec::new();
+    loop {
+        if first_frame.is_none() {
+            first_frame = seat.shown(frame);
+        }
+        let done = match first_frame {
+            Some(at) => monotonic() > at + 3_000_000_000,
+            None => clock.elapsed() > Duration::from_secs(30),
+        };
+        if done {
+            break;
+        }
+        if clock.elapsed() >= TOKEN_EVERY * sent.len() as u32 {
+            sent.push(monotonic());
+            for c in format!("{} ", sent.len()).chars() {
+                let (code, modifiers) = keycode(c).expect("a digit or a space");
+                seat.press(code, modifiers);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let text = still(std::path::Path::new(note));
+    let _ = Command::new("kill").arg(app.id().to_string()).status();
+    app.wait().ok();
+    let Some(at) = first_frame else {
+        println!("start none none");
+        return;
+    };
+    let window = ms(at as i64 - began as i64);
+    let typed: String = text
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == ' ')
+        .collect();
+    let numbers: Vec<usize> = typed
+        .split_whitespace()
+        .filter_map(|n| n.parse().ok())
+        .collect();
+    // The first number may be the end of one whose first digits were lost;
+    // the second was typed whole.
+    let kept = match numbers[..] {
+        [a, b, ..] if a + 1 == b => Some(a),
+        [_, b, ..] => Some(b),
+        _ => None,
+    };
+    let Some(kept) = kept.filter(|&n| n >= 1 && n <= sent.len()) else {
+        println!("start {window:.0} none");
+        return;
+    };
+    let from = numbers.iter().position(|&n| n == kept).unwrap_or(0);
+    let lost = (sent.len() - kept + 1).saturating_sub(numbers.len() - from);
+    println!(
+        "start {window:.0} {:.0} {lost}",
+        ms(sent[kept - 1] as i64 - began as i64)
+    );
+}
+
+/// The note once it starts with a typed number and has not changed for
+/// three seconds, waiting at most two minutes: a slow app may still be
+/// taking the keys, and saves only once it has caught up.
+fn still(path: &std::path::Path) -> String {
+    let until = Instant::now() + Duration::from_secs(120);
+    let mut text = std::fs::read_to_string(path).unwrap_or_default();
+    let mut since = Instant::now();
+    let typed = |text: &str| text.starts_with(|c: char| c.is_ascii_digit());
+    while Instant::now() < until && (!typed(&text) || since.elapsed() < Duration::from_secs(3)) {
+        std::thread::sleep(Duration::from_millis(200));
+        let now = std::fs::read_to_string(path).unwrap_or_default();
+        if now != text {
+            text = now;
+            since = Instant::now();
+        }
+    }
+    text
 }

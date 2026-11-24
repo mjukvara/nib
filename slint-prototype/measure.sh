@@ -1,8 +1,11 @@
 #!/bin/sh
 # Measures today's desktop app and the prototype the same way: memory idle
-# and working, and what each needs on disk, counting WebKitGTK.
+# and working, and what each needs on disk, counting WebKitGTK; and how
+# fast each starts and answers a key.
 #
-#   ./measure.sh [runs]
+#   ./measure.sh [runs] [memory|speed]
+#
+# With neither, it measures both.
 #
 # Today's app is `../src-tauri/target/release/nib`, built with
 # `bun run tauri build --no-bundle`, or the binary NIB_APP names. Both run
@@ -26,6 +29,18 @@
 # installed size of the rpm packages those come from. The packages one app
 # needs and the other does not are what it adds to a system that has the
 # other. Needs sway, and rpm for the package sizes.
+#
+# Speed, on the demo note and on the large one, timed by the frames sway
+# shows (`seat --start` and `seat --latency`):
+#
+# - start: from starting the app until its window is first drawn, and until
+#   a key typed is no longer lost, numbers typed every 50 ms from the start
+#   telling which first reached the note. The files are in the page cache,
+#   as on a second start, and the config and cache directories are new;
+# - keys: 60 keys typed five seconds after the window opens, each on a
+#   still screen, and how long until sway shows the first frame that
+#   changes after it, and the last before the screen is still again. Sway's
+#   headless output draws at most 60 frames a second, for both apps.
 set -eu
 cd "$(dirname "$0")"
 here=$PWD
@@ -84,11 +99,49 @@ stop() {
 kib() { awk -v k="$1" 'BEGIN { printf "%.1f MiB", k / 1024 }'; }
 mib() { awk -v b="$1" 'BEGIN { printf "%.1f MiB", b / 1048576 }'; }
 
+# Starts app $1 on vault $2, with the directories under $3, through
+# `seat --start`, which prints the times.
+timed_start() {
+  app=$1 vault=$2 home=$3
+  mkdir -p "$home/config" "$home/data" "$home/cache"
+  if [ "$app" = nib ]; then
+    set -- env NIB_VAULT="$vault" "$work/nib"
+  else
+    set -- "$work/nib-slint" "$vault" note.md
+  fi
+  XDG_CONFIG_HOME="$home/config" XDG_DATA_HOME="$home/data" XDG_CACHE_HOME="$home/cache" \
+    WEBKIT_DISABLE_DMABUF_RENDERER=1 LIBGL_ALWAYS_SOFTWARE=1 \
+    "$work/seat" --start "$vault/note.md" "$@" 2>>"$work/apps.log"
+}
+
+speed() {
+  run=$1
+  for app in nib nib-slint; do
+    for note in demo large; do
+      [ $note = demo ] && source=../src-tauri/demo.md || source="$work/large.md"
+      v="$work/$app-$run-start-$note"
+      mkdir -p "$v/vault"
+      cp "$source" "$v/vault/note.md"
+      echo "$app $note $run $(timed_start "$app" "$v/vault" "$v")" >>"$work/start"
+
+      v="$work/$app-$run-keys-$note"
+      mkdir -p "$v/vault"
+      cp "$source" "$v/vault/note.md"
+      pid=$(launch "$app" "$v/vault" "$v")
+      sleep 5
+      "$work/seat" --latency 60 | sed "s/^/$app $note $run /" >>"$work/keys"
+      stop "$pid"
+    done
+  done
+}
+
 # Under sway, which started this from its config.
 if [ "${1:-}" = --inside ]; then
-  work=$2 runs=$3
+  work=$2 runs=$3 what=$4
   typed="the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog the quick brown fox jumps over the lazy dog "
   for run in $(seq "$runs"); do
+    [ "$what" = memory ] || speed "$run"
+    [ "$what" = speed ] && continue
     for app in nib nib-slint; do
       v="$work/$app-$run-idle"
       mkdir -p "$v/vault"
@@ -123,6 +176,8 @@ if [ "${1:-}" = --inside ]; then
 fi
 
 runs=${1:-3}
+what=${2:-all}
+case $what in all | memory | speed) ;; *) echo "measure: $what is not memory or speed" >&2; exit 2 ;; esac
 app=${NIB_APP:-../src-tauri/target/release/nib}
 [ -x "$app" ] || { echo "no $app: build it with bun run tauri build --no-bundle" >&2; exit 1; }
 cargo build --release --bin nib-slint --example seat
@@ -156,6 +211,7 @@ quote() { printf "'%s' " "$(printf %s "$1" | sed "s/'/'\\\\''/g")"; }
   quote --inside
   quote "$work"
   quote "$runs"
+  quote "$what"
   echo
 } >"$work/inside"
 cat >"$work/config" <<EOF
@@ -171,6 +227,29 @@ if [ ! -f "$work/status" ]; then
   echo "measure: sway did not finish the measurements"
   tail -20 "$work/sway.log"
   exit 1
+fi
+
+if [ "$what" != memory ]; then
+  echo "Start, each run: window drawn, then keys kept from (ms after starting)"
+  while read -r name note run _ window kept lost; do
+    if [ "$kept" = none ]; then
+      echo "  $name $note $run: $window, no typed key reached the note: not a result"
+    else
+      echo "  $name $note $run: $window, $kept ($lost numbers lost after)"
+    fi
+  done <"$work/start"
+  echo "Keys, each app and note over all runs: first frame, then last frame, in ms after the key"
+  for name in nib nib-slint; do
+    for note in demo large; do
+      awk -v n="$name" -v t="$note" '$1 == n && $2 == t && $4 == "key" { if ($6 == "none") none++; else { print $6, $7 } }
+        END { if (none) print "none", none > "/dev/stderr" }' "$work/keys" 2>"$work/none" >"$work/times"
+      stats() { cut -d' ' -f"$1" "$work/times" | sort -n | awk '{ v[NR] = $1 } END { if (NR) printf "median %.1f, 90th %.1f, max %.1f", v[int((NR + 1) / 2)], v[int(NR * 0.9 + 0.5)], v[NR] }'; }
+      line="  $name $note: $(wc -l <"$work/times") keys; first $(stats 1); last $(stats 2)"
+      [ -s "$work/none" ] && line="$line; $(cut -d' ' -f2 "$work/none") keys showed nothing within 2 s"
+      echo "$line"
+    done
+  done
+  [ "$what" = speed ] && exit 0
 fi
 
 echo "Memory, each run:"
