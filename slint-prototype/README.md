@@ -33,6 +33,16 @@ wl-clipboard, and runs in sway's own session, so it leaves your clipboard
 alone. Its steps say what the prototype does today, losses included, such
 as undo that is gone once the cursor leaves a line.
 
+## Measuring it against today's app
+
+`./measure.sh [runs]` runs today's desktop app (`../src-tauri/target/release/nib`,
+from `bun run tauri build --no-bundle`, or `NIB_APP`) and the prototype the
+same way on a headless sway, three times by default, and prints each one's
+memory idle on the demo note and after typing into a note of 3,200 lines,
+summed over its processes, and what it needs on disk: the binary, and the rpm
+packages of every library its running processes map, WebKitGTK's included.
+`seat --type <text>` does the typing.
+
 ## On Android
 
 `./build-android.sh [x86_64|aarch64]` builds a signed APK, x86_64 for

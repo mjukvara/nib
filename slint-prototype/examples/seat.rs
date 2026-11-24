@@ -11,6 +11,9 @@
 //! a step says so, with what they should be. It prints each step and exits
 //! with 1 at the first that fails. With `--observe` it prints what it finds
 //! after each step and does not compare.
+//!
+//! `seat --type <text>` only types the text into the window that has the
+//! focus, and exits; `measure.sh` uses it on both apps.
 
 use std::io::Write;
 use std::os::fd::AsFd;
@@ -510,10 +513,25 @@ fn describe(act: &Act) -> String {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if let [flag, text] = &args[..] {
+        if flag == "--type" {
+            // Types into whatever window has the focus, for `measure.sh`,
+            // which starts the app itself.
+            let mut seat = Seat::open();
+            // The window is told about the new keyboard and its keymap
+            // first; a key sent at once was lost.
+            std::thread::sleep(Duration::from_millis(500));
+            for c in text.chars() {
+                let (code, modifiers) = keycode(c).unwrap_or_else(|| panic!("no key for {c:?}"));
+                seat.key(code, modifiers);
+            }
+            return;
+        }
+    }
     let observe = args.iter().any(|a| a == "--observe");
     let paths: Vec<&String> = args.iter().filter(|a| !a.starts_with("--")).collect();
     let [app, vault, note] = paths[..] else {
-        eprintln!("usage: seat [--observe] <nib-slint> <vault> <note>");
+        eprintln!("usage: seat [--observe] <nib-slint> <vault> <note>, or seat --type <text>");
         std::process::exit(2);
     };
     let file = std::path::Path::new(vault).join(note);
