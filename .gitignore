@@ -4,3 +4,6 @@ dist/
 
 # The vault. Notes are yours, not the project's.
 notes/
+
+# Instructions for Claude Code that hold for one machine only.
+CLAUDE.local.md
