@@ -5,6 +5,13 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-11-25
+
+- The README is a short tour with the pictures, where to download nib, what
+  it leaves out on purpose, sync among it, and a note that it is developed
+  with heavy AI assistance. How to use nib, key by key, is in
+  `docs/using.md`, and building it is in `docs/development.md`.
+
 ## 2026-11-24
 
 - The dev server, and with it `bun run check:browser`, always runs on the
