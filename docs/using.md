@@ -1,0 +1,142 @@
+# Using nib
+
+How nib behaves, key by key. The [README](../README.md) is the short tour.
+
+## Getting around
+
+| | |
+|---|---|
+| `Mod-O` | open a note; `Mod-Enter` opens it in a new tab |
+| `Mod-N` | a new note, in the folder the one open is in unless another is picked |
+| `Mod-D` | today's note, `Daily/2026-09-26.md`; `Mod-Shift-D` opens it in a new tab |
+| `Mod-F` | find in the note showing; `Enter` and `Shift-Enter` walk the matches |
+| `Mod-H` | find and replace in the note showing; `Enter` replaces the match the cursor is on and moves to the next, `Mod-Enter` replaces them all |
+| `Mod-Shift-F` | search the vault; a hit opens its note at its line |
+| `Mod-B`, `Mod-I` | bold and italic, on the selection or at the cursor |
+| `Mod-Shift-B` | show or hide the file tree |
+| `Mod-W` | close the tab showing |
+| `Mod-+`, `Mod--`, `Mod-0` | zoom in, out, and back to full size, in the desktop app; a browser zooms on them itself |
+| `Ctrl-Tab`, `Ctrl-PageDown` | the next tab, and `Shift` or `PageUp` for the previous |
+| `Alt-Left`, `Alt-Right` | back and forward, as do the mouse's side buttons |
+| `Alt-Shift-Left`, `Alt-Shift-Right` | carry the tab showing along the strip |
+| `Mod-click`, middle click | open a link, a result or a note in the tree in a new tab |
+| `Alt-click`, `Shift-click` in the tree | select notes, to move or delete them together from the menu or drag them into a folder |
+
+`Mod-F` is the editor's own find rather than the browser's, in a browser
+too: the editor draws the lines around the viewport and nothing else, so a
+match further down the note is not in the page for a browser to find. It
+matches the way the vault's search does -- a query in lower case ignores
+case, one with a capital in it does not. On a phone, the button beside
+search in the path bar opens it, the one with lines under a glass.
+
+`Mod-D` opens the note for today -- `Daily/2026-09-26.md`, under a folder of
+its own so that a note a day does not bury the notes written on purpose, and
+named off the local clock so the day either side of midnight is the day you
+are in rather than UTC's. It is written the moment it is opened, empty, and
+the second press of a day is a way back to it rather than a way to blank it.
+There is no template: a template is a setting, and a vault is no place to
+keep settings. The calendar button at the right end of the path bar opens
+it too, on the desktop as on a phone.
+
+Above the tree is a field that filters it. It matches the way the palette
+does -- a fuzzy match on the note's path -- but answers with a tree rather
+than a list: the folders on the way down to a match stay, and are opened,
+so what is left still reads as the vault rather than as search results.
+`Escape` clears it, and so does the `×` beside it, which is what a phone
+has instead. It is worth the most there: `Mod-O` needs a keyboard, and the
+tree is the drawer a thumb already has open.
+
+Notes in the tree are selected as in Obsidian: `Alt-click` picks one
+out or puts it back, and `Shift-click` takes every note shown from the last
+one picked. The note open counts until something else is picked, so
+`Alt-click` on a second note selects both. A right click on one of them
+offers to move or delete them all; on any other note, the menu is about that
+note and the selection goes. Moving asks for the folder in the palette, the
+vault's root first as `/`, and leaves out the folder the notes are already
+in. Dragging one of them onto a folder moves them all there, and dragging
+any other note moves that note alone; holding a drag near the top or bottom
+of the tree scrolls it. A plain click opens a note and drops
+the selection, and so does typing in the filter. The menu and a drag act
+only on the selected notes in sight, so one in a folder shut since is not
+deleted or moved unseen.
+A desktop set to move windows on `Alt` and a drag may take the click
+before nib sees it; `Shift-click` still selects a range there.
+
+A folder's menu, a right click or a long press on it, renames it in place.
+Its notes go with it, and so do their tabs and the links that name them by
+path; a link by title alone still finds them. A name already taken is
+refused. Dragging a folder onto another moves it there, and onto the space
+below the tree to the vault's root, with the same following along; it
+cannot go into itself or a folder inside it.
+
+A tab is dragged along the strip to move it: press and it lifts, a line
+shows where it would land, and letting go puts it there. On a touch screen
+the press has to be held for a moment first, so that a finger flicking
+across a full strip still scrolls it.
+
+At most eight tabs stay open: opening a ninth closes the one looked at
+longest ago, which is still in the palette's recent notes. A tab pinned
+from its menu (a right click, or a long press on a phone's tile) is never
+closed that way, and stays pinned across restarts until it is unpinned or
+closed by hand.
+
+The Android app has no strip. A small square at the right end of the path
+bar counts the open notes, as a phone's browser counts its tabs, and tapping
+it shows them all as tiles with the start of each note, two to a row. A tap
+on a tile opens that note, its `×` closes it, and "Done" or going back puts
+the tiles away. Below them, under *Recently closed*, are the notes looked
+at lately that are no longer open, the last one first, on shorter outlined
+tiles, so closing a note loses nothing: a tap opens it in a tab again.
+
+Under the tabs is where the note sits in the vault -- `notes / folder /
+note`. Clicking a folder there opens the tree at it, expanding whatever it
+is inside and marking the row it landed on; clicking the vault takes the
+tree back to its root. The cursor stays in the note either way: the tree is
+being pointed at, not moved into.
+
+The first start after an update lists what changed since the last one,
+taken from `CHANGELOG.md`. `Escape` or "Close" puts it away, and ticking
+"Never show the changelog again" first stops it for good. A first install
+shows nothing.
+
+## The vault
+
+The desktop app opens the last vault it was pointed at; "change" beside the
+vault's name in the sidebar picks another directory. Failing that it reads
+`NIB_VAULT`, and failing that `~/nib/notes` -- or `~/md/notes` if that is
+where the vault still is, since this was called `md` until recently. External links open in the system
+browser; the window is only ever the editor. Right clicking a note in the
+tree can show it in the file manager, which a browser has no equivalent of.
+
+In a browser the vault is fixed at `notes/`, so there is no picker.
+
+On Android the vault is `/sdcard/nib/notes` -- a real directory, so the
+vault and the watcher are the same ones the desktop has and a sync client
+can hold the two level. Scoped storage is what stands in the way: reaching
+anything outside the app's own files needs all-files access, which the app
+asks for once, on a first run, and which only Android's settings can give.
+Granted, the notes are there; refused, the app keeps them in its own
+storage, where nothing else on the phone can see them and no permission is
+needed. That is not a dead end -- give it the access later, from Android's
+settings, and the vault moves the moment the app comes back to the front,
+saying so in the status line.
+
+"change" is offered there too, and browses the filesystem in the app
+itself: `/sdcard` at the top, a folder a tap, and the folder you are in is
+the one "open this folder" opens. A vault picked that way is remembered like
+any other, and is left alone: coming back to the front only ever moves the
+vault out of the app's own storage, never out of one that was chosen. What
+is still not offered on a phone is "show in file manager", there being
+nothing to point at.
+
+Started without a note named, the editor opens the one last worked in, as
+long as the vault still has it; failing that a `TODO.md`, and failing that
+the vault's first note by name. An empty vault is given a welcome note,
+which goes through what nib does and comes back when nib, starting or
+opening the vault, finds it empty again.
+
+The vault is watched, so a note edited in another program, a file dropped in
+or a folder made outside the app turns up without a reload. The note showing
+is replaced where it stands, keeping the cursor; a note holding text that has
+not been saved yet is left alone and asks which side to keep, as it always
+has.

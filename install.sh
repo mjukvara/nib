@@ -1,5 +1,5 @@
 #!/usr/bin/env sh
-# Build nib from source and install it. See README.md.
+# Build nib from source and install it. See docs/development.md.
 #
 #   ./install.sh            build a native package and install it with the
 #                           system package manager (needs sudo once)

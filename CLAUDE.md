@@ -1,6 +1,7 @@
 # Working on nib
 
-`README.md` explains what the app is and how it is meant to behave.
+`README.md` is the short tour, `docs/using.md` says how the app is meant
+to behave, and `docs/development.md` how to build and work on it.
 `docs/direction.md` is a short outline of the direction and the decisions
 not to relitigate; change it only when the direction does. The detailed
 roadmap is kept outside the repository. `src-tauri/demo.md` is the note an
