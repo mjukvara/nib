@@ -1,0 +1,187 @@
+# Working on nib
+
+`README.md` is the short tour, `docs/using.md` says how the app is meant
+to behave, and `docs/development.md` how to build and work on it.
+`docs/direction.md` is a short outline of the direction and the decisions
+not to relitigate; change it only when the direction does. The detailed
+roadmap is kept outside the repository. `src-tauri/demo.md` is the note an
+empty vault is given, in the app and on the dev server, and the one place
+that shows every element the editor draws; its one image is inline, so an
+image from a file is not among them. The browser checks run against
+a copy of the old roadmap as it was on 2026-10-10, in `test/vault`, so
+neither can change what they measure.
+
+What is true of one machine only -- where its toolchains are, which
+keystore signs its APKs, what devices it has -- is in `CLAUDE.local.md`
+beside this file. It is not checked in; Claude Code reads it on its own,
+and any other agent should read it too when it is there.
+
+`CHANGELOG.md` says what changed, newest first under the day it was made. A
+change adds its line there in the same commit, so dropping the commit drops
+the line with it. Say what is different for someone using nib, or building
+it, not how the code got there; a fix to a check alone needs no line.
+
+## Building the Android app
+
+`JAVA_HOME`, `ANDROID_HOME` and `NDK_HOME` have to be set, which they are not
+by default; `CLAUDE.local.md` says where they point on a given machine. Then:
+
+```sh
+RUSTFLAGS="-C strip=symbols" bun run tauri android build --apk --target aarch64
+```
+
+Release, not debug: a debug build of the Rust says nothing about how the app
+feels, and stripping symbols is the difference between a 10MB APK and a 131MB
+one. It takes three to four minutes, so run it in the background and poll the
+log rather than waiting on it in the foreground.
+
+It leaves an unsigned APK at
+
+```
+src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
+```
+
+which needs aligning with `zipalign` and signing with `apksigner`, both from
+the SDK's `build-tools`, before a phone will take it. `java` has to be on
+`PATH` for `apksigner`, not merely in `JAVA_HOME`. Signing keys are not
+interchangeable: an APK signed with a different keystore will not install
+over one signed with another.
+
+`src-tauri/gen/android` is committed rather than generated. The manifest asks
+for `MANAGE_EXTERNAL_STORAGE` and `MainActivity.kt` opens the settings screen
+for it, and both would be lost the next time Tauri generated the project.
+
+## Testing an Android change
+
+`bun run check:android` builds a release APK for x86_64, which is what
+Waydroid is, signs it, and starts Waydroid on a headless `weston`. It installs
+the app over whatever was there, clears its data, grants it all-files access
+as the owner's phone has it, and launches it. Then it checks that nib is the
+activity in front with its process alive, that the editor has drawn, and that
+the crash log is empty, and leaves a screenshot whose path it prints at the
+end. Playwright then attaches to the page over adb, types into a note, and
+sees it saved to `/sdcard` and read back after a cold start. It then runs the
+phone checks in `test/phone.ts`, which the browser suite runs at a phone's
+size too, with touch emulated over DevTools, since Waydroid's input is a
+mouse and nib would take the desktop's path. Last, a tap through Android's
+own input raises its keyboard, and typing at the end of a long note has to
+keep the line just above the bar on the keyboard. Waydroid's image is a
+`userdebug` build, on which Android's WebView lets DevTools attach to any
+app. For a system that is not debuggable, such as a Play Store emulator, the
+check's APK also turns WebView debugging on itself: `NIB_WEBVIEW_DEBUG=1` sets
+the `WEBVIEW_DEBUG` build-config field, which the phone's APK never has. A
+Waydroid session it started is stopped again; one already running is left
+running, though the check presses back in it and clears its crash log. It
+takes about a minute and a half when the Rust is already built and three to
+four minutes when it is not, so background it. `NIB_APK=<signed apk>` skips
+the build.
+
+So an Android change is answered in four parts, in this order:
+
+1. `cargo check --manifest-path src-tauri/Cargo.toml --target aarch64-linux-android`
+   -- the only way to know the `#[cfg(target_os = "android")]` branches even
+   compile. Do this as well as the host `cargo check`; the two cover
+   different code.
+2. The browser suite at a phone viewport, which covers the layout and the
+   touch gestures without a device.
+3. `check:android`, which answers whether the app starts on Android and gets
+   as far as the editor -- on x86_64, with a mouse's input stack, not the
+   phone's.
+4. An APK for a real phone, aarch64 and signed, with a list of what to look
+   at. Anything about touch, the keyboard, or how the app feels is only
+   answered there.
+
+Say plainly which of these a claim rests on. "Compiles for the device",
+"starts on Android" and "works on the phone" are not the same sentence.
+
+## The checks
+
+```sh
+bun run check          # tsc
+bun run check:vault    # cargo test for the Rust vault
+bun run check:browser  # Playwright, on a dev server of its own
+bun run check:android  # Waydroid, for a change that reaches Android
+```
+
+`check:browser` starts a dev server of its own on 127.0.0.1:5175, on a
+fresh copy of `test/vault`, and drives a real page against it. The dev
+server's vault is the Rust one the app ships: `server/rust-vault.ts` builds
+the crate's `nib-vault` helper with `cargo` as the server starts and hands it
+every operation, so `cargo` has to be on `PATH`. Only the watch is
+TypeScript. It takes about four minutes, so background it. `notes/` and a
+`bun run dev` already running are left alone. Do not edit any source file
+while it runs: its server hot-reloads too, and a run that picked up an edit
+halfway through is not a result. It drives the Chromium the locked
+Playwright was released with, as CI does; when Playwright moves, `bunx
+playwright install chromium` fetches the new one. `CHROME_PATH` points it at
+another.
+
+Run all three before committing anything that touches the front end. A check
+that fails identically with your work stashed is not yours -- prove it that
+way before chasing it.
+
+CI runs the same three on every pull request and every push to `main`, from
+`.github/workflows/checks.yml`, along with the desktop app's `cargo test`
+and a `tauri build --no-bundle` on Linux. The build is what
+notices Tauri's npm packages and crates on different minor releases, which
+the CLI refuses to build with. It is a second opinion on a clean machine, not
+a replacement for running them here first.
+
+`.github/workflows/apk.yml` builds the phone's APK, release and aarch64 as
+above, on every pull request and every push to `main`, and keeps
+it as the run's `nib-apk` download. It is signed with the keystore in the
+`ANDROID_KEYSTORE` secret (base64) when that is set, and left unsigned, with
+`-unsigned` in its name, when it is not.
+
+Neither workflow runs on pushes to `next`: a change lands there as the very
+commit its pull request's run checked, so that run, and its `nib-apk`, is the
+one to read.
+
+`.github/workflows/release.yml` runs on a pushed tag `v<major>.<minor>.<patch>`.
+It builds the `deb`, the `rpm` and the phone's APK with the tag's version,
+which overrides the `0.1.0` in the manifests, and attaches them to a GitHub
+Release named after the tag. The APK is signed with nib's release keystore,
+alias `nib`, from the `ANDROID_RELEASE_KEYSTORE` (base64) and
+`ANDROID_RELEASE_KEYSTORE_PASSWORD` secrets; without them the workflow fails
+before building anything. That key is not the debug one, so a released APK
+and one from `apk.yml` or a build here do not install over each other.
+Started by hand (`gh workflow run release.yml --ref next`), it builds and
+signs the same way with the version in `tauri.conf.json` and creates no
+release, which checks the packaging and the keystore secrets before a tag.
+Agents may change the workflow but never push a tag.
+
+## Watching the vault
+
+The desktop app watches with `notify`. The browser is told over an event
+stream from the dev server, which watches the vault a directory at a time:
+recursive watching under bun on Linux reports the top level and nothing
+below it.
+
+## When the editor freezes
+
+The editor keeps a watchdog on its own main thread. If the window stops
+answering for longer than a moment, the status line says how long it was
+gone and what it was waiting on -- `froze 1.4s waiting on read_note` -- and
+the last twenty are kept per vault in `localStorage`, readable as
+`__stalls()` where devtools are available.
+
+The other half is on stderr: the desktop shell prints any vault operation
+that took longer than 100ms, as `nib: note_links took 240ms`. Started from a
+terminal, that separates a slow disk from a busy window. Vault operations
+run on a thread pool rather than the thread the window is drawn on, so a
+slow one no longer stops the editor from taking a keystroke.
+
+## Traps met already
+
+- `pkill -f vite` matches the shell running it, and kills that instead. Kill
+  by pid, and check a port rather than a process name to confirm.
+- The editor binds `Alt-Arrow` and `Mod-Shift-Arrow`. A window listener in
+  the bubble phase runs after CodeMirror has already acted on them; claim
+  such keys in the capture phase.
+- A middle click pastes the primary selection into whatever has the focus,
+  and Chromium does it after the release, past `auxclick`, even when the
+  `mousedown` was claimed. `src/middle.ts` refuses that paste for every
+  middle click outside a text field; don't claim it again per element.
+- Pointer capture delivers the following `click` to whatever holds the
+  capture, not to what was pressed. Capture when a drag begins, not when the
+  press does.
