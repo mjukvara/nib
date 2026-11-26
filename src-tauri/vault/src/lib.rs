@@ -322,7 +322,7 @@ impl Vault {
     /// the tree wants both every time the vault is read again.
     pub fn index(&self) -> Result<Index> {
         let mut found = Index::default();
-        walk(&self.root, &self.root, &mut found)?;
+        walk_vault(&self.root, &mut found)?;
         found.notes.sort();
         found.folders.sort();
         Ok(found)
@@ -584,7 +584,21 @@ pub fn image_type(extension: &str) -> Option<&'static str> {
     })
 }
 
-fn walk(root: &Path, dir: &Path, found: &mut Index) -> Result<()> {
+/// Walk the vault from its root into `found`.
+///
+/// A folder that is a symlink is walked into, as a folder of the vault,
+/// since that is what someone who linked a folder in means. A link to a
+/// folder the walk is already inside -- the vault itself, or one above it --
+/// would be walked again and again, so it is left out. `inside` holds the
+/// resolved paths of the folders the walk is in, from the root down; only a
+/// link costs a `canonicalize`, as a plain folder's resolved path is its
+/// parent's and its name.
+fn walk_vault(root: &Path, found: &mut Index) -> Result<()> {
+    let resolved = fs::canonicalize(root).unwrap_or_else(|_| root.to_path_buf());
+    walk(root, root, &mut vec![resolved], found)
+}
+
+fn walk(root: &Path, dir: &Path, inside: &mut Vec<PathBuf>, found: &mut Index) -> Result<()> {
     let Some(entries) = entries(root, dir)? else {
         return Ok(());
     };
@@ -604,8 +618,23 @@ fn walk(root: &Path, dir: &Path, found: &mut Index) -> Result<()> {
         };
         let relative = relative.to_string_lossy().replace('\\', "/");
         if is_dir {
+            let linked = entry.file_type().is_ok_and(|kind| kind.is_symlink());
+            let resolved = if linked {
+                let Ok(resolved) = fs::canonicalize(&path) else {
+                    continue;
+                };
+                if inside.contains(&resolved) {
+                    continue;
+                }
+                resolved
+            } else {
+                inside.last().map_or_else(|| path.clone(), |parent| parent.join(&name))
+            };
             found.folders.push(relative);
-            walk(root, &path, found)?;
+            inside.push(resolved);
+            let walked = walk(root, &path, inside, found);
+            inside.pop();
+            walked?;
         } else {
             found.notes.push(relative);
         }
@@ -1194,6 +1223,65 @@ mod tests {
         assert_eq!(index.folders, vec!["empty", "holds", "holds/deeper"]);
         assert_eq!(index.notes, f.vault.list().unwrap());
         assert_eq!(index.folders, f.vault.folders().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_linked_to_one_it_is_inside_is_not_walked_again() {
+        let f = Fixture::new("link-loop");
+        f.put("top.md", "");
+        f.put("holds/note.md", "");
+        std::os::unix::fs::symlink("..", f.vault.root().join("holds/up")).unwrap();
+        std::os::unix::fs::symlink(".", f.vault.root().join("here")).unwrap();
+
+        let index = f.vault.index().unwrap();
+        assert_eq!(index.notes, vec!["holds/note.md", "top.md"]);
+        assert_eq!(index.folders, vec!["holds"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_folder_is_still_part_of_the_vault() {
+        let f = Fixture::new("link-folder");
+        let elsewhere = std::env::temp_dir().join("nib-vault-test-link-folder-elsewhere");
+        let _ = fs::remove_dir_all(&elsewhere);
+        fs::create_dir_all(elsewhere.join("deeper")).unwrap();
+        fs::write(elsewhere.join("deeper/note.md"), "").unwrap();
+        // A link back into the vault from the folder linked to: the walk
+        // went through a link to get here, and has to see the loop anyway.
+        std::os::unix::fs::symlink(f.vault.root(), elsewhere.join("vault")).unwrap();
+        std::os::unix::fs::symlink(&elsewhere, f.vault.root().join("linked")).unwrap();
+        f.put("top.md", "");
+
+        let index = f.vault.index().unwrap();
+        let _ = fs::remove_dir_all(&elsewhere);
+        assert_eq!(index.notes, vec!["linked/deeper/note.md", "top.md"]);
+        assert_eq!(index.folders, vec!["linked", "linked/deeper"]);
+    }
+
+    /// A junction is the link Windows lets anyone make, without the right
+    /// to make symlinks.
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_back_into_the_vault_is_not_walked_again() {
+        let f = Fixture::new("junction-loop");
+        f.put("top.md", "");
+        f.put("holds/note.md", "");
+        let junction = f.vault.root().join("holds").join("up");
+        let made = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(&junction)
+            .arg(f.vault.root())
+            .status()
+            .unwrap();
+        assert!(made.success());
+
+        let index = f.vault.index();
+        // Removed before the fixture's `remove_dir_all` can go through it.
+        fs::remove_dir(&junction).unwrap();
+        let index = index.unwrap();
+        assert_eq!(index.notes, vec!["holds/note.md", "top.md"]);
+        assert_eq!(index.folders, vec!["holds"]);
     }
 
     #[test]

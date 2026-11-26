@@ -7,6 +7,12 @@ line along.
 
 ## 2026-11-26
 
+- A vault holding a symlink to a folder it is inside, such as a link to the
+  vault itself or to the folder above it, no longer makes nib read it again
+  and again until the system refuses the path, which hung the first listing
+  and listed its notes many times over. A linked folder is still shown with
+  the notes in it; only a link back to a folder already being read is left
+  out.
 - A note is saved by writing a hidden file beside it and renaming that over
   the note, so a crash or power loss in the middle of a save leaves the note
   as it was rather than empty or cut short, and a sync client never sees a
