@@ -3842,8 +3842,8 @@ try {
   check(sweeps.walks.length === 0, "without the vault being read again", JSON.stringify(sweeps.walks))
   check(onlyThisNote(), "only that note's links", JSON.stringify(sweeps.links))
 
-  // And its links count at once: opening a note or the palette reads the
-  // vault again anyway, so the note it now links to is showing already.
+  // And its links count at once, in the note it now links to, which is
+  // the one showing.
   await openSwitcher()
   await page.keyboard.type("TODO")
   await page.keyboard.press("Enter")
@@ -3854,6 +3854,31 @@ try {
     (await page.locator(".nib-backlinks .nib-tree-file").allTextContents()).includes(WATCHED),
     "and the note it starts linking to lists it as a backlink",
     JSON.stringify(await page.locator(".nib-backlinks .nib-tree-file").allTextContents()),
+  )
+
+  // Opening a note or the palette reads neither the vault nor every note's
+  // links: on a phone's storage each is seconds, and the watcher keeps both
+  // current anyway.
+  const opens: { walks: string[]; links: string[][] } = { walks: [], links: [] }
+  const countOpens = (request: Request) => {
+    const path = new URL(request.url()).pathname
+    if (["/api/index", "/api/notes", "/api/folders"].includes(path)) opens.walks.push(path)
+    if (path === "/api/links") opens.links.push(request.postDataJSON()?.notes ?? [])
+  }
+  page.on("request", countOpens)
+  for (const note of [WATCHED, "TODO"]) {
+    await openSwitcher()
+    await page.keyboard.type(note)
+    await page.keyboard.press("Enter")
+    await page.waitForFunction((hash) => location.hash === hash, `#${encodeURIComponent(`${note}.md`)}`)
+  }
+  await page.waitForTimeout(1500)
+  page.off("request", countOpens)
+  check(opens.walks.length === 0, "opening a note or the palette does not read the vault", JSON.stringify(opens.walks))
+  check(
+    opens.links.every((notes) => notes.length <= 1),
+    "nor every note's links",
+    JSON.stringify(opens.links.map((notes) => notes.length)),
   )
 
   // A read of every note's links that began before that note's own read
@@ -3879,8 +3904,9 @@ try {
     }
   }
   await page.route("**/api/links", holdFullRead)
-  await openSwitcher()
-  await page.keyboard.press("Escape")
+  // A folder made outside has the vault read again, every note's links too.
+  const heldDir = `${VAULT}/${WATCHED}-held`
+  mkdirSync(heldDir)
   const fullHeld = await Promise.race([fullCame.then(() => true), page.waitForTimeout(5000).then(() => false)])
   swept = linksAsked()
   writeFileSync(watchedFile, "changed by something else\nno longer pointing anywhere\n")
@@ -3889,8 +3915,9 @@ try {
   holdingFull = false
   if (fullHeld) await fullDone
   await page.unroute("**/api/links", holdFullRead)
-  await page.waitForTimeout(500)
-  check(fullHeld, "the palette reads every note's links")
+  rmSync(heldDir, { recursive: true })
+  await page.waitForTimeout(1500)
+  check(fullHeld, "a folder made outside has every note's links read")
   check(
     !(await page.locator(".nib-backlinks .nib-tree-file").allTextContents()).includes(WATCHED),
     "and a read of them begun before a note's edit does not bring back the link it dropped",
@@ -3960,6 +3987,7 @@ try {
 } finally {
   if (existsSync(watchedFile)) unlinkSync(watchedFile)
   if (existsSync(watchedDir)) rmSync(watchedDir, { recursive: true })
+  rmSync(`${VAULT}/${WATCHED}-held`, { recursive: true, force: true })
 }
 
 // A folder the walk cannot read holds nothing, as on the desktop. When the

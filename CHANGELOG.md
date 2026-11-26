@@ -7,6 +7,10 @@ line along.
 
 ## 2026-11-26
 
+- Opening a note, switching tabs and opening the palette no longer read the
+  whole vault again and every note in it, which took seconds on a phone's
+  storage. The tree, the palette and the backlinks already follow every
+  change to the vault as it happens, so they stay as current as before.
 - A vault holding a symlink to a folder it is inside, such as a link to the
   vault itself or to the folder above it, no longer makes nib read it again
   and again until the system refuses the path, which hung the first listing

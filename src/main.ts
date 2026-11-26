@@ -246,7 +246,9 @@ async function renameCurrent(title: string) {
   if (target === currentNote) return
 
   if (!(await moveNote(currentNote, target))) showTitle(titleOf(currentNote))
-  view.focus()
+  // A rename looks through every note for links, and the palette can be
+  // opened before it is done; the editor gets the keyboard when it closes.
+  if (!switcherIsOpen()) view.focus()
 }
 
 /**
@@ -522,8 +524,10 @@ async function showNote(path: string) {
   // scroll position restored before it. Not where that raises a keyboard,
   // unless the note was opened to be written in -- one just made, or one
   // that does not exist yet -- since otherwise it is there to be read.
+  // Nor while the palette is open: it opens without waiting for a note
+  // still being read, and gives the editor the keyboard when it closes.
   const writing = opened || (doc === null && !held)
-  if (writing || !keyboardOnScreen()) view.focus()
+  if (!switcherIsOpen() && (writing || !keyboardOnScreen())) view.focus()
 
   if (held) {
     // A held state already has its selection; only the scroll needs putting
@@ -540,14 +544,17 @@ async function showNote(path: string) {
     restorePosition(path, view)
   }
   status(doc === null && !held ? `${path} (new)` : path)
-  void refreshIndex()
+  // The index and the links are not read again here: on a phone's storage
+  // that is a walk of the vault and a read of every note, seconds for a tab
+  // switch. What they hold is kept current by the watcher, which reports
+  // every change to the vault, this window's saves among them.
 }
 
 async function showSwitcher() {
-  // The vault can change without this tab doing anything -- another window,
-  // another program -- so the list is fetched when the palette opens rather
-  // than whenever a note last happened to be opened.
-  await refreshIndex()
+  // The list is the index the watcher keeps current, not a fresh walk. Only
+  // a walk already under way is waited for, so that the palette opened just
+  // after startup or a vault switch lists the vault rather than nothing.
+  await indexing
   openSwitcher({
     notes: knownNotes,
     // The note already on screen is the least useful thing to offer, and it
@@ -1206,7 +1213,16 @@ async function openVault(root: string) {
   openNote(next)
 }
 
-async function refreshIndex() {
+// The latest read of the index, settled once it is in `knownNotes`.
+let indexing: Promise<void> = Promise.resolve()
+
+function refreshIndex(): Promise<void> {
+  const read = readIndex()
+  indexing = read.catch(() => {})
+  return read
+}
+
+async function readIndex() {
   // The notes and the folders come from one walk of the vault: on a phone's
   // storage a walk takes seconds, and this runs after every save.
   const index = await listIndex()
@@ -1716,8 +1732,10 @@ async function main() {
   })
   // Reopen what was open, with the address deciding which is showing. The
   // stored order is kept: tabs do not rearrange themselves on a restart.
+  // An address naming no note leaves which one shows until the vault is
+  // read, and gives no tab of its own.
   const stored = openTabs()
-  tabs = stored.includes(currentNote) ? stored : [...stored, currentNote]
+  tabs = !currentNote || stored.includes(currentNote) ? stored : [...stored, currentNote]
   pinned = pinnedTabs()
   // Going back is navigation like any other: it belongs in the tab that is
   // showing, or in the one already holding that note. Without this it
@@ -1805,11 +1823,11 @@ async function main() {
   const named = noteFromHash()
   if (named) {
     await showNote(named)
+    void refreshIndex()
   } else {
     // Nothing named: which note to open depends on what the vault holds, so
     // the index has to be read before there is an answer. Only this branch
-    // waits for it -- a named note is on screen sooner without it, and
-    // `showNote` asks for the index anyway.
+    // waits for it -- a named note is on screen sooner without it.
     await refreshIndex()
     const opening = startupNote()
     // Name it in the address bar, so that coming back to this first history
