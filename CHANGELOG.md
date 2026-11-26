@@ -7,6 +7,10 @@ line along.
 
 ## 2026-11-26
 
+- Rename in a note's menu, on a note that is not open, puts the cursor in
+  its title once the note is shown, however long it takes to read. It used
+  to wait a fixed 150ms, and on a slow phone the note arriving afterwards
+  took the cursor back to the editor.
 - In the app, a save, an open or a rename no longer waits for a slow vault
   operation already under way, such as reading every note for the backlinks
   or a search, to finish first. Each one now works on the disk on its own.

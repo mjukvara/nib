@@ -4113,6 +4113,48 @@ try {
   if (existsSync(raceNudge)) unlinkSync(raceNudge)
 }
 
+// Rename from the menu, on a note that is slow to arrive: the cursor goes to
+// its title once it is shown, however long that takes, and the editor
+// showing it does not take the cursor back. Held well past the 150ms the
+// menu used to wait for.
+const SLOW = "browser-check-slow-rename"
+const slowFile = `${VAULT}/${SLOW}.md`
+writeFileSync(slowFile, "slow to arrive\n")
+let slowRead = { start: Promise.resolve(false), release: () => {} }
+try {
+  await page.locator(".nib-tree-file", { hasText: SLOW }).first().waitFor({ timeout: 10000 })
+  slowRead = holdNextRead(SLOW)
+  await page.locator(".nib-tree-file", { hasText: SLOW }).first().click({ button: "right" })
+  await page.locator(".nib-menu-item", { hasText: "Rename" }).click()
+  check(await slowRead.start, "rename from the menu reads the note it names")
+  await page.waitForTimeout(600)
+  slowRead.release()
+  const arrived = await page
+    .waitForFunction(
+      () =>
+        (window as any).__view.state.doc.toString() === "slow to arrive\n" &&
+        document.activeElement?.id === "note-title",
+      undefined,
+      { timeout: 5000 },
+    )
+    .then(() => true, () => false)
+  // A moment more for anything that would still take the cursor.
+  await page.waitForTimeout(300)
+  const title = await page.evaluate(() => {
+    const field = document.getElementById("note-title") as HTMLInputElement | null
+    return { focused: document.activeElement === field, value: field?.value ?? "" }
+  })
+  check(
+    arrived && title.focused && title.value === SLOW,
+    "rename from the menu puts the cursor in the title of a note slow to arrive",
+    JSON.stringify(title),
+  )
+  await page.keyboard.press("Escape")
+} finally {
+  slowRead.release()
+  if (existsSync(slowFile)) unlinkSync(slowFile)
+}
+
 // An outside edit read while switching notes belongs to the note it was read
 // for, not to whichever note is showing when the answer arrives.
 const LEFT = "browser-check-left"

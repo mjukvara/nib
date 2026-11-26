@@ -479,7 +479,30 @@ function placeTab(path: string, newTab: boolean) {
   }
 }
 
+/** Who is waiting for a note to be shown, by its path. */
+const showWaiters = new Map<string, Array<() => void>>()
+
+/**
+ * Settles once `path` has been shown, or has failed to load. Ask before
+ * opening the note, since the hash change shows it a task later.
+ */
+function shown(path: string): Promise<void> {
+  return new Promise((resolve) => {
+    showWaiters.set(path, [...(showWaiters.get(path) ?? []), resolve])
+  })
+}
+
 async function showNote(path: string) {
+  try {
+    await displayNote(path)
+  } finally {
+    const waiting = showWaiters.get(path) ?? []
+    showWaiters.delete(path)
+    for (const resolve of waiting) resolve()
+  }
+}
+
+async function displayNote(path: string) {
   // Taken before anything can return early: a note that fails to load must
   // not leave it for the next one, which would then raise the keyboard.
   const opened = pendingWrite
@@ -1013,9 +1036,14 @@ async function duplicateNote(path: string) {
  */
 async function renameFromMenu(path: string) {
   if (path !== currentNote) {
+    // Not a fixed wait: a note can take far longer than that to read on a
+    // phone, and showing it gives the editor the cursor, after the title had it.
+    const arrived = shown(path)
     openNote(path)
-    // Let the note arrive before reaching for its title.
-    await new Promise((resolve) => setTimeout(resolve, 150))
+    await arrived
+    // Another note opened meanwhile, or this one failed to load: the title
+    // on screen is not this note's.
+    if (loadedNote !== path) return
   }
   focusTitle()
 }
