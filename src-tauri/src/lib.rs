@@ -31,6 +31,14 @@ mod system;
 /// The open vault, where to remember it, and the watch on it.
 struct Notes {
     vault: Mutex<Vault>,
+    /// Held through every command that changes the disk, and only those:
+    /// writes, renames, deletes and folder moves go one at a time, while
+    /// reads go past them. A save is not held back while the one before it
+    /// is still on a slow disk, and the front end's `flushSave` returns
+    /// without waiting for a write already under way, so without this a
+    /// rename or a delete can land between a write's temporary file and its
+    /// rename onto the note, and the note comes back.
+    changes: Mutex<()>,
     settings: PathBuf,
     /// Dropped when the vault changes, which stops the old watch and ends
     /// the thread reporting it. `None` if the system would not give us one,
@@ -103,10 +111,32 @@ fn timed<T>(what: &str, run: impl FnOnce() -> T) -> T {
     done
 }
 
+/// The open vault, to work on without holding its lock.
+///
+/// A `Vault` is only where it is, so this is a copy of the root, and the
+/// lock is let go before any of the work on the disk starts. Holding it
+/// through the work made every command wait for the one before it: a save
+/// queued behind `note_links` reading every note, or behind a search. What
+/// the lock is for is the switch to another vault, which changes which
+/// directory the next command goes to. A command already under way finishes
+/// in the vault it started in, rather than holding up the switch.
+fn vault(notes: &Notes) -> Vault {
+    Vault::new(held(notes).root())
+}
+
 /// A poisoned lock means a command panicked while holding it. Nothing here
 /// leaves the vault half-written, so recovering the value is safe.
-fn vault(notes: &Notes) -> std::sync::MutexGuard<'_, Vault> {
+fn held(notes: &Notes) -> std::sync::MutexGuard<'_, Vault> {
     notes.vault.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Change the vault, after any change already under way has finished.
+///
+/// The lock is taken before the copy of the vault, so a change that waited
+/// goes to the vault that is open when its turn comes.
+fn change<T>(notes: &Notes, run: impl FnOnce(&Vault) -> T) -> T {
+    let _one_at_a_time = notes.changes.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    run(&vault(notes))
 }
 
 #[derive(Serialize)]
@@ -133,8 +163,8 @@ struct Note {
 
 #[tauri::command(async)]
 fn read_note(path: String, notes: State<'_, Notes>) -> Result<Note, String> {
-    let held = vault(&notes);
-    match timed("read_note", || held.read_stamped(&path)) {
+    let open = vault(&notes);
+    match timed("read_note", || open.read_stamped(&path)) {
         Ok((text, stamp)) => Ok(Note { text: Some(text), stamp: Some(stamp) }),
         Err(VaultError::NotFound(_)) => Ok(Note { text: None, stamp: None }),
         Err(err) => Err(fail(err)),
@@ -155,13 +185,14 @@ fn write_note(
     check: bool,
     notes: State<'_, Notes>,
 ) -> Result<String, String> {
-    let held = vault(&notes);
-    timed("write_note", || {
-        if check {
-            held.write_if_unchanged(&path, &text, expected.as_deref())
-        } else {
-            held.write(&path, &text)
-        }
+    change(&notes, |open| {
+        timed("write_note", || {
+            if check {
+                open.write_if_unchanged(&path, &text, expected.as_deref())
+            } else {
+                open.write(&path, &text)
+            }
+        })
     })
     .map_err(fail)
 }
@@ -188,7 +219,7 @@ fn open_url(url: String) -> Result<(), String> {
 
 #[tauri::command(async)]
 fn delete_note(path: String, notes: State<'_, Notes>) -> Result<(), String> {
-    vault(&notes).delete(&path).map_err(fail)
+    change(&notes, |open| open.delete(&path)).map_err(fail)
 }
 
 #[tauri::command(async)]
@@ -198,23 +229,23 @@ fn list_folders(notes: State<'_, Notes>) -> Result<Vec<String>, String> {
 
 #[tauri::command(async)]
 fn create_folder(path: String, notes: State<'_, Notes>) -> Result<(), String> {
-    vault(&notes).create_folder(&path).map_err(fail)
+    change(&notes, |open| open.create_folder(&path)).map_err(fail)
 }
 
 /// Removes what is in it too. Asking first is the front end's job.
 #[tauri::command(async)]
 fn delete_folder(path: String, notes: State<'_, Notes>) -> Result<(), String> {
-    vault(&notes).delete_folder(&path).map_err(fail)
+    change(&notes, |open| open.delete_folder(&path)).map_err(fail)
 }
 
 #[tauri::command(async)]
 fn rename_folder(from: String, to: String, notes: State<'_, Notes>) -> Result<(), String> {
-    vault(&notes).rename_folder(&from, &to).map_err(fail)
+    change(&notes, |open| open.rename_folder(&from, &to)).map_err(fail)
 }
 
 #[tauri::command(async)]
 fn rename_note(from: String, to: String, notes: State<'_, Notes>) -> Result<(), String> {
-    vault(&notes).rename(&from, &to).map_err(fail)
+    change(&notes, |open| open.rename(&from, &to)).map_err(fail)
 }
 
 #[tauri::command(async)]
@@ -388,7 +419,7 @@ fn adopt_shared_vault(app: AppHandle, notes: State<'_, Notes>) -> Result<Option<
         open_vault(&root, &app, &notes);
         // A vault reached for the first time is a first run of its own: the
         // demo is what an empty one opens on, here as much as at startup.
-        seed(&vault(&notes));
+        change(&notes, seed);
         Ok(Some(root.display().to_string()))
     }
     #[cfg(not(target_os = "android"))]
@@ -401,7 +432,7 @@ fn adopt_shared_vault(app: AppHandle, notes: State<'_, Notes>) -> Result<Option<
 
 /// Open `root` as the vault, in place of whatever was open.
 fn open_vault(root: &Path, app: &AppHandle, notes: &Notes) {
-    *vault(notes) = Vault::new(root);
+    *held(notes) = Vault::new(root);
     // The watch belongs to the vault, not to the app. The old one stops
     // here rather than being left reporting a directory nobody is in; the
     // new one arrives when it has been set up, which is not something to
@@ -649,14 +680,12 @@ fn startup_root(app: &tauri::App, settings: &Path) -> PathBuf {
 /// load: it is not served from the vault, and a `file:` URL is closed to
 /// it. The front end asks for `vault://localhost/<path>`, or
 /// `http://vault.localhost/<path>` on Android, the path encoded as one
-/// component. Read off the window's thread, like every command, and without
-/// holding the vault's lock, so a large image on a slow disk does not hold
-/// up a save.
+/// component. Read off the window's thread, like every command.
 fn serve_image(app: &AppHandle, uri: &tauri::http::Uri) -> tauri::http::Response<Vec<u8>> {
-    let root = vault(&app.state::<Notes>()).root().to_path_buf();
+    let open = vault(&app.state::<Notes>());
     let read = percent_decode(uri.path().trim_start_matches('/'))
         .ok_or_else(|| VaultError::Rejected(uri.path().to_string()))
-        .and_then(|path| timed("image", || Vault::new(root).image(&path)));
+        .and_then(|path| timed("image", || open.image(&path)));
     let response = tauri::http::Response::builder()
         // A file changed outside is asked for again rather than kept.
         .header("Cache-Control", "no-cache")
@@ -727,6 +756,7 @@ pub fn run() {
             seed(&vault);
             app.manage(Notes {
                 vault: Mutex::new(vault),
+                changes: Mutex::new(()),
                 settings,
                 watcher: Mutex::new(None),
                 generation: AtomicU64::new(0),
@@ -774,6 +804,83 @@ mod tests {
         for bad in ["%", "%2", "%zz.png", "%FF.png"] {
             assert_eq!(percent_decode(bad), None, "should have refused {bad:?}");
         }
+    }
+
+    #[test]
+    fn a_save_does_not_wait_for_a_read_under_way() {
+        let root = std::env::temp_dir()
+            .join(format!("nib-shell-test-unlocked-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let notes = Notes {
+            vault: Mutex::new(Vault::new(&root)),
+            changes: Mutex::new(()),
+            settings: root.join("settings"),
+            watcher: Mutex::new(None),
+            generation: AtomicU64::new(0),
+        };
+        let (reading, started) = mpsc::channel();
+        let (finish, finished) = mpsc::channel::<()>();
+        let (saved, done) = mpsc::channel();
+        let notes = &notes;
+        std::thread::scope(|scope| {
+            // A long read, such as `note_links` over a big vault, stands in
+            // here as a command that has its vault and has not finished.
+            scope.spawn(move || {
+                let open = vault(notes);
+                reading.send(()).unwrap();
+                let _ = finished.recv();
+                drop(open);
+            });
+            started.recv().unwrap();
+            scope.spawn(move || {
+                let _ = saved.send(change(notes, |open| open.write("note.md", "saved")));
+            });
+            let save = done.recv_timeout(Duration::from_secs(5));
+            finish.send(()).unwrap();
+            assert!(save.expect("the save waited for the read").is_ok());
+        });
+        assert_eq!(std::fs::read_to_string(root.join("note.md")).unwrap(), "saved");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_rename_waits_for_a_write_under_way() {
+        let root = std::env::temp_dir()
+            .join(format!("nib-shell-test-ordered-{}", std::process::id()));
+        std::fs::create_dir_all(&root).unwrap();
+        let notes = Notes {
+            vault: Mutex::new(Vault::new(&root)),
+            changes: Mutex::new(()),
+            settings: root.join("settings"),
+            watcher: Mutex::new(None),
+            generation: AtomicU64::new(0),
+        };
+        let (writing, started) = mpsc::channel();
+        let (finish, finished) = mpsc::channel::<()>();
+        let (renamed, done) = mpsc::channel();
+        let notes = &notes;
+        std::thread::scope(|scope| {
+            // A save whose write is still on a slow disk: it has started and
+            // its temporary file is not yet the note.
+            scope.spawn(move || {
+                change(notes, |open| {
+                    writing.send(()).unwrap();
+                    let _ = finished.recv();
+                    open.write("a.md", "typed").unwrap();
+                })
+            });
+            started.recv().unwrap();
+            scope.spawn(move || {
+                let _ = renamed.send(change(notes, |open| open.rename("a.md", "b.md")));
+            });
+            let early = done.recv_timeout(Duration::from_millis(300));
+            finish.send(()).unwrap();
+            assert!(early.is_err(), "the rename went ahead of the write");
+            assert!(done.recv_timeout(Duration::from_secs(5)).unwrap().is_ok());
+        });
+        assert!(!root.join("a.md").exists(), "the renamed note came back");
+        assert_eq!(std::fs::read_to_string(root.join("b.md")).unwrap(), "typed");
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     #[test]

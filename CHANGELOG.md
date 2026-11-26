@@ -7,6 +7,9 @@ line along.
 
 ## 2026-11-26
 
+- In the app, a save, an open or a rename no longer waits for a slow vault
+  operation already under way, such as reading every note for the backlinks
+  or a search, to finish first. Each one now works on the disk on its own.
 - Opening a note, switching tabs and opening the palette no longer read the
   whole vault again and every note in it, which took seconds on a phone's
   storage. The tree, the palette and the backlinks already follow every
