@@ -258,8 +258,8 @@ impl Vault {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        fs::write(&path, text)?;
-        Ok(stamp_of(modified_millis(&path).unwrap_or(0), text.as_bytes()))
+        let written = replace_atomically(&path, text.as_bytes())?;
+        Ok(stamp_of(modified_millis(&written).unwrap_or(0), text.as_bytes()))
     }
 
     /// Remove a note. Missing is not an error: it is already gone.
@@ -662,6 +662,87 @@ pub fn writable(dir: &Path) -> bool {
     true
 }
 
+/// Put `bytes` in the file at `path` so that the file holds either all of
+/// the old text or all of the new, never a part of either.
+///
+/// `fs::write` truncates the file and then writes it, so a crash or a power
+/// loss in between leaves an empty or half-written note, and a sync client
+/// watching the folder ships it. Instead the text goes to a dotted file
+/// beside the note, which neither walk nor either watch looks at, is flushed
+/// to the disk, and is renamed over the note. The replacement keeps the
+/// note's permissions where the filesystem lets it.
+///
+/// On Windows the rename is refused while another program reads the note
+/// without letting it be deleted, as Syncthing, indexers and virus scanners
+/// do. The save tries again for a moment and then writes the note in place,
+/// as it did before, rather than fail.
+///
+/// A note that is a symlink is written where it points, as `fs::write` did,
+/// so the link stays a link. Returns the path that was written.
+fn replace_atomically(path: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
+    let target = match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => match fs::canonicalize(path) {
+            Ok(target) => target,
+            // A link to nothing: writing through it makes what it points at.
+            Err(_) => {
+                fs::write(path, bytes)?;
+                return Ok(path.to_path_buf());
+            }
+        },
+        _ => path.to_path_buf(),
+    };
+    let name = target
+        .file_name()
+        .map_or_else(Default::default, |n| n.to_string_lossy().into_owned());
+    let temporary = target.with_file_name(temporary_name(&name));
+    let result = (|| {
+        let mut file = fs::File::create(&temporary)?;
+        io::Write::write_all(&mut file, bytes)?;
+        if let Ok(meta) = fs::metadata(&target) {
+            // Best effort: a storage layer that refuses it should not
+            // refuse the save.
+            let _ = file.set_permissions(meta.permissions());
+        }
+        file.sync_all()?;
+        drop(file);
+        rename_over(&temporary, &target, bytes)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result.map(|()| target)
+}
+
+/// The dotted file a save of the note called `name` writes first. Its length
+/// does not grow with the note's, so a note whose name is near the limit can
+/// still be saved. The process id keeps two programs saving the same note at
+/// once (the app and a dev server on one vault) from sharing a file.
+fn temporary_name(name: &str) -> String {
+    let mut hasher = DefaultHasher::new();
+    name.hash(&mut hasher);
+    format!(".nib-save-{:016x}-{}", hasher.finish(), std::process::id())
+}
+
+#[cfg(not(windows))]
+fn rename_over(temporary: &Path, target: &Path, _bytes: &[u8]) -> io::Result<()> {
+    fs::rename(temporary, target)
+}
+
+#[cfg(windows)]
+fn rename_over(temporary: &Path, target: &Path, bytes: &[u8]) -> io::Result<()> {
+    for _ in 0..10 {
+        match fs::rename(temporary, target) {
+            Err(err) if err.kind() == io::ErrorKind::PermissionDenied => {
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            other => return other,
+        }
+    }
+    fs::write(target, bytes)?;
+    let _ = fs::remove_file(temporary);
+    Ok(())
+}
+
 fn modified_millis(path: &Path) -> io::Result<u128> {
     Ok(fs::metadata(path)?
         .modified()
@@ -866,6 +947,105 @@ mod tests {
         f.put("a.md", "body");
         assert!(f.vault.rename("a.md", "../escaped.md").is_err());
         assert!(f.vault.rename("../escaped.md", "b.md").is_err());
+    }
+
+    /// What a reader holding the note open sees across a save says how the
+    /// save was made: written in place, it would see the new text or none.
+    #[cfg(unix)]
+    #[test]
+    fn a_save_replaces_the_note_rather_than_rewriting_it() {
+        let f = Fixture::new("atomic");
+        f.put("a.md", "old text");
+        let mut held = fs::File::open(f.vault.root().join("a.md")).unwrap();
+
+        f.put("a.md", "new text, longer");
+
+        let mut seen = String::new();
+        io::Read::read_to_string(&mut held, &mut seen).unwrap();
+        assert_eq!(seen, "old text");
+        assert_eq!(f.vault.read("a.md").unwrap(), "new text, longer");
+        let left: Vec<_> = fs::read_dir(f.vault.root())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(left, ["a.md"]);
+    }
+
+    #[test]
+    fn a_save_that_fails_leaves_the_note_as_it_was() {
+        let f = Fixture::new("atomic-fail");
+        f.put("a.md", "kept");
+        // Something already sits where the new text would be written first.
+        let blocker = temporary_name("a.md");
+        fs::create_dir(f.vault.root().join(&blocker)).unwrap();
+
+        assert!(f.vault.write("a.md", "lost").is_err());
+        assert_eq!(f.vault.read("a.md").unwrap(), "kept");
+    }
+
+    #[test]
+    fn a_note_with_a_name_near_the_limit_can_be_saved() {
+        let f = Fixture::new("atomic-long");
+        let name = format!("{}.md", "a".repeat(247));
+        f.put(&name, "one");
+        f.put(&name, "two");
+        assert_eq!(f.vault.read(&name).unwrap(), "two");
+    }
+
+    /// How Syncthing and many virus scanners read a file: other programs may
+    /// read and write it but not delete it, which also refuses a rename over
+    /// it.
+    #[cfg(windows)]
+    #[test]
+    fn a_save_lands_while_another_program_reads_the_note() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        const FILE_SHARE_WRITE: u32 = 2;
+        let f = Fixture::new("atomic-shared");
+        f.put("a.md", "old text");
+        let held = fs::File::options()
+            .read(true)
+            .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+            .open(f.vault.root().join("a.md"))
+            .unwrap();
+
+        f.put("a.md", "new text, longer");
+
+        assert_eq!(f.vault.read("a.md").unwrap(), "new text, longer");
+        drop(held);
+        let left: Vec<_> = fs::read_dir(f.vault.root())
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(left, ["a.md"]);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_save_keeps_the_notes_permissions() {
+        use std::os::unix::fs::PermissionsExt;
+        let f = Fixture::new("atomic-mode");
+        f.put("a.md", "one");
+        let path = f.vault.root().join("a.md");
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+
+        f.put("a.md", "two");
+
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_save_writes_through_a_symlinked_note() {
+        let f = Fixture::new("atomic-link");
+        f.put("real.md", "one");
+        std::os::unix::fs::symlink("real.md", f.vault.root().join("link.md")).unwrap();
+
+        f.put("link.md", "two");
+
+        let link = f.vault.root().join("link.md");
+        assert!(fs::symlink_metadata(&link).unwrap().file_type().is_symlink());
+        assert_eq!(f.vault.read("real.md").unwrap(), "two");
     }
 
     #[test]

@@ -5,6 +5,15 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-11-26
+
+- A note is saved by writing a hidden file beside it and renaming that over
+  the note, so a crash or power loss in the middle of a save leaves the note
+  as it was rather than empty or cut short, and a sync client never sees a
+  half-written note. A save takes about 2 ms longer, off the editor's
+  thread. On Windows, a save that lands while another program is reading the
+  note, as Syncthing and virus scanners do, writes it in place as before.
+
 ## 2026-11-25
 
 - The README is a short tour with the pictures, where to download nib, what
