@@ -112,13 +112,25 @@ let pending: { note: string; text: string } | null = null
  * the reader back to look again.
  */
 let saving: string | null = null
+/**
+ * Every write handed over so far, settled once all of them and any conflict
+ * they raised are done. The debounce does not wait for a write under way, so
+ * two can be in flight, and the older one can be the one that clashes.
+ */
+let writing: Promise<void> = Promise.resolve()
 
-async function flushSave() {
+function flushSave(): Promise<void> {
   clearTimeout(saveTimer)
   saveTimer = undefined
   const job = pending
-  if (!job) return
+  if (!job) return Promise.resolve()
   pending = null
+  const done = write(job)
+  writing = Promise.all([writing, done]).then(() => {})
+  return done
+}
+
+async function write(job: { note: string; text: string }) {
   saving = job.note
   try {
     const stamp = await saveNote(job.note, job.text, stamps.get(job.note) ?? null)
@@ -1797,7 +1809,38 @@ async function main() {
   // there is no chance to save asynchronously.
   window.addEventListener("beforeunload", () => {
     if (loadedNote !== null) savePosition(loadedNote, view)
+    // A reload that did not come from the keys below, such as the browser's
+    // own button. The page is gone before an answer could arrive, so this
+    // is handed over and not waited for, and a conflict goes unasked.
+    if (pending) {
+      void saveNote(pending.note, pending.text, stamps.get(pending.note) ?? null, {
+        leaving: true,
+      }).catch(() => {})
+      pending = null
+    }
   })
+  // Reloading by the keys waits for the note to be written first: up to
+  // half a second of typing is still waiting on the save debounce, and a
+  // reload that went ahead would drop it. In the capture phase and claimed
+  // outright, so neither the editor nor the browser acts on the key first.
+  window.addEventListener(
+    "keydown",
+    (event) => {
+      const reloadKey =
+        event.key === "F5" ||
+        ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "r")
+      if (!reloadKey) return
+      event.preventDefault()
+      event.stopPropagation()
+      if (event.repeat) return
+      // A hard reload, with Shift, saves first too. This relies on write
+      // catching its own errors: were writing to reject, no reload would come.
+      void flushSave()
+        .then(() => writing)
+        .then(() => location.reload())
+    },
+    true,
+  )
 
   let scrollTimer: ReturnType<typeof setTimeout> | undefined
   const remember = () => {

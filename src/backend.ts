@@ -138,12 +138,14 @@ export async function loadNote(path: string): Promise<Note> {
  * `expected` is what the writer last saw -- null meaning it believed there
  * was no such note -- and a note that moved on since raises `Conflict`
  * rather than being written over. Omitting it writes unconditionally, which
- * is what copying a note and rewriting its links want.
+ * is what copying a note and rewriting its links want. `leaving` is for a
+ * page that is unloading, whose request has to outlive it.
  */
 export async function saveNote(
   path: string,
   text: string,
   expected?: string | null,
+  { leaving = false } = {},
 ): Promise<string> {
   const check = expected !== undefined
 
@@ -161,6 +163,8 @@ export async function saveNote(
       method: "PUT",
       body: text,
       headers: check ? { "X-Expect-Stamp": expected ?? "none" } : undefined,
+      // Lets the request outlive the page; a browser takes up to 64 kB so.
+      keepalive: leaving,
     })
     if (res.status === 409) throw new Conflict(path)
     if (!res.ok) throw new Error(`save ${path}: ${res.status} ${await res.text()}`)

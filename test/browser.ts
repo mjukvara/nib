@@ -2602,6 +2602,69 @@ try {
   if (existsSync(settledFile)) unlinkSync(settledFile)
 }
 
+// A reload drops nothing typed within the save debounce. By the keys, the
+// write comes first: it is held here, so a reload that did not wait for it
+// arrives to a file without the last word.
+const RELOADED = "browser-check-reloaded"
+const reloadedFile = `${VAULT}/${RELOADED}.md`
+const slowWrite = async (route: Route) => {
+  if (route.request().method() === "PUT") await new Promise((done) => setTimeout(done, 700))
+  await route.continue()
+}
+try {
+  await openSwitcher()
+  await page.keyboard.type(RELOADED)
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(400)
+  await page.keyboard.type("typed")
+  await diskHolds(reloadedFile, "typed")
+  const noteNow = () => page.evaluate(() => (window as any).__view.state.doc.toString())
+
+  for (const key of ["Control+r", "F5"]) {
+    const word = key === "F5" ? " again" : " then"
+    const before = await noteNow()
+    await page.route("**/api/file?*", slowWrite)
+    try {
+      await page.keyboard.type(word)
+      const loaded = page.waitForEvent("load", { timeout: 5000 }).then(
+        () => true,
+        () => false,
+      )
+      await page.keyboard.press(key)
+      const reloaded = await loaded
+      const onDisk = existsSync(reloadedFile) ? readFileSync(reloadedFile, "utf8") : ""
+      check(
+        reloaded && onDisk === before + word,
+        `${key} reloads only once the last typing is written`,
+        JSON.stringify({ reloaded, onDisk }),
+      )
+    } finally {
+      await page.unroute("**/api/file?*", slowWrite)
+    }
+    await page.waitForSelector(".cm-content")
+    await page
+      .waitForFunction((text) => (window as any).__view?.state.doc.toString() === text, before + word, {
+        timeout: 5000,
+      })
+      .catch(() => {})
+  }
+
+  // The browser's own reload button gives no chance to wait, and the write
+  // is handed over as the page goes.
+  await page.locator(".cm-content").click()
+  await page.keyboard.press("Control+End")
+  await page.keyboard.type(" kept")
+  await page.reload({ waitUntil: "networkidle" })
+  check(
+    await diskHolds(reloadedFile, "typed then again kept"),
+    "a reload from the browser's button still writes the last typing",
+    JSON.stringify(existsSync(reloadedFile) ? readFileSync(reloadedFile, "utf8") : ""),
+  )
+  await page.waitForSelector(".cm-content")
+} finally {
+  if (existsSync(reloadedFile)) unlinkSync(reloadedFile)
+}
+
 // Right click in the tree: duplicate, rename, delete.
 const MENU = "browser-check-menu"
 const menuFile = `${VAULT}/${MENU}.md`

@@ -7,6 +7,10 @@ line along.
 
 ## 2026-11-27
 
+- `Mod-R` and `F5` save the note before reloading, so typing from the
+  last half second is no longer lost. A reload from the browser's own button
+  sends the save as the page goes.
+
 - In the desktop and phone app, an image from an `https:` address, such as
   `![](https://example.org/a.png)`, is shown, as it already was on the dev
   server. The app's content policy only let images from the vault through.

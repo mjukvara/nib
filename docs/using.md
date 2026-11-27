@@ -140,3 +140,9 @@ or a folder made outside the app turns up without a reload. The note showing
 is replaced where it stands, keeping the cursor; a note holding text that has
 not been saved yet is left alone and asks which side to keep, as it always
 has.
+
+A note is saved on its own half a second after typing stops. `Mod-R` or
+`F5` reloads once that save is written, and asks about a clash first if
+there is one. A reload from a browser's own button cannot wait: the save is
+sent as the page goes, up to the 64 kB a browser lets through, and a clash
+then goes unasked.
