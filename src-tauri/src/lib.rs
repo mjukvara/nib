@@ -785,7 +785,7 @@ pub fn run() {
             adopt_shared_vault
         ])
         .run(tauri::generate_context!())
-        .expect("md failed to start");
+        .expect("nib failed to start");
 }
 
 #[cfg(test)]
