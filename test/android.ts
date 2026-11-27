@@ -429,6 +429,33 @@ const typedLineInSight = async (page: Page) => {
   check(keyboardShown(), "and the keyboard is still up after it")
   adb("shell", "input", "keyevent", "KEYCODE_BACK")
 }
+/**
+ * Which images the app's content policy refuses, read in the app's own
+ * WebView, where `tauri.conf.json`'s policy applies and the dev server's
+ * does not. The policy refuses an image before fetching it, so no network
+ * is needed: the `securitypolicyviolation` event says what it turned away.
+ * An `http:` image is the control, refused before and after, so a listener
+ * that heard nothing cannot pass for an `https:` image let through.
+ */
+const refusedImages = (page: Page) =>
+  page.evaluate(async () => {
+    const refused: string[] = []
+    const heard = (event: SecurityPolicyViolationEvent) => {
+      if (event.effectiveDirective === "img-src") refused.push(event.blockedURI)
+    }
+    document.addEventListener("securitypolicyviolation", heard)
+    const urls = ["https://nib-check.invalid/web.png", "http://nib-check.invalid/plain.png"]
+    const images = urls.map((url) => {
+      const image = document.createElement("img")
+      image.src = url
+      document.body.append(image)
+      return image
+    })
+    await new Promise((resolve) => setTimeout(resolve, 1500))
+    document.removeEventListener("securitypolicyviolation", heard)
+    for (const image of images) image.remove()
+    return refused
+  })
 const fileHolds = (text: string) =>
   waitFor(`the note to hold ${JSON.stringify(text)}`, 10, () =>
     Bun.spawnSync([ADB, "-s", DEVICE, "shell", "cat", `"${TYPED_FILE}"`]).stdout.toString() === text,
@@ -505,6 +532,11 @@ try {
     const again = await openTyped(device, opened?.pid).catch(() => undefined)
     const lines = (await again?.page.locator(".cm-line").allInnerTexts()) ?? []
     check(lines.join("\n") === `first line\n${TYPING}`, "and is in the note when nib starts again", lines.join(" / "))
+    if (again) {
+      const refused = await refusedImages(again.page)
+      check(!refused.some((url) => url.startsWith("https:")), "in the app, an image from an https: address may load", JSON.stringify(refused))
+      check(refused.some((url) => url.startsWith("http:")), "and one from a plain http: address is still refused", JSON.stringify(refused))
+    }
     // The browser suite's phone checks, in the app: its WebView, its vault,
     // with a touch screen where Waydroid has a mouse.
     if (again) {

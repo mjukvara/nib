@@ -5,6 +5,13 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-11-27
+
+- In the desktop and phone app, an image from an `https:` address, such as
+  `![](https://example.org/a.png)`, is shown, as it already was on the dev
+  server. The app's content policy only let images from the vault through.
+  An `http:` address is still refused.
+
 ## 2026-11-26
 
 - Rename in a note's menu, on a note that is not open, puts the cursor in

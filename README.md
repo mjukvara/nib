@@ -39,6 +39,9 @@ Tags, tabs, a daily note and a file tree that filters as you type are in
 [Using nib](docs/using.md), with every key. A note changed in another
 program turns up without a reload.
 
+An image is drawn from a file in the vault or from an `https:` address.
+In the app, nothing else is loaded from the network.
+
 <img src="docs/phone.png" width="240" align="right" alt="The same note on a phone, with buttons for today's note, the palette and search along the top">
 
 ### On a phone
