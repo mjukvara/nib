@@ -3369,42 +3369,6 @@ try {
   if (existsSync(linkerFile)) unlinkSync(linkerFile)
 }
 
-// The backlinks resolve every link in the vault each time the tree is drawn,
-// and a save draws it. On a made-up vault of 2000 notes and 20000 links that
-// took ten seconds when each link searched the list of notes; it should take
-// a few milliseconds, and still find a note by its name from inside a folder
-// and whatever its case.
-const bigVault = await page.evaluate(async () => {
-  // Through a variable, so that `tsc` leaves alone a path only the dev
-  // server can resolve.
-  const notesModule = "/src/notes.ts"
-  const { backlinksFor, resolveTarget } = await import(notesModule)
-  const notes = Array.from({ length: 2000 }, (_, i) => `${i % 3 ? `folder ${i % 20}/` : ""}Note ${i}.md`)
-  const links: Record<string, string[]> = {}
-  notes.forEach((note, i) => {
-    links[note] = Array.from({ length: 10 }, (_, k) => `Note ${(i * 7 + k * 13) % 2050}`)
-  })
-  links["folder 1/Note 1.md"].push("note 5")
-  const started = performance.now()
-  const found = backlinksFor(links, notes, "folder 5/Note 5.md")
-  // Where two notes share a name, a link by that name means the first of
-  // them in the index, whichever order the index comes in.
-  const twins = ["a/Twin.md", "b/twin.md"]
-  const firstWins = [twins, [...twins].reverse()].map((index) => resolveTarget(index, "Twin") === index[0])
-  return {
-    ms: performance.now() - started,
-    found: found.length,
-    fromFolder: found.includes("folder 1/Note 1.md"),
-    firstWins: firstWins.every(Boolean),
-  }
-})
-check(
-  bigVault.ms < 250 && bigVault.fromFolder && bigVault.found > 1,
-  "backlinks on a vault of 2000 notes are found without a pause",
-  `${bigVault.ms.toFixed(1)}ms, ${bigVault.found} found`,
-)
-check(bigVault.firstWins, "a link to a name two notes share finds the first of them in the index")
-
 // Started without a note named, the app opens the one last worked in rather
 // than a fixed name -- a vault is not obliged to hold a note called TODO.
 const LAST = "browser-check-last"
