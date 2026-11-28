@@ -5,6 +5,12 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-11-28
+
+- `bun run check:unit` checks the front end's pure functions under `bun test`,
+  without a page, in well under a second. It starts with image paths and
+  rewriting links on a rename, and CI runs it with the types.
+
 ## 2026-11-27
 
 - `Mod-R` and `F5` save the note before reloading, so typing from the

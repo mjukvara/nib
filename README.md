@@ -90,7 +90,7 @@ first.
 Issues are welcome. Before a pull request, run the checks:
 
 ```sh
-bun run check && bun run check:vault && bun run check:browser
+bun run check && bun run check:unit && bun run check:vault && bun run check:browser
 ```
 
 [docs/development.md](docs/development.md) covers the rest, and

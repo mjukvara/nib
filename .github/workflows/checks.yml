@@ -1,7 +1,8 @@
-# The three checks from AGENTS.md, and a build of the desktop app, on every
+# The checks from AGENTS.md, and a build of the desktop app, on every
 # pull request and every push to main. Each is a job of its own, so a failure
 # says which one without opening the log, and the slow browser check does not
-# hold up the others.
+# hold up the others; the unit checks take under a second and ride along with
+# the types.
 name: checks
 
 # Not on pushes to next: a change lands there by moving next to the very
@@ -32,6 +33,7 @@ jobs:
           bun-version: 1.3.13
       - run: bun install --frozen-lockfile
       - run: bun run check
+      - run: bun run check:unit
       # Renovate writes `bun.lock` with the Bun its constraint names. A newer
       # one writes a lockfile this Bun cannot read, and every job fails at
       # `bun install` (#79), so the two have to move together.

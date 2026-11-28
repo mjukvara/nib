@@ -25,7 +25,6 @@ import { tmpdir } from "node:os"
 import { chromium, type Locator, type Request, type Route } from "playwright"
 import { createServer } from "vite"
 import { seed, vault } from "../server/vault.ts"
-import { imagePath } from "../src/image.ts"
 import {
   composedKeyBar,
   composedLinkLists,
@@ -6219,24 +6218,6 @@ try {
     await freshServer.close()
   }
 }
-
-// Where an image's URL points, worked out without a page.
-const paths = {
-  "a/b.md ../x.png": imagePath("a/b.md", "../x.png"),
-  "b.md ../x.png": imagePath("b.md", "../x.png"),
-  "a/b.md /x.png": imagePath("a/b.md", "/x.png"),
-  "a/b.md <my x.png>": imagePath("a/b.md", "<my x.png>"),
-  "a/b.md x.png?v=2#y": imagePath("a/b.md", "x.png?v=2#y"),
-  "a/b.md 100%.png": imagePath("a/b.md", "100%.png"),
-  "a/b.md https://e.org/x.png": imagePath("a/b.md", "https://e.org/x.png"),
-  "a/b.md //e.org/x.png": imagePath("a/b.md", "//e.org/x.png"),
-}
-check(
-  JSON.stringify(Object.values(paths)) ===
-    JSON.stringify(["x.png", "../x.png", "x.png", "a/my x.png", "a/x.png", "a/100%.png", null, null]),
-  "an image's URL is found from the note's folder, a .. past the top kept for the vault to refuse",
-  JSON.stringify(paths),
-)
 
 // An image from a file in the vault shows, found from the note's own folder
 // as on the web, or from the top of the vault with a leading `/`. The dev

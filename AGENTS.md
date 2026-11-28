@@ -98,10 +98,15 @@ Say plainly which of these a claim rests on. "Compiles for the device",
 
 ```sh
 bun run check          # tsc
+bun run check:unit     # bun test, for the pure front-end functions
 bun run check:vault    # cargo test for the Rust vault
 bun run check:browser  # Playwright, on a dev server of its own
 bun run check:android  # Waydroid, for a change that reaches Android
 ```
+
+`check:unit` runs `test/unit/*.test.ts` under `bun test`, in well under a
+second, without a page. A function that needs no `EditorView` and no DOM is
+checked there rather than in the browser suite.
 
 `check:browser` starts a dev server of its own on 127.0.0.1:5175, on a
 fresh copy of `test/vault`, and drives a real page against it. The dev
@@ -116,11 +121,11 @@ Playwright was released with, as CI does; when Playwright moves, `bunx
 playwright install chromium` fetches the new one. `CHROME_PATH` points it at
 another.
 
-Run all three before committing anything that touches the front end. A check
-that fails identically with your work stashed is not yours -- prove it that
-way before chasing it.
+Run the first four before committing anything that touches the front end.
+A check that fails identically with your work stashed is not yours -- prove
+it that way before chasing it.
 
-CI runs the same three on every pull request and every push to `main`, from
+CI runs the same four on every pull request and every push to `main`, from
 `.github/workflows/checks.yml`, along with the desktop app's `cargo test`
 and a `tauri build --no-bundle` on Linux. The build is what
 notices Tauri's npm packages and crates on different minor releases, which
