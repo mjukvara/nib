@@ -3508,6 +3508,131 @@ check(
   await page.title(),
 )
 
+// A middle press in the margin scrolls the note, as Firefox does; in the
+// text a middle click still pastes. On a note of its own, long enough to
+// scroll.
+const SCROLLED = "browser-check-autoscroll"
+const scrolledFile = `${VAULT}/${SCROLLED}.md`
+writeFileSync(scrolledFile, Array.from({ length: 300 }, (_, i) => `line ${i + 1} of a long note\n`).join(""))
+await page.waitForTimeout(600)
+try {
+  await openSwitcher()
+  await page.keyboard.type(SCROLLED)
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(600)
+  check((await page.title()) === `nib - ${SCROLLED}`, "a long note opens to autoscroll in", await page.title())
+
+  const scrollY = () => page.evaluate(() => document.scrollingElement!.scrollTop)
+  const marked = () => page.locator(".nib-autoscroll").count()
+  const top = async () => {
+    await page.evaluate(() => (document.scrollingElement!.scrollTop = 0))
+    await page.waitForTimeout(100)
+  }
+  // Somewhere on the bare page beside the column, halfway down the window.
+  const margin = await page.evaluate(() => {
+    const y = Math.round(window.innerHeight / 2)
+    for (let x = 4; x < window.innerWidth; x += 4) {
+      const hit = document.elementFromPoint(x, y)
+      if (hit && (hit.id === "app" || hit === document.body || hit === document.documentElement)) return { x, y }
+    }
+    return null
+  })
+  check(margin !== null, "the page has a margin beside the note to press in")
+  const pastesBeforeScroll = await pastes()
+
+  if (margin) {
+    // Held and dragged: it scrolls while held, and the release ends it.
+    await top()
+    await page.mouse.move(margin.x, margin.y)
+    await page.mouse.down({ button: "middle" })
+    check((await marked()) === 1, "a middle press in the margin leaves a marker")
+    await page.mouse.move(margin.x, margin.y + 150, { steps: 5 })
+    await page.waitForTimeout(400)
+    const dragged = await scrollY()
+    check(dragged > 100, "and moving below it scrolls the note down", `${dragged}px`)
+    await page.mouse.up({ button: "middle" })
+    await page.waitForTimeout(100)
+    const released = await scrollY()
+    await page.waitForTimeout(300)
+    check((await marked()) === 0, "letting go after moving ends it")
+    check((await scrollY()) === released, "and the note stops", `${released} then ${await scrollY()}`)
+
+    // Clicked in place: it stays on until Escape.
+    await top()
+    await page.mouse.move(margin.x, margin.y)
+    await page.mouse.click(margin.x, margin.y, { button: "middle" })
+    await page.waitForTimeout(100)
+    check((await marked()) === 1, "a middle click in the margin keeps it on")
+    await page.mouse.move(margin.x, margin.y + 150, { steps: 5 })
+    await page.waitForTimeout(400)
+    const down = await scrollY()
+    check(down > 100, "and scrolls with the pointer below the marker", `${down}px`)
+    await page.mouse.move(margin.x, margin.y - 150, { steps: 5 })
+    await page.waitForTimeout(300)
+    check((await scrollY()) < down, "and back up with it above", `${down} then ${await scrollY()}`)
+    await page.keyboard.press("Escape")
+    await page.waitForTimeout(100)
+    const escaped = await scrollY()
+    await page.waitForTimeout(300)
+    check((await marked()) === 0, "Escape ends it")
+    check((await scrollY()) === escaped, "and the note stops", `${escaped} then ${await scrollY()}`)
+
+    // Just past the still zone it still moves, slowly: a fraction of a
+    // pixel a frame has to add up rather than be lost.
+    await top()
+    await page.mouse.move(margin.x, margin.y)
+    await page.mouse.click(margin.x, margin.y, { button: "middle" })
+    await page.mouse.move(margin.x, margin.y + 14, { steps: 2 })
+    await page.waitForTimeout(1000)
+    const slow = await scrollY()
+    await page.keyboard.press("Escape")
+    await page.waitForTimeout(100)
+    check(slow >= 8 && slow < 50, "a pointer just past the still zone scrolls slowly", `${slow}px in a second`)
+
+    // The press that ends it does nothing else: the caret stays put.
+    await top()
+    const caret = await page.evaluate(() => (window as any).__view.state.selection.main.head)
+    await page.mouse.click(margin.x, margin.y, { button: "middle" })
+    await page.waitForTimeout(100)
+    const line = await page.evaluate(() => {
+      const box = document.querySelectorAll<HTMLElement>(".cm-line")[3]?.getBoundingClientRect()
+      return box ? { x: box.left + 30, y: box.top + box.height / 2 } : null
+    })
+    if (line) await page.mouse.click(line.x, line.y)
+    await page.waitForTimeout(200)
+    check((await marked()) === 0, "a click ends it")
+    const caretAfter = await page.evaluate(() => (window as any).__view.state.selection.main.head)
+    check(line !== null && caretAfter === caret, "and does not move the caret", `${caret} then ${caretAfter}`)
+  }
+
+  check(
+    (await pastes()) === pastesBeforeScroll,
+    "autoscrolling pastes nothing",
+    `${(await pastes()) - pastesBeforeScroll} pastes`,
+  )
+
+  // In the text a middle press pastes rather than scrolling.
+  await top()
+  const inText = await page.evaluate(() => {
+    const box = document.querySelectorAll<HTMLElement>(".cm-line")[3]?.getBoundingClientRect()
+    return box ? { x: box.left + 30, y: box.top + box.height / 2 } : null
+  })
+  const pastesBeforeText = await pastes()
+  if (inText) await page.mouse.click(inText.x, inText.y, { button: "middle" })
+  await page.waitForTimeout(200)
+  check(inText !== null && (await marked()) === 0, "a middle click in the text starts no autoscroll")
+  check((await pastes()) === pastesBeforeText + 1, "and pastes", `${(await pastes()) - pastesBeforeText} pastes`)
+} finally {
+  // Away from it first: a note deleted while it shows stays in the editor,
+  // and a save of it then asks about the clash.
+  await openSwitcher()
+  await page.keyboard.type("TODO")
+  await page.keyboard.press("Enter")
+  await page.waitForTimeout(600)
+  if (existsSync(scrolledFile)) unlinkSync(scrolledFile)
+  await page.waitForTimeout(600)
+}
+
 // Clicking where there is no editor to hit. The column is narrower than the
 // window, so most of what looks like the note is padding around it.
 const MARGIN = "browser-check-margin"

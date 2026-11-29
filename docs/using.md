@@ -20,6 +20,7 @@ How nib behaves, key by key. The [README](../README.md) is the short tour.
 | `Alt-Left`, `Alt-Right` | back and forward, as do the mouse's side buttons |
 | `Alt-Shift-Left`, `Alt-Shift-Right` | carry the tab showing along the strip |
 | `Mod-click`, middle click | open a link, a result or a note in the tree in a new tab |
+| middle press beside or below the note | scroll it, faster the further the pointer goes from where it was pressed, as Firefox's autoscroll does; let go after moving, or click once and then click again or press `Escape`, to stop. In the text a middle click still pastes |
 | `Alt-click`, `Shift-click` in the tree | select notes, to move or delete them together from the menu or drag them into a folder |
 
 `Mod-F` is the editor's own find rather than the browser's, in a browser

@@ -5,6 +5,7 @@ import { syntaxHighlighting } from "@codemirror/language"
 import { languages } from "@codemirror/language-data"
 import { Annotation, EditorState, Prec, Transaction } from "@codemirror/state"
 import { EditorView, keymap, tooltips } from "@codemirror/view"
+import { autoscrollFromMargins } from "./autoscroll"
 import { oneCutPerPress } from "./cut"
 import { followLink, openNoteHandler, openTagHandler, openUrlHandler } from "./follow"
 import { MARKS, insertText, startLink, startWikiLink, toggleBold, toggleItalic, toggleMark, type MarkName } from "./format"
@@ -1599,6 +1600,8 @@ async function main() {
   view = new EditorView({ state: buildState(""), parent: page })
   clickPlacesCursor(view, page)
   pasteOnlyWhereClicked()
+  // After it: the press that ends a scroll refuses its paste once that has reset.
+  autoscrollFromMargins(page)
   oneCutPerPress()
   // Touching the note is the end of whatever the tree was opened for, and
   // on a phone the tree is over the note being touched.

@@ -7,6 +7,12 @@ line along.
 
 ## 2026-11-29
 
+- A middle press beside or below the note scrolls it, as Firefox's autoscroll
+  does: a marker shows where it was pressed, and the note goes faster the
+  further the pointer moves from it. Letting go after moving stops it, and so
+  does the next click or `Escape` after a click in place. A middle click in the
+  text still pastes.
+
 - The `Mod-O` palette lists folders too, once something is typed. Picking
   one opens the tree at it and leaves the palette open.
 

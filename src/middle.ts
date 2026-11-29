@@ -39,7 +39,8 @@ export function pasteOnlyWhereClicked() {
       refusing = false
       if (event.button !== MIDDLE) return
       if (event.target instanceof Element && event.target.closest(EDITABLE)) return
-      // Also stops the pointer's autoscroll, where there is one.
+      // Also stops the engine's own autoscroll, where there is one;
+      // `autoscroll.ts` has nib's.
       event.preventDefault()
       refusing = true
     },

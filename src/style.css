@@ -625,6 +625,28 @@ body.nib-resizing-sidebar * {
   user-select: none !important;
 }
 
+/* --- autoscroll ------------------------------------------------------------ */
+
+/* Where the middle button went down: a small ring with a dot, as quiet as
+   the rest of the page. The cursor says which way the note is going. */
+.nib-autoscroll {
+  position: fixed;
+  width: 22px;
+  height: 22px;
+  margin: -12px 0 0 -12px;
+  border: 1px solid var(--muted);
+  border-radius: 50%;
+  background: radial-gradient(circle, var(--muted) 2px, var(--bg) 2.5px);
+  pointer-events: none;
+  z-index: 20;
+}
+body.nib-autoscrolling,
+body.nib-autoscrolling * { cursor: ns-resize !important; user-select: none !important; }
+body.nib-autoscrolling:has(.nib-autoscroll[data-direction="up"]),
+body.nib-autoscrolling:has(.nib-autoscroll[data-direction="up"]) * { cursor: n-resize !important; }
+body.nib-autoscrolling:has(.nib-autoscroll[data-direction="down"]),
+body.nib-autoscrolling:has(.nib-autoscroll[data-direction="down"]) * { cursor: s-resize !important; }
+
 /* --- search -------------------------------------------------------------- */
 
 .nib-search { width: min(42rem, 94vw); }
