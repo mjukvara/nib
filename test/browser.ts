@@ -226,10 +226,11 @@ const [popup] = await Promise.all([
 check(popup !== null, "ctrl-click opens a link in a new tab", popup ? popup.url() : "(no window opened)")
 await popup?.close()
 
-// Middle click opens in a new tab and must not paste into the note.
+// Middle click opens in a new tab and must not paste into the note. The
+// note's text would not show it here, with no primary selection to paste.
 const middleTarget = page.locator(".cm-md-link").first()
 await middleTarget.scrollIntoViewIfNeeded()
-const docBeforeMiddle = await page.evaluate(() => (window as any).__view.state.doc.toString())
+const pastesBeforeMiddle = await pastes()
 const box = (await middleTarget.boundingBox())!
 const [middlePopup] = await Promise.all([
   page.waitForEvent("popup", { timeout: 3000 }).catch(() => null),
@@ -241,8 +242,9 @@ await middlePopup?.close()
 // Close any tab the two checks above missed, so it can't slow what follows.
 for (const other of page.context().pages()) if (other !== page) await other.close()
 check(
-  (await page.evaluate(() => (window as any).__view.state.doc.toString())) === docBeforeMiddle,
+  (await pastes()) === pastesBeforeMiddle,
   "middle click does not paste into the note",
+  `${(await pastes()) - pastesBeforeMiddle} pastes`,
 )
 
 // A click inside a link the cursor is already in edits rather than follows.
