@@ -5,6 +5,11 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-11-29
+
+- The `Mod-O` palette lists folders too, once something is typed. Picking
+  one opens the tree at it and leaves the palette open.
+
 ## 2026-11-28
 
 - `bun run check:unit` checks the front end's pure functions under `bun test`,

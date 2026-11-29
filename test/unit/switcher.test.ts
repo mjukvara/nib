@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { fuzzyScore, rank } from "../../src/switcher.ts"
+import { choices, fuzzyScore, rank } from "../../src/switcher.ts"
 
 test("a query matches when its letters appear in order, in any case", () => {
   expect(fuzzyScore("tod", "TODO")).not.toBeNull()
@@ -67,4 +67,32 @@ test("recency settles near matches, but does not outrank a clearly better one", 
 test("a name typed in full outranks the most recent note", () => {
   expect(rank("plan", ["plans.md", "plan.md"], ["plans.md"])).toEqual(["plan.md", "plans.md"])
   expect(rank("PLAN", ["plans.md", "Plan.md"], ["plans.md"])).toEqual(["Plan.md", "plans.md"])
+})
+
+test("folders are offered beside the notes once something is typed, and not before", () => {
+  const notes = ["Abc.md", "Projects/plan.md"]
+  const folders = ["Projects", "Daily"]
+  expect(choices("", notes, folders)).toEqual(rank("", notes))
+  expect(choices("proj", notes, folders)).toContain("Projects/")
+  expect(choices("dai", notes, folders)).toEqual(["Daily/"])
+  expect(choices("dai", notes, folders).every((entry) => entry.endsWith("/"))).toBe(true)
+  expect(choices("abc", notes, folders).some((entry) => entry.endsWith("/"))).toBe(false)
+})
+
+test("a folder ranks below the notes in it that score the same", () => {
+  const notes = ["Projects/nib.md", "Projects/plan.md"]
+  expect(choices("proj", notes, ["Projects"])).toEqual(["Projects/nib.md", "Projects/plan.md", "Projects/"])
+  expect(choices("projects", notes, ["Projects"])).toEqual(["Projects/nib.md", "Projects/plan.md", "Projects/"])
+  // Recency lifts notes further, never the folder.
+  expect(choices("dai", ["Daily/2026-11-28.md", "Daily/2026-11-29.md"], ["Daily"], ["Daily/2026-11-29.md"])).toEqual([
+    "Daily/2026-11-29.md",
+    "Daily/2026-11-28.md",
+    "Daily/",
+  ])
+})
+
+test("a note wins the tie with a folder of the same name", () => {
+  // A prefix, so neither gets the exact-match bonus and they really tie.
+  expect(choices("tod", ["todo.md"], ["todo"])).toEqual(["todo.md", "todo/"])
+  expect(choices("todo", ["todo.md"], ["todo"])).toEqual(["todo.md", "todo/"])
 })

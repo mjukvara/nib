@@ -595,6 +595,8 @@ async function showSwitcher() {
     // The note already on screen is the least useful thing to offer, and it
     // is always the newest entry, so it would otherwise sit at the top.
     recent: recentNotes().filter((note) => note !== currentNote),
+    folders: knownFolders,
+    onFolder: revealFolder,
     onPick: (path, newTab) => void createNote(path, newTab),
     onClose: backToNote,
   })

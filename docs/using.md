@@ -38,6 +38,11 @@ There is no template: a template is a setting, and a vault is no place to
 keep settings. The calendar button at the right end of the path bar opens
 it too, on the desktop as on a phone.
 
+Once something is typed, the `Mod-O` palette lists the folders it matches
+too, as `folder/`. Picking one opens the tree at it, as the path bar's
+folders do, and leaves the palette open with what was typed, so the note
+being looked for can still be picked from there.
+
 Above the tree is a field that filters it. It matches the way the palette
 does -- a fuzzy match on the note's path -- but answers with a tree rather
 than a list: the folders on the way down to a match stay, and are opened,

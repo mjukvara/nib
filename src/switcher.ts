@@ -50,7 +50,12 @@ const RECENT_WEIGHT = 5
 /** Enough to outrank the recency bonus: typing a name in full is deliberate. */
 const EXACT_WEIGHT = RECENT_WEIGHT + 3
 
-export function rank(query: string, notes: string[], recent: string[] = []): string[] {
+interface Scored {
+  note: string
+  score: number
+}
+
+function score(query: string, notes: string[], recent: string[]): Scored[] {
   const boost = new Map(recent.map((note, index) => [note, RECENT_WEIGHT / (index + 1)]))
   return notes
     .map((note) => {
@@ -60,14 +65,38 @@ export function rank(query: string, notes: string[], recent: string[] = []): str
       const exact = query.length > 0 && name.toLowerCase() === query.toLowerCase()
       return { note, score: score + (boost.get(note) ?? 0) + (exact ? EXACT_WEIGHT : 0) }
     })
-    .filter((entry): entry is { note: string; score: number } => entry.score !== null)
-    // Shorter wins a tie: "todo" matches "TODO" and "todos-archive" equally
-    // well by position, but the exact one is what was meant.
+    .filter((entry): entry is Scored => entry.score !== null)
+}
+
+// Shorter wins a tie: "todo" matches "TODO" and "todos-archive" equally
+// well by position, but the exact one is what was meant.
+const byLength = (a: Scored, b: Scored) =>
+  stripExtension(a.note).length - stripExtension(b.note).length || a.note.localeCompare(b.note)
+
+export function rank(query: string, notes: string[], recent: string[] = []): string[] {
+  return score(query, notes, recent)
+    .sort((a, b) => b.score - a.score || byLength(a, b))
+    .map((entry) => entry.note)
+}
+
+/**
+ * What the palette lists for `query`: the notes, ranked, and once something
+ * is typed, the folders among them, as `folder/`.
+ *
+ * Not before: an empty palette is the recent notes, and folders carry no
+ * recency, so short folder names would push the notes down for nothing.
+ * Typed, a folder competes on its path like a note, but loses every tie to
+ * a note. A folder's path is a prefix of its notes' paths, so they often
+ * score the same, and the shorter folder would win on length: `proj` and
+ * Enter would reveal `Projects/` where it used to open the note in it.
+ */
+export function choices(query: string, notes: string[], folders: string[], recent: string[] = []): string[] {
+  if (!query) return rank(query, notes, recent)
+  const isFolder = new Set(folders.map((folder) => `${folder}/`))
+  return score(query, [...notes, ...isFolder], recent)
     .sort(
       (a, b) =>
-        b.score - a.score ||
-        stripExtension(a.note).length - stripExtension(b.note).length ||
-        a.note.localeCompare(b.note),
+        b.score - a.score || Number(isFolder.has(a.note)) - Number(isFolder.has(b.note)) || byLength(a, b),
     )
     .map((entry) => entry.note)
 }
@@ -75,6 +104,12 @@ export function rank(query: string, notes: string[], recent: string[] = []): str
 interface Options {
   /** What to pick from: the notes, or the folders when moving notes. */
   notes: string[]
+  /**
+   * Folders offered beside the notes. Picking one hands it to `onFolder`
+   * and leaves the palette open, to go on looking from there.
+   */
+  folders?: string[]
+  onFolder?: (folder: string) => void
   /** Most recently opened first. The open note belongs elsewhere: see main. */
   recent: string[]
   /** What the field says while empty. */
@@ -103,6 +138,8 @@ export function openSwitcher({
   placeholder = "Open note…",
   create = true,
   focus = true,
+  folders = [],
+  onFolder,
   onPick,
   onClose,
 }: Options) {
@@ -127,6 +164,9 @@ export function openSwitcher({
 
   let matches: string[] = []
   let active = 0
+  // By what was offered, not by a trailing slash: the palette that moves
+  // notes lists the vault's root as `/`, and that is a pick like any other.
+  const offeredFolders = new Set(onFolder ? folders.map((folder) => `${folder}/`) : [])
 
   /** The path a bare query would create, when nothing matches it exactly. */
   const newNote = (query: string) =>
@@ -137,7 +177,7 @@ export function openSwitcher({
 
   function render() {
     const query = input.value
-    matches = rank(query, notes, recent)
+    matches = choices(query, notes, onFolder ? folders : [], recent)
     const creating = newNote(query)
     if (creating) matches = [...matches, creating]
     active = Math.min(active, Math.max(matches.length - 1, 0))
@@ -175,6 +215,14 @@ export function openSwitcher({
 
   function pick(index: number, newTab = false) {
     const note = matches[index]
+    if (note && offeredFolders.has(note)) {
+      // Shown, not gone to: the palette stays, with what was typed, so the
+      // note being looked for can still be picked once the tree is there.
+      active = index
+      onFolder?.(note.slice(0, -1))
+      render()
+      return
+    }
     dismiss()
     if (note) onPick(note, newTab)
   }

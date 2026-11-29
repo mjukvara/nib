@@ -571,6 +571,54 @@ await page.keyboard.press("Escape")
 await page.waitForTimeout(200)
 check((await page.locator(".nib-switcher").count()) === 0, "escape closes the switcher")
 
+// A folder is offered once something is typed, and picking it opens the
+// tree at it while the palette stays, still holding what was typed.
+await openSwitcher()
+check(
+  !(await page.locator(".nib-switcher-item").allTextContents()).some((row) => row.endsWith("/")),
+  "an empty palette lists no folders",
+  JSON.stringify(await page.locator(".nib-switcher-item").allTextContents()),
+)
+await page.keyboard.press("Escape")
+await page.waitForTimeout(200)
+// Put back afterwards, so the checks below find the tree as they left it.
+const testDir = page.locator(".nib-tree-dir", { hasText: "test" }).first()
+const treeWasShown = await page.locator("#sidebar").isVisible()
+// Read while shown: a hidden tree keeps its folders' state all the same.
+if (!treeWasShown) {
+  await page.keyboard.press("Control+Shift+b")
+  await page.waitForTimeout(300)
+}
+const testWasOpen = (await testDir.getAttribute("aria-expanded")) === "true"
+await page.keyboard.press("Control+Shift+b")
+await page.waitForTimeout(300)
+await openSwitcher()
+await page.keyboard.type("test")
+await page.waitForTimeout(200)
+const paletteRows = await page.locator(".nib-switcher-item").allTextContents()
+const folderAt = paletteRows.indexOf("test/")
+check(folderAt >= 0, "a typed query offers the folders it matches", JSON.stringify(paletteRows))
+for (let i = 0; i < folderAt; i++) await page.keyboard.press("ArrowDown")
+await page.keyboard.press("Enter")
+await page.waitForTimeout(400)
+check(await page.locator("#sidebar").isVisible(), "picking a folder in the palette shows the tree")
+check(
+  (await page.locator(".nib-tree-dir.is-revealed").allTextContents()).some((row) => row.includes("test")),
+  "opened and marked at that folder",
+  JSON.stringify(await page.locator(".nib-tree-dir.is-revealed").allTextContents()),
+)
+check(
+  (await page.locator(".nib-switcher-input:focus").count()) === 1 &&
+    (await page.locator(".nib-switcher-input").inputValue()) === "test",
+  "and the palette stays open, with the query and the cursor in it",
+)
+await page.keyboard.press("Escape")
+await page.waitForTimeout(200)
+check((await page.locator(".nib-switcher").count()) === 0, "escape still closes it after a folder")
+if (!testWasOpen) await testDir.click()
+if (!treeWasShown) await page.keyboard.press("Control+Shift+b")
+await page.waitForTimeout(300)
+
 // A name that matches nothing offers to create it, and opening it does not
 // write a file until the note is edited.
 await openSwitcher()
