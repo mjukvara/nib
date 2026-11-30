@@ -1,6 +1,6 @@
 import { autocompletion } from "@codemirror/autocomplete"
 import { defaultKeymap, history, historyKeymap, redo, redoDepth, undo, undoDepth } from "@codemirror/commands"
-import { markdown, markdownLanguage } from "@codemirror/lang-markdown"
+import { markdownLanguage } from "@codemirror/lang-markdown"
 import { syntaxHighlighting } from "@codemirror/language"
 import { languages } from "@codemirror/language-data"
 import { Annotation, EditorState, Prec, Transaction } from "@codemirror/state"
@@ -14,6 +14,7 @@ import { imagePath, imageSource } from "./image"
 import { continueListItem, emptyItemOutdent, indentListItem } from "./indent"
 import { LINK_PREVIEW_CHARS, linkPreview, noteStartSource } from "./linkPreview"
 import { livePreview } from "./livePreview"
+import { noteMarkdown } from "./markdown"
 import { clickPlacesCursor } from "./margin"
 import { pasteOnlyWhereClicked } from "./middle"
 import {
@@ -1521,14 +1522,10 @@ function buildState(doc: string) {
       history(),
       autocompletion(),
       EditorView.lineWrapping,
-      // `base` matters: the default is plain CommonMark, without GFM
-      // strikethrough or task lists. This also installs markdownKeymap, whose
-      // Enter continues a list, though nib's own Enter below sits in front.
-      markdown({
-        base: markdownLanguage,
-        codeLanguages: languages,
-        extensions: [wikiLink, tagSyntax],
-      }),
+      // GFM, so strikethrough and task lists, and without HTML. This also
+      // installs markdownKeymap, whose Enter continues a list, though nib's
+      // own Enter below sits in front.
+      noteMarkdown({ codeLanguages: languages, extensions: [wikiLink, tagSyntax] }),
       markdownLanguage.data.of({ autocomplete: completeWikiLink }),
       markdownLanguage.data.of({ autocomplete: completeTag }),
       vaultTags.of(() => ({ tags: knownTags, note: currentNote })),
@@ -1571,7 +1568,7 @@ function buildState(doc: string) {
       // which the page is drawn under rather than shrunk by.
       EditorView.scrollMargins.of(keyBarMargin),
       tooltips({ tooltipSpace: keyBarSpace }),
-      // markdown() installs its Enter binding at high precedence, so leaving
+      // noteMarkdown() installs markdownKeymap at high precedence, so leaving
       // a list, and continuing one without blank lines, have to sit above that.
       Prec.highest(keymap.of([emptyItemOutdent, continueListItem])),
       keymap.of([

@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test"
-import { markdown, markdownLanguage } from "@codemirror/lang-markdown"
 import { EditorSelection, EditorState, Transaction, type TransactionSpec } from "@codemirror/state"
 import type { EditorView } from "@codemirror/view"
 import { continueListItem, emptyItemOutdent, indentListItem } from "../../src/indent.ts"
+import { noteMarkdown } from "../../src/markdown.ts"
 
 /**
  * Run a command on `doc` and give back the document it leaves.
@@ -18,7 +18,7 @@ function run(command: (view: EditorView) => boolean, doc: string) {
     ? EditorSelection.cursor(doc.indexOf("|"))
     : EditorSelection.range(doc.indexOf("<"), doc.replace("<", "").indexOf(">"))
 
-  let state = EditorState.create({ doc: text, selection, extensions: [markdown({ base: markdownLanguage })] })
+  let state = EditorState.create({ doc: text, selection, extensions: [noteMarkdown()] })
   let dispatches = 0
   const view = {
     get state() {

@@ -104,9 +104,11 @@ bun run check:browser  # Playwright, on a dev server of its own
 bun run check:android  # Waydroid, for a change that reaches Android
 ```
 
-`check:unit` runs `test/unit/*.test.ts` under `bun test`, in well under a
+`check:unit` runs `test/unit/*.test.ts` under `bun test`, in about a
 second, without a page. A function that needs no `EditorView` and no DOM is
-checked there rather than in the browser suite.
+checked there rather than in the browser suite. So is the production build,
+which nothing else here loads: `bundle.test.ts` builds it and checks what the
+window loads first.
 
 `check:browser` starts a dev server of its own on 127.0.0.1:5175, on a
 fresh copy of `test/vault`, and drives a real page against it. The dev
