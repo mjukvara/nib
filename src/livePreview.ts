@@ -87,12 +87,20 @@ function eachLine(state: EditorState, from: number, to: number, fn: (start: numb
   }
 }
 
-function build(view: EditorView): { all: DecorationSet; atomic: DecorationSet } {
-  const state = view.state
+/**
+ * The inline decorations for the parts of `state` in `ranges`, the view's
+ * visible ranges in the editor: `all` to draw, and `atomic`, the replaced
+ * ranges the cursor steps over. It reads only the state, so it can be
+ * checked without a view.
+ */
+export function buildPreview(
+  state: EditorState,
+  ranges: readonly { from: number; to: number }[] = [{ from: 0, to: state.doc.length }],
+): { all: DecorationSet; atomic: DecorationSet } {
   const deco: Range<Decoration>[] = []
   const atomic: Range<Decoration>[] = []
 
-  for (const { from, to } of view.visibleRanges) {
+  for (const { from, to } of ranges) {
     syntaxTree(state).iterate({
       from,
       to,
@@ -241,7 +249,7 @@ const livePreviewPlugin = ViewPlugin.fromClass(
     atomic: DecorationSet
 
     constructor(view: EditorView) {
-      const built = build(view)
+      const built = buildPreview(view.state, view.visibleRanges)
       this.all = built.all
       this.atomic = built.atomic
     }
@@ -258,7 +266,7 @@ const livePreviewPlugin = ViewPlugin.fromClass(
         syntaxTree(update.startState) !== syntaxTree(update.state) ||
         notesOf(update.startState) !== notesOf(update.state)
       ) {
-        const built = build(update.view)
+        const built = buildPreview(update.state, update.view.visibleRanges)
         this.all = built.all
         this.atomic = built.atomic
       }
