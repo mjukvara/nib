@@ -148,7 +148,6 @@ function dispatchWithNumbering(
 function reindent(view: EditorView, forward: boolean): boolean {
   const { state } = view
   const changes: ChangeSpec[] = []
-  let handled = false
   let touched = 1
   // Where a single cursor lands afterwards. CodeMirror maps a position at an
   // insertion to before it, which on a blank line leaves the cursor in front
@@ -174,7 +173,6 @@ function reindent(view: EditorView, forward: boolean): boolean {
       // on, and takes the indent like any other line.
       if (!item && selecting && !line.text.trim()) continue
 
-      handled = true
       touched = number
       const current = leadingSpace(line.text)
 
@@ -217,7 +215,8 @@ function reindent(view: EditorView, forward: boolean): boolean {
     }
   }
 
-  if (!handled) return false
+  // A selection of only blank lines leaves nothing to shift, but the Tab is
+  // still taken, so focus stays in the note.
   if (changes.length) {
     dispatchWithNumbering(view, changes, touched, forward ? "input.indent" : "delete.dedent", caret)
   }

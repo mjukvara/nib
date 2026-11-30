@@ -5,6 +5,11 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-11-30
+
+- Tab and Shift-Tab on a selection of only blank lines leave the cursor in
+  the note. Before, the key moved focus out of the editor.
+
 ## 2026-11-29
 
 - A middle press beside or below the note scrolls it, as Firefox's autoscroll

@@ -133,6 +133,13 @@ test("every Tab is taken, even with nothing to do", () => {
   const topItem = shiftTab("- a|")
   expect(topItem.handled).toBe(true)
   expect(topItem.doc).toBe("- a|")
+  for (const blank of ["a\n<\n\n>b", "<\n  \n>"]) {
+    for (const press of [tab, shiftTab]) {
+      const onlyBlank = press(blank)
+      expect(onlyBlank.handled).toBe(true)
+      expect(onlyBlank.dispatches).toBe(0)
+    }
+  }
 })
 
 test("Enter continues a list", () => {
