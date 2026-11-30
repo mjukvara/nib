@@ -85,15 +85,18 @@ first.
 | Android | APK from [Releases](https://github.com/mjukvara/nib/releases) |
 | Windows | [build from source](docs/development.md#on-windows) |
 
-## Contributing
+## Building it yourself
 
-Issues are welcome. Before a pull request, run the checks:
+nib does not take issues or pull requests for now.
+
+To build your own copy, or change it, follow
+[docs/development.md](docs/development.md), and run the checks after a
+change:
 
 ```sh
 bun run check && bun run check:unit && bun run check:vault && bun run check:browser
 ```
 
-[docs/development.md](docs/development.md) covers the rest, and
 [docs/direction.md](docs/direction.md) says where nib is going and which
 decisions are settled.
 

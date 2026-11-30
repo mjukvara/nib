@@ -7,6 +7,9 @@ line along.
 
 ## 2026-11-30
 
+- The README says nib does not take issues or pull requests for now. Its
+  *Contributing* section is now *Building it yourself*, with the checks and
+  the links to `docs/development.md` and `docs/direction.md`.
 - The window loads about a quarter less JavaScript before it shows a note
   (180 kB compressed, from 246 kB). HTML written in a note is no longer
   coloured as HTML and `<` no longer offers tag names; a fenced `html` block
