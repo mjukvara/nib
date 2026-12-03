@@ -1566,7 +1566,7 @@ function buildState(doc: string) {
       }),
       // A line scrolled into view should not end up behind the keyboard,
       // which the page is drawn under rather than shrunk by.
-      EditorView.scrollMargins.of(keyBarMargin),
+      EditorView.coveredMargins.of(keyBarMargin),
       tooltips({ tooltipSpace: keyBarSpace }),
       // noteMarkdown() installs markdownKeymap at high precedence, so leaving
       // a list, and continuing one without blank lines, have to sit above that.

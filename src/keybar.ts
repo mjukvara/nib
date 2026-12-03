@@ -163,21 +163,22 @@ export function showHistory(canUndo: boolean, canRedo: boolean) {
 }
 
 /**
- * How far from the bottom the cursor must stay to be seen: above the
- * keyboard and the bar on it. For CodeMirror's `scrollMargins`, which would
+ * Where the cursor must stay above to be seen: the top of the bar, which
+ * sits on the keyboard. For CodeMirror's `coveredMargins`, which would
  * otherwise scroll a line into view behind the keyboard, since the page
  * does not know the keyboard is over it.
  *
- * Measured from the bottom CodeMirror itself scrolls to, the visual
- * viewport's, not the window's. A webview that shrinks the visual viewport
- * for the keyboard has already taken the keyboard off that bottom, and a
- * margin from the window's would take it off again: every keystroke would
- * then scroll the line up by a second keyboard's height, under the tabs.
+ * A place on the screen rather than a distance from its bottom, so it
+ * holds whichever bottom CodeMirror scrolls to. A webview that shrinks the
+ * visual viewport for the keyboard has already taken the keyboard off
+ * that bottom, and a distance would take it off again: every keystroke
+ * would then scroll the line up by a second keyboard's height, under the
+ * tabs. The bar is the element covering, so the margin counts for every
+ * scrolling element the bar is drawn over.
  */
 export function keyBarMargin(view: EditorView) {
   if (!bar || bar.hidden || !view.hasFocus) return null
-  const bottom = window.visualViewport?.height ?? window.innerHeight
-  return { bottom: Math.max(0, bottom - bar.getBoundingClientRect().top) }
+  return { bottom: bar.getBoundingClientRect().top, elt: bar }
 }
 
 /**
