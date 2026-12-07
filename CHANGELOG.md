@@ -5,6 +5,13 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-12-07
+
+- In the app, a button at the end of the row along the top of the tree
+  opens another vault, on the desktop as on a phone. It was only in the menu
+  on the tree's empty space, and a tree long enough to fill its panel has
+  none: on a phone, "Linked from" sits right under the last row.
+
 ## 2026-11-30
 
 - The README says nib does not take issues or pull requests for now. Its
