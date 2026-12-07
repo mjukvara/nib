@@ -1322,6 +1322,7 @@ function drawSidebar() {
     // Where Mod-N puts one, and for the same reason.
     onNewNote: () => void newNoteIn(folderOf(currentNote)),
     onNewFolder: () => void newFolderIn(folderOf(currentNote)),
+    onOpenVault: desktop ? () => void switchVault() : undefined,
   })
 }
 

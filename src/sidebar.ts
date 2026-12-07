@@ -265,6 +265,11 @@ interface Options {
   /** The toolbar's buttons, which ask where as the menu's do. */
   onNewNote: () => void
   onNewFolder: () => void
+  /**
+   * Open another vault. Left out in a browser, whose vault is the one the
+   * dev server serves, and the button with it.
+   */
+  onOpenVault?: () => void
 }
 
 /**
@@ -367,7 +372,8 @@ function icon(name: keyof typeof ICONS): string {
 }
 
 /**
- * New note, new folder and the filter, along the top. The button that hides
+ * New note, new folder, the filter and, in the app, another vault, along
+ * the top. The button that hides
  * the panel sits at the end of the same row, though it is not part of it:
  * it has to stay put when the panel is gone.
  */
@@ -392,6 +398,9 @@ function toolbar(options: Options): HTMLElement {
   search.setAttribute("aria-pressed", String(showing))
   button("note", "New note (Mod-N)", options.onNewNote)
   button("folder", "New folder", options.onNewFolder)
+  // Also in the menu on the tree's empty space, but a long tree has none to
+  // spare, and "Linked from" takes what is left below it.
+  if (options.onOpenVault) button("open", "Open another vault…", options.onOpenVault)
   return bar
 }
 

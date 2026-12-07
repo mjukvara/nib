@@ -107,8 +107,9 @@ shows nothing.
 
 ## The vault
 
-The desktop app opens the last vault it was pointed at; "change" beside the
-vault's name in the sidebar picks another directory. Failing that it reads
+The desktop app opens the last vault it was pointed at; the open folder at
+the end of the buttons above the tree picks another directory, as does
+"Open another vault…" in the menu on the tree's empty space. Failing that it reads
 `NIB_VAULT`, and failing that `~/nib/notes` -- or `~/md/notes` if that is
 where the vault still is, since this was called `md` until recently. External links open in the system
 browser; the window is only ever the editor. Right clicking a note in the
@@ -127,7 +128,7 @@ needed. That is not a dead end -- give it the access later, from Android's
 settings, and the vault moves the moment the app comes back to the front,
 saying so in the status line.
 
-"change" is offered there too, and browses the filesystem in the app
+The same button is there on a phone too, and browses the filesystem in the app
 itself: `/sdcard` at the top, a folder a tap, and the folder you are in is
 the one "open this folder" opens. A vault picked that way is remembered like
 any other, and is left alone: coming back to the front only ever moves the
