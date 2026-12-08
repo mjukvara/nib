@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   types:
-    runs-on: ops
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       # The Bun the checks are run with locally, so the two cannot drift
@@ -49,7 +49,7 @@ jobs:
   # the runner's own cargo is enough and none of Tauri's system libraries are
   # needed.
   vault:
-    runs-on: ops
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
       - run: cargo test --manifest-path src-tauri/vault/Cargo.toml
@@ -64,7 +64,7 @@ jobs:
   # not the question. The libraries are the ones install.sh installs on
   # Debian and Ubuntu.
   desktop:
-    runs-on: ops
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -80,7 +80,7 @@ jobs:
       - run: bun run tauri build --no-bundle -- --locked
 
   browser:
-    runs-on: ops
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7

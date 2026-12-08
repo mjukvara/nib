@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   packages:
-    runs-on: ops
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
@@ -95,8 +95,7 @@ jobs:
           files="$bundle/deb/nib_${VERSION}_amd64.deb $bundle/rpm/nib-$VERSION-1.x86_64.rpm nib_${VERSION}_aarch64.apk"
           ls -l $files
           echo "FILES=$files" >> "$GITHUB_ENV"
-      # Through the REST API with curl and jq, which the runner has, rather
-      # than gh, which it does not. Only for a tag.
+      # Through the REST API with curl and jq. Only for a tag.
       - name: release
         if: github.event_name == 'push'
         env:
