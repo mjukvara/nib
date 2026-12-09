@@ -7,6 +7,10 @@ line along.
 
 ## 2026-12-09
 
+- `bun run desktop:build` makes `nib.app` on macOS, with nib's icon, and
+  `docs/development.md` says how to build it there. Building nib needs
+  Node 22.12 or later when a `node` is installed, which `package.json` now
+  says under `engines`.
 - On macOS, `Option-Left` and `Option-Right` move by word, and with `Shift`
   select by word, as everywhere else there. nib took them for going back
   and forward through the notes and for moving tabs; going back and forward

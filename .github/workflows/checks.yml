@@ -79,13 +79,13 @@ jobs:
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - run: bun run tauri build --no-bundle -- --locked
 
-  # The desktop app on macOS, built as `desktop` builds it on Linux, with
-  # the vault's tests too, since a Mac's disk ignores case in names by
-  # default and Linux's does not. Nothing else runs macOS, so this proves
-  # that the app compiles and links there, not that it works. The image is
-  # Apple silicon, as most Macs are now, and named by version so that a new
-  # macOS does not arrive unannounced. It has Rust and Xcode's tools, and
-  # WKWebView comes with the system, so nothing is installed.
+  # The desktop app on macOS, with the vault's tests too, since a Mac's
+  # disk ignores case in names by default and Linux's does not. Nothing
+  # else runs macOS, so this proves that the app compiles, links and makes
+  # its `nib.app` there, not that it works. The image is Apple silicon, as
+  # most Macs are now, and named by version so that a new macOS does not
+  # arrive unannounced. It has Rust and Xcode's tools, and WKWebView comes
+  # with the system, so nothing is installed.
   macos:
     runs-on: macos-26
     timeout-minutes: 30
@@ -97,7 +97,11 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: cargo test --manifest-path src-tauri/vault/Cargo.toml
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
-      - run: bun run tauri build --no-bundle -- --locked
+      # The bundles `bun run desktop:build` makes there: `app` is the one
+      # target in tauri.conf.json for macOS, and its icon is packed from the
+      # PNGs.
+      - run: bun run tauri build -- --locked
+      - run: test -s src-tauri/target/release/bundle/macos/nib.app/Contents/Resources/nib.icns
 
   browser:
     runs-on: ubuntu-24.04

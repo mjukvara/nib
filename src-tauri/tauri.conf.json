@@ -29,7 +29,8 @@
     "targets": [
       "deb",
       "rpm",
-      "nsis"
+      "nsis",
+      "app"
     ],
     "icon": [
       "icons/32x32.png",

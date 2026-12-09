@@ -23,9 +23,25 @@ and a desktop entry under `~/.local` instead, which needs root only for the
 dependencies -- and `./install.sh --deps` stops after those, for when you
 only want to build.
 
+### On macOS
+
+There is no script. Install Xcode's command line tools
+(`xcode-select --install`), [Rust](https://rustup.rs) and
+[bun](https://bun.sh), then:
+
+```sh
+git clone <this repo> nib && cd nib
+bun install
+bun run desktop:build
+```
+
+It leaves `nib.app` in `src-tauri/target/release/bundle/macos/`; copy it to
+Applications. WKWebView comes with the system, so there is nothing else to
+install.
+
 ### On Windows
 
-There is no script. Build it as in "The desktop app" under Development
+There is no script either. Build it as in "The desktop app" under Development
 below; what a build needs is the MSVC toolchain and the Visual Studio C++
 build tools, and the bundle it leaves behind is an installer.
 
@@ -47,6 +63,10 @@ bun install
 bun run dev          # http://127.0.0.1:5173
 ```
 
+`bun run` hands the build tools' scripts, `tsc` and `vite`, to the `node`
+on `PATH`, which has to be 22.12 or later for them. Without a `node`, bun
+runs them itself.
+
 The vault is `notes/`, served by dev-server middleware in `server/vault.ts`,
 which hands every operation to the Rust vault the desktop app ships. The dev
 server builds it with `cargo` as it starts, so it needs a Rust toolchain.
@@ -60,9 +80,10 @@ bun run desktop        # tauri dev
 bun run desktop:build  # a bundled application
 ```
 
-The bundle targets are `deb` and `rpm` on Linux and `nsis` on Windows. Each
-platform builds the targets that apply to it and skips the rest without
-complaining, so one list serves all of them.
+The bundle targets are `deb` and `rpm` on Linux, `nsis` on Windows and
+`app` on macOS. Each platform builds the targets that apply to it and skips
+the rest without complaining, so one list serves all of them. A `.dmg` is
+not built.
 
 The Linux packages are around 5MB because they depend on the system's
 WebKitGTK rather than carrying it. The Windows installer is around 2.5MB for

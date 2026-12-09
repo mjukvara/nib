@@ -11,7 +11,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/license-GPL--3.0-3b6ea5" alt="License: GPL-3.0">
-  <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20Windows%20%7C%20Android-3b6ea5" alt="Platforms: Linux, Windows, Android">
+  <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20Android-3b6ea5" alt="Platforms: Linux, macOS, Windows, Android">
 </p>
 
 <p align="center">
@@ -83,6 +83,7 @@ first.
 |---|---|
 | Linux | `deb` or `rpm` from [Releases](https://github.com/mjukvara/nib/releases), or `./install.sh` from a clone |
 | Android | APK from [Releases](https://github.com/mjukvara/nib/releases) |
+| macOS | [build from source](docs/development.md#on-macos) |
 | Windows | [build from source](docs/development.md#on-windows) |
 
 ## Building it yourself
