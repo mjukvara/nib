@@ -6361,6 +6361,30 @@ try {
   await mac.keyboard.press("Meta+BracketLeft")
   await mac.waitForTimeout(600)
   check(macHash() === "todo2.md", "cmd-[ goes back there", macHash())
+  // Tooltips name the key on a Mac's keyboard, Cmd, not `Mod`.
+  const hints = (on: typeof mac) =>
+    on.locator("button[title*='-']").evaluateAll((els) => els.map((el) => el.getAttribute("title")).join(" | "))
+  const macHints = await hints(mac)
+  check(
+    macHints.includes("(Cmd-D)") && macHints.includes("(Cmd-Shift-B)") && !macHints.includes("Mod-"),
+    "on macOS, tooltips say Cmd for Mod",
+    macHints,
+  )
+  const hereHints = await hints(page)
+  check(hereHints.includes("(Mod-D)") && !hereHints.includes("Cmd-"), "and elsewhere still Mod", hereHints)
+  // The find panel's are built only when it opens.
+  await mac.evaluate(() => (window as any).__view.focus())
+  await mac.keyboard.press("Meta+f")
+  await mac.waitForSelector(".nib-find")
+  const findHints = await mac
+    .locator(".nib-find button[title]")
+    .evaluateAll((els) => els.map((el) => el.getAttribute("title")).join(" | "))
+  check(
+    findHints.includes("Replace (Cmd-H)") && findHints.includes("(Cmd-Enter)") && !findHints.includes("Mod-"),
+    "and so do the find panel's",
+    findHints,
+  )
+  await mac.keyboard.press("Escape")
   await context.close()
 }
 

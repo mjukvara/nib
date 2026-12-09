@@ -34,6 +34,7 @@ import {
 } from "@codemirror/search"
 import { Prec, type EditorState, type Extension } from "@codemirror/state"
 import { EditorView, keymap, type Panel } from "@codemirror/view"
+import { keys } from "./keys"
 
 /**
  * How many matches are counted before the count stops counting.
@@ -190,7 +191,7 @@ function findPanel(view: EditorView): Panel {
   replaceRow.className = "nib-find-row nib-replace-row"
   replaceRow.hidden = true
 
-  const toggle = button("▸", "Replace (Mod-H)", () => {
+  const toggle = button("▸", `Replace (${keys("Mod-H")})`, () => {
     if (replaceRow.hidden) showReplace()
     else {
       replaceRow.hidden = true
@@ -290,7 +291,7 @@ function findPanel(view: EditorView): Panel {
     replaceField,
     controls(
       button("Replace", "Replace this match and go to the next (Enter)", replaceOne),
-      button("All", "Replace every match (Mod-Enter)", replaceEvery),
+      button("All", `Replace every match (${keys("Mod-Enter")})`, replaceEvery),
     ),
   )
   dom.append(findRow, replaceRow)

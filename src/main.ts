@@ -87,6 +87,7 @@ import {
 } from "./backend"
 import { zoomOnKeys } from "./zoom"
 import { wikiLink } from "./wikilink"
+import { mac } from "./keys"
 
 const SAVE_DEBOUNCE_MS = 500
 const DEFAULT_NOTE = "TODO.md"
@@ -1632,7 +1633,6 @@ async function main() {
   // here, and the editor's keymap binds it to that. There the history is
   // `Cmd-[` and `Cmd-]` below, as in Safari, and the tab moves on
   // `Mod-Shift-PageUp` and `Mod-Shift-PageDown`.
-  const mac = /Mac/.test(navigator.platform)
   window.addEventListener(
     "keydown",
     (event) => {

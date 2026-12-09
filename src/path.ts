@@ -1,5 +1,6 @@
 import { android } from "./backend"
 import { tabCounter } from "./overview"
+import { keys } from "./keys"
 
 /**
  * Where the note showing sits in the vault, along the top.
@@ -135,7 +136,7 @@ export function mountPath(options: Options) {
   // rest are more things on screen that the keyboard already does better.
   if (!android) {
     const daily = iconButton("daily", "Today's note", options.onDaily)
-    daily.title = "Today's note (Mod-D)"
+    daily.title = `Today's note (${keys("Mod-D")})`
     actions.classList.add("is-desktop")
     actions.append(daily)
     return

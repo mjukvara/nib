@@ -7,6 +7,8 @@ line along.
 
 ## 2026-12-09
 
+- On macOS, the tooltips that name a key say `Cmd` where they said `Mod`,
+  such as "Today's note (Cmd-D)".
 - `bun run desktop:build` makes `nib.app` on macOS, with nib's icon, and
   `docs/development.md` says how to build it there. Building nib needs
   Node 22.12 or later when a `node` is installed, which `package.json` now

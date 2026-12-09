@@ -11,6 +11,7 @@ import { endingALongPress, menuOn } from "./press"
 import { readStored, vaultKey, writeStored } from "./storage"
 import { fuzzyScore } from "./switcher"
 import { buildTree, type TreeNode } from "./tree"
+import { keys } from "./keys"
 
 const stripExtension = (path: string) => path.replace(/\.md$/, "")
 
@@ -240,7 +241,7 @@ export function applySidebarLayout() {
   const button = toggleButton()
   button.classList.toggle("is-open", visible)
   button.setAttribute("aria-expanded", String(visible))
-  button.title = `${visible ? "Hide" : "Show"} the file tree (Mod-Shift-B)`
+  button.title = `${visible ? "Hide" : "Show"} the file tree (${keys("Mod-Shift-B")})`
   button.setAttribute("aria-label", button.title)
 }
 
@@ -396,7 +397,7 @@ function toolbar(options: Options): HTMLElement {
     showing ? closeFilter() : openFilter(),
   )
   search.setAttribute("aria-pressed", String(showing))
-  button("note", "New note (Mod-N)", options.onNewNote)
+  button("note", `New note (${keys("Mod-N")})`, options.onNewNote)
   button("folder", "New folder", options.onNewFolder)
   // Also in the menu on the tree's empty space, but a long tree has none to
   // spare, and "Linked from" takes what is left below it.
