@@ -129,10 +129,12 @@ it that way before chasing it.
 
 CI runs the same four on every pull request and every push to `main`, from
 `.github/workflows/checks.yml`, along with the desktop app's `cargo test`
-and a `tauri build --no-bundle` on Linux. The build is what
-notices Tauri's npm packages and crates on different minor releases, which
-the CLI refuses to build with. It is a second opinion on a clean machine, not
-a replacement for running them here first.
+and a `tauri build --no-bundle` on Linux and on macOS, the second with the
+vault's tests too. The build is what notices Tauri's npm packages and
+crates on different minor releases, which the CLI refuses to build with. It
+is a second opinion on a clean machine, not a replacement for running them
+here first. Nothing else here runs macOS, so the macOS job is the only sign
+the app still builds there.
 
 `.github/workflows/apk.yml` builds the phone's APK, release and aarch64 as
 above, on every pull request and every push to `main`, and keeps

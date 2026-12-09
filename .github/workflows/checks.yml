@@ -79,6 +79,26 @@ jobs:
       - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
       - run: bun run tauri build --no-bundle -- --locked
 
+  # The desktop app on macOS, built as `desktop` builds it on Linux, with
+  # the vault's tests too, since a Mac's disk ignores case in names by
+  # default and Linux's does not. Nothing else runs macOS, so this proves
+  # that the app compiles and links there, not that it works. The image is
+  # Apple silicon, as most Macs are now, and named by version so that a new
+  # macOS does not arrive unannounced. It has Rust and Xcode's tools, and
+  # WKWebView comes with the system, so nothing is installed.
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.13
+      - run: bun install --frozen-lockfile
+      - run: cargo test --manifest-path src-tauri/vault/Cargo.toml
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - run: bun run tauri build --no-bundle -- --locked
+
   browser:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
