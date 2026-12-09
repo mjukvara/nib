@@ -16,9 +16,9 @@ How nib behaves, key by key. The [README](../README.md) is the short tour.
 | `Mod-Shift-B` | show or hide the file tree |
 | `Mod-W` | close the tab showing |
 | `Mod-+`, `Mod--`, `Mod-0` | zoom in, out, and back to full size, in the desktop app; a browser zooms on them itself |
-| `Ctrl-Tab`, `Ctrl-PageDown` | the next tab, and `Shift` or `PageUp` for the previous |
-| `Alt-Left`, `Alt-Right` | back and forward, as do the mouse's side buttons |
-| `Alt-Shift-Left`, `Alt-Shift-Right` | carry the tab showing along the strip |
+| `Ctrl-Tab`, `Ctrl-PageDown` | the next tab, and `Ctrl-Shift-Tab` or `Ctrl-PageUp` the previous |
+| `Alt-Left`, `Alt-Right` | back and forward, as do `Mod-[`, `Mod-]` and the mouse's side buttons; not on macOS, where `Option-Left` and `Option-Right` move by word |
+| `Alt-Shift-Left`, `Alt-Shift-Right` | carry the tab showing along the strip, as do `Mod-Shift-PageUp` and `Mod-Shift-PageDown`, the only pair for it on macOS |
 | `Mod-click`, middle click | open a link, a result or a note in the tree in a new tab |
 | middle press beside or below the note | scroll it, faster the further the pointer goes from where it was pressed, as Firefox's autoscroll does; let go after moving, or click once and then click again or press `Escape`, to stop. In the text a middle click still pastes |
 | `Alt-click`, `Shift-click` in the tree | select notes, to move or delete them together from the menu or drag them into a folder |

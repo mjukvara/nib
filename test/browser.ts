@@ -2078,6 +2078,26 @@ check(
   const left = await activeIndex()
   check(left === Math.max(0, right - 1), "alt-shift-left moves it back", `${right} -> ${left}`)
 
+  // The same on `Mod-Shift-PageDown` and `PageUp`, the pair macOS has for it,
+  // rather than cycling to the next tab as they do unshifted.
+  await page.keyboard.press("Control+Shift+PageDown")
+  await page.waitForTimeout(150)
+  const paged = await activeIndex()
+  check(
+    paged === Math.min(strip - 1, left + 1),
+    "ctrl-shift-pagedown moves the tab showing",
+    `${left} -> ${paged}`,
+  )
+  // Unshifted it would show the next tab's note instead.
+  check(
+    (await page.locator(".nib-tab.is-active .nib-tab-label").textContent()) === active,
+    "with the same note in it",
+  )
+  await page.keyboard.press("Control+Shift+PageUp")
+  await page.waitForTimeout(150)
+  const pagedBack = await activeIndex()
+  check(pagedBack === Math.max(0, paged - 1), "ctrl-shift-pageup moves it back", `${paged} -> ${pagedBack}`)
+
   // The note in front of you does not change places when its tab does.
   check(
     (await page.locator(".nib-tab.is-active .nib-tab-label").textContent()) === active,
@@ -6292,6 +6312,55 @@ try {
   await zoom.reload({ waitUntil: "networkidle" })
   await install()
   check((await zoomed()) === "2.5", "the level is kept across a restart", await zoomed())
+  await context.close()
+}
+
+// On macOS, Option-Arrow is moving by word, and the editor's keymap binds it
+// to that there; nib leaves it alone and goes back on `Cmd-[`. Driven with
+// the platform a Mac reports, which the editor reads as nib does.
+{
+  const context = await browser.newContext({ viewport: { width: 900, height: 1000 } })
+  await context.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel" })
+  })
+  const mac = await context.newPage()
+  mac.on("pageerror", (e) => pageErrors.push(String(e)))
+  await mac.goto(`${APP_URL}#todo2.md`, { waitUntil: "networkidle" })
+  await mac.waitForSelector(".cm-content")
+  await mac.goto(`${APP_URL}#TODO.md`, { waitUntil: "networkidle" })
+  await mac.waitForTimeout(600)
+  const macHash = () => decodeURIComponent(mac.url().split("#")[1] ?? "")
+  // The start of a word with another after it, so that a move by word has
+  // somewhere to stop short of the line's end.
+  const word = await mac.evaluate(() => {
+    const view = (window as any).__view
+    const match = /\b\w{3,}(?= \w)/.exec(view.state.doc.toString())!
+    view.focus()
+    view.dispatch({ selection: { anchor: match.index } })
+    return { from: match.index, to: match.index + match[0].length }
+  })
+  const head = () => mac.evaluate(() => (window as any).__view.state.selection.main.head)
+  await mac.keyboard.press("Alt+ArrowRight")
+  await mac.waitForTimeout(600)
+  check((await head()) === word.to, "on macOS, option-right moves by word", `${word.from} -> ${await head()}, expected ${word.to}`)
+  await mac.keyboard.press("Alt+ArrowLeft")
+  await mac.waitForTimeout(600)
+  check((await head()) === word.from, "and option-left back", `${await head()}, expected ${word.from}`)
+  await mac.keyboard.press("Alt+Shift+ArrowRight")
+  await mac.waitForTimeout(600)
+  const selected = () => mac.evaluate(() => {
+    const { from, to } = (window as any).__view.state.selection.main
+    return { from, to }
+  })
+  const sel = await selected()
+  check(sel.from === word.from && sel.to === word.to, "and option-shift-right selects the word", JSON.stringify(sel))
+  await mac.keyboard.press("Alt+Shift+ArrowLeft")
+  await mac.waitForTimeout(600)
+  check((await selected()).to === word.from, "and option-shift-left takes it back", JSON.stringify(await selected()))
+  check(macHash() === "TODO.md", "and none of them goes back through the notes", macHash())
+  await mac.keyboard.press("Meta+BracketLeft")
+  await mac.waitForTimeout(600)
+  check(macHash() === "todo2.md", "cmd-[ goes back there", macHash())
   await context.close()
 }
 
