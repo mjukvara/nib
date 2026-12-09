@@ -86,9 +86,15 @@ jobs:
   # most Macs are now, and named by version so that a new macOS does not
   # arrive unannounced. It has Rust and Xcode's tools, and WKWebView comes
   # with the system, so nothing is installed.
+  #
+  # Its failure does not fail the run, so it does not keep a change from
+  # landing: GitHub's macOS arm64 runners are often all taken, and the job
+  # then fails after 15 minutes without having started. Its result still
+  # shows on the pull request, red or green.
   macos:
     runs-on: macos-26
     timeout-minutes: 30
+    continue-on-error: true
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2

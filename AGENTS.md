@@ -134,7 +134,9 @@ vault's tests too. The build is what notices Tauri's npm packages and
 crates on different minor releases, which the CLI refuses to build with. It
 is a second opinion on a clean machine, not a replacement for running them
 here first. Nothing else here runs macOS, so the macOS job is the only sign
-the app still builds there.
+the app still builds there. Its failure does not fail the run, since it
+fails too when GitHub has no Mac free for it, so look at the job's own
+result: the run passes either way.
 
 `.github/workflows/apk.yml` builds the phone's APK, release and aarch64 as
 above, on every pull request and every push to `main`, and keeps
