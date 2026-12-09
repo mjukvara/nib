@@ -5,6 +5,14 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-12-09
+
+- On macOS, `Option-Left` and `Option-Right` move by word, and with `Shift`
+  select by word, as everywhere else there. nib took them for going back
+  and forward through the notes and for moving tabs; going back and forward
+  is `Cmd-[` and `Cmd-]` there. `Mod-Shift-PageUp` and `Mod-Shift-PageDown`
+  carry the tab showing along the strip, on every system.
+
 ## 2026-12-07
 
 - In the app, a button at the end of the row along the top of the tree

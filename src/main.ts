@@ -1627,10 +1627,16 @@ async function main() {
   // to selecting by it, and a binding on the way back up runs after that has
   // already happened -- the tab moved, and the selection went with it.
   // Claimed outright, so the editor never sees these at all.
+  //
+  // Not on macOS, where Option-Arrow is moving by word, as Ctrl-Arrow is
+  // here, and the editor's keymap binds it to that. There the history is
+  // `Cmd-[` and `Cmd-]` below, as in Safari, and the tab moves on
+  // `Mod-Shift-PageUp` and `Mod-Shift-PageDown`.
+  const mac = /Mac/.test(navigator.platform)
   window.addEventListener(
     "keydown",
     (event) => {
-      if (!event.altKey || event.ctrlKey || event.metaKey) return
+      if (mac || !event.altKey || event.ctrlKey || event.metaKey) return
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return
       event.preventDefault()
       event.stopPropagation()
@@ -1665,9 +1671,13 @@ async function main() {
       cycleTab(event.shiftKey ? -1 : 1)
       return
     }
+    // Shifted, they carry the tab showing along the strip instead, as they
+    // do in Firefox, on every system. On macOS it is the only key for it.
     if (event.key === "PageDown" || event.key === "PageUp") {
       event.preventDefault()
-      cycleTab(event.key === "PageDown" ? 1 : -1)
+      const step = event.key === "PageDown" ? 1 : -1
+      if (event.shiftKey) moveTab(step)
+      else cycleTab(step)
       return
     }
     if (key === "w" && !event.shiftKey) {
