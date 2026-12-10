@@ -5,6 +5,12 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-12-10
+
+- `Mod-[` and `Mod-]` only go back and forward through the notes. In a note,
+  they also dedented or indented the line the cursor was on, such as a nested
+  list item; `Tab` and `Shift-Tab` do that.
+
 ## 2026-12-09
 
 - On macOS, the tooltips that name a key say `Cmd` where they said `Mod`,

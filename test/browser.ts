@@ -6358,9 +6358,32 @@ try {
   await mac.waitForTimeout(600)
   check((await selected()).to === word.from, "and option-shift-left takes it back", JSON.stringify(await selected()))
   check(macHash() === "TODO.md", "and none of them goes back through the notes", macHash())
+  // From an indented line, where CodeMirror's default keymap dedents or
+  // indents on `Mod-[` and `Mod-]`: the note has to stay as it was. After
+  // going back, it is seen once the note is open again, from its kept state.
+  const macDoc = () => mac.evaluate(() => (window as any).__view.state.doc.toString())
+  const onIndentedLine = () =>
+    mac.evaluate(() => {
+      const view = (window as any).__view
+      const line = /\n( +)\S/.exec(view.state.doc.toString())!
+      view.focus()
+      view.dispatch({ selection: { anchor: line.index + 1 + line[1].length } })
+    })
+  const noteWas = await macDoc()
+  await onIndentedLine()
+  await mac.keyboard.press("Meta+BracketRight")
+  await mac.waitForTimeout(600)
+  check(macHash() === "TODO.md", "cmd-] with nothing ahead stays", macHash())
+  check((await macDoc()) === noteWas, "and does not indent the line")
+  await onIndentedLine()
+  const noteBack = await macDoc()
   await mac.keyboard.press("Meta+BracketLeft")
   await mac.waitForTimeout(600)
   check(macHash() === "todo2.md", "cmd-[ goes back there", macHash())
+  await mac.keyboard.press("Meta+BracketRight")
+  await mac.waitForTimeout(600)
+  check(macHash() === "TODO.md", "and cmd-] forward again", macHash())
+  check((await macDoc()) === noteBack, "and cmd-[ does not dedent the line it was pressed on")
   // Tooltips name the key on a Mac's keyboard, Cmd, not `Mod`.
   const hints = (on: typeof mac) =>
     on.locator("button[title*='-']").evaluateAll((els) => els.map((el) => el.getAttribute("title")).join(" | "))

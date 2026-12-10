@@ -1579,7 +1579,12 @@ function buildState(doc: string) {
         // note instead of moving to whatever the browser thinks is next.
         indentListItem,
       ]),
-      keymap.of([...defaultKeymap, ...historyKeymap]),
+      // Less `Mod-[` and `Mod-]`, which the default keymap spends on
+      // indenting. In nib they go back and forward through the notes, from
+      // the window, which hears them after the editor: kept here, they
+      // dedented a nested list item and then went back as well. Tab and
+      // Shift-Tab indent.
+      keymap.of([...defaultKeymap.filter((b) => b.key !== "Mod-[" && b.key !== "Mod-]"), ...historyKeymap]),
     ],
   })
 }
