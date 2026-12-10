@@ -365,6 +365,54 @@ export const newInChosenFolder = async (page: Page, check: Check, name: string, 
 }
 
 /**
+ * A note is moved into a folder by touch, where a mouse would drag it: a
+ * long press on its row in the tree opens its menu, "Move to…" is tapped,
+ * then `folder` in the palette. `name` is a note at the vault's root, and
+ * `folder` a folder in it. The press is dispatched as pointer events rather
+ * than held over CDP, as the browser suite's long press is: CDP's touch ends
+ * a held finger with a click, which a phone's long press does not, and that
+ * click lands outside the menu and closes it. The taps after it are real.
+ * The tree is opened first if it is closed, as on a phone, and closed again
+ * after if this opened it.
+ */
+export const movedByTouch = async (page: Page, check: Check, name: string, folder: string, where: string) => {
+  const label = `${where}, a long press on a note in the tree moves it to the folder tapped`
+  const row = (path: string) => page.locator(`.nib-tree-pane .nib-tree-file[data-path=${JSON.stringify(path)}]`)
+  const item = page.locator(".nib-switcher-item", { hasText: new RegExp(`^${folder.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`) })
+  const closed = await page.evaluate(() => document.querySelector<HTMLElement>("#sidebar")?.hidden ?? true)
+  const hold = async (target: Locator) => {
+    const box = (await target.count()) ? await target.boundingBox() : null
+    if (!box) throw new Error(`nothing to press: ${target}`)
+    const at = { pointerType: "touch", isPrimary: true, clientX: Math.round(box.x + 20), clientY: Math.round(box.y + box.height / 2) }
+    await target.dispatchEvent("pointerdown", at)
+    await page.locator(".nib-menu-item").first().waitFor({ timeout: 5_000 })
+    await target.dispatchEvent("pointerup", at)
+  }
+  let offered = ""
+  // Failing here fails the check, not the suite, and says where it stopped.
+  const moved = await (closed ? tap(page, page.locator("#sidebar-toggle")) : Promise.resolve())
+    .then(() => row(`${name}.md`).waitFor({ timeout: 10_000 }))
+    .then(() => row(`${name}.md`).scrollIntoViewIfNeeded())
+    .then(() => hold(row(`${name}.md`)))
+    .then(async () => {
+      offered = (await page.locator(".nib-menu-item").allTextContents()).join(",")
+    })
+    .then(() => tap(page, page.locator(".nib-menu-item", { hasText: "Move to…" })))
+    .then(() => item.waitFor({ timeout: 10_000 }))
+    .then(() => tap(page, item))
+    .then(() => row(`${name}.md`).waitFor({ state: "detached", timeout: 10_000 }))
+    .then(() => "", (e: Error) => e.message.split("\n")[0])
+  // Neither the menu nor the palette is left open for the checks after this.
+  for (let i = 0; i < 2 && (await page.locator(".nib-menu, .nib-switcher").count()); i++) {
+    await page.keyboard.press("Escape")
+    await page.waitForTimeout(200)
+  }
+  const open = await page.evaluate(() => !(document.querySelector<HTMLElement>("#sidebar")?.hidden ?? true))
+  if (closed && open) await tap(page, page.locator("#sidebar-toggle")).catch(() => {})
+  check(!moved && offered.includes("Move to…"), label, moved || `offered: ${offered}`)
+}
+
+/**
  * A note made in the palette is opened to be written, so the cursor goes into
  * it and the keyboard comes up. `name` is not in the vault, and no note in it
  * is called so; the row the palette offers to make it is tapped, as on a

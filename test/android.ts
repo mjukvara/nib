@@ -29,6 +29,7 @@ import {
   keyBarMarksSelection,
   keyBarUndoesTyping,
   madeInPaletteIsWritten,
+  movedByTouch,
   newFromTreeIsWritten,
   newInChosenFolder,
   pickedInPaletteIsRead,
@@ -343,6 +344,8 @@ const MADE = "palette check"
 const MADE_FILE = testNote(MADE)
 const PLACED = "placed check"
 const PLACED_FILE = testNote(`Daily/${PLACED}`)
+// Where the move by touch puts the palette's note.
+testNote(`Daily/${MADE}`)
 const LONG = "long check"
 const LONG_FILE = testNote(LONG)
 adb("shell", "sh", "-c", `'echo first line > "${TYPED_FILE}"'`)
@@ -562,6 +565,8 @@ try {
       await madeInPaletteIsWritten(again.page, check, MADE, "in the app")
       // The note the palette made is at the root; the shortcut made Daily.
       await newInChosenFolder(again.page, check, PLACED, "Daily", "in the app")
+      // The palette's note, at the root, into the folder made above.
+      await movedByTouch(again.page, check, MADE, "Daily", "in the app")
       // The device's midnight may have passed since DAY was read; the check
       // reads the day when it runs, so that day's note has to be there too.
       const todaysNote = `Daily/${adb("shell", "date", "+%F").trim()}`

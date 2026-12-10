@@ -35,6 +35,7 @@ import {
   keyBarMarksSelection,
   keyBarUndoesTyping,
   madeInPaletteIsWritten,
+  movedByTouch,
   newFromTreeIsWritten,
   newInChosenFolder,
   pathBarAwayOnScroll,
@@ -6190,6 +6191,14 @@ try {
   // root, so the question starts there.
   await newInChosenFolder(app, check, NEW_THREE, "Daily", "on a phone")
   check(existsSync(`${dailyDir}/${NEW_THREE}.md`), "and the note is on disk in that folder")
+
+  // As `check:android` moves one in the app too. Not the note showing, which
+  // is the one just made in Daily.
+  await movedByTouch(app, check, NEW_TWO, "Daily", "on a phone")
+  check(
+    existsSync(`${dailyDir}/${NEW_TWO}.md`) && !existsSync(readFiles[3]),
+    "and the note is on disk in that folder, and no longer at the root",
+  )
 
   // As `check:android` opens it in the app too.
   await todaysNoteIsWritten(app, check, "on a phone")
