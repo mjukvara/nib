@@ -38,6 +38,21 @@ jobs:
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
           echo "NDK_HOME=$ANDROID_HOME/ndk/27.3.13750724" >> "$GITHUB_ENV"
           echo "BUILD_TOOLS=$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_ENV"
+      # Gradle's downloads, kept between jobs. Without them every build
+      # fetches the Android and Kotlin plugins' POMs and jars from Maven
+      # Central afresh, which answered 429 Too Many Requests often enough to
+      # keep green pull requests from landing. A pull request's run reads its
+      # own cache, then main's, as GitHub scopes caches to the branch; the
+      # restore key takes the newest one when the Gradle files have changed.
+      # Cargo.lock is in the key because the Tauri crates bring Gradle
+      # projects of their own, whose dependencies follow the crates' versions.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('src-tauri/gen/android/**/*.gradle.kts', 'src-tauri/gen/android/**/*.gradle', 'src-tauri/gen/android/gradle.properties', 'src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties', 'src-tauri/Cargo.lock') }}
+          restore-keys: gradle-${{ runner.os }}-
       - run: bun run tauri android build --apk --target aarch64
         env:
           RUSTFLAGS: -C strip=symbols
