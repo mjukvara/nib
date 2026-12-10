@@ -63,10 +63,6 @@ jobs:
             --out "apk/$name.apk" "$RUNNER_TEMP/aligned.apk"
           rm -f "$RUNNER_TEMP/debug.keystore" "$RUNNER_TEMP/aligned.apk" apk/*.idsig
       - uses: actions/upload-artifact@v7
-        # For now, a failed upload does not fail the job: the artifact storage
-        # is full, and until it frees up, every pull request would fail here
-        # after the APK built and signed. Remove this once uploads work again.
-        continue-on-error: true
         with:
           name: nib-apk
           path: apk/
