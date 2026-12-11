@@ -5,6 +5,14 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-12-11
+
+- A click puts the cursor on the line it was pressed on. When the click
+  brought back hidden markup above the pointer, such as a code block's fence
+  line, the slight move of a hand during the click could select up to the
+  line that had moved under the pointer instead. The pointer now has to move
+  more than 5 pixels before a press selects.
+
 ## 2026-12-10
 
 - `Mod-[` and `Mod-]` only go back and forward through the notes. In a note,

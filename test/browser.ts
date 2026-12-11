@@ -260,6 +260,58 @@ await page.locator(".cm-md-wikilink").first().click()
 await page.waitForTimeout(300)
 check(page.url() === before, "click inside the current link does not follow")
 
+// A click that moves the note under the pointer still lands where it was
+// pressed. Entering the fenced block brings back its fence line, which pushes
+// the block down a row, and the slight move of a hand during the click used to
+// select up to the line that had moved under the pointer instead. Past a few
+// pixels it is a drag, which still selects from where it was pressed.
+const pressInFence = async (move: number) => {
+  const target = await page.evaluate(() => {
+    const view = (window as any).__view
+    const doc = view.state.doc
+    const fence = doc.lineAt(doc.toString().indexOf("```ts"))
+    // The cursor on the blank line before the paragraph above the block, so
+    // the fences are hidden when the press comes.
+    const before = doc.line(fence.number - 3)
+    view.dispatch({ selection: { anchor: before.from }, scrollIntoView: true })
+    return doc.line(fence.number + 1).number
+  })
+  await page.waitForTimeout(300)
+  const at = await page.evaluate((n) => {
+    const view = (window as any).__view
+    const box = view.coordsAtPos(view.state.doc.line(n).from + 4)
+    return { x: box.left, y: (box.top + box.bottom) / 2 }
+  }, target)
+  await page.mouse.move(at.x, at.y)
+  await page.mouse.down()
+  await page.waitForTimeout(100)
+  await page.mouse.move(at.x, at.y + move)
+  await page.mouse.up()
+  await page.waitForTimeout(200)
+  return page.evaluate((n) => {
+    const view = (window as any).__view
+    const { anchor, head } = view.state.selection.main
+    const line = (pos: number) => view.state.doc.lineAt(pos).number - n
+    return { anchor: line(anchor), head: line(head), empty: anchor === head }
+  }, target)
+}
+const headBeforeFence = await page.evaluate(() => (window as any).__view.state.selection.main.head)
+const steady = await pressInFence(2)
+check(
+  steady.empty && steady.head === 0,
+  "a click that reveals a fence lands on the line pressed",
+  JSON.stringify(steady),
+)
+const dragged = await pressInFence(60)
+check(
+  !dragged.empty && dragged.anchor === 0,
+  "a drag from a line that reveals a fence selects from where it was pressed",
+  JSON.stringify(dragged),
+)
+// Out of the block again, so the checks below start from the note as it was.
+await page.evaluate((head) => (window as any).__view.dispatch({ selection: { anchor: head } }), headBeforeFence)
+await page.waitForTimeout(200)
+
 // Table cells render their inline markup, and a click in one lands on the
 // character under the pointer.
 const cellMarkup = await page.evaluate(() => {

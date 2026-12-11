@@ -86,6 +86,7 @@ import {
   type TagMap,
 } from "./backend"
 import { zoomOnKeys } from "./zoom"
+import { steadyClick } from "./click"
 import { wikiLink } from "./wikilink"
 import { mac } from "./keys"
 
@@ -1534,6 +1535,7 @@ function buildState(doc: string) {
       syntaxHighlighting(codeHighlighting),
       noteIndex,
       livePreview,
+      steadyClick,
       findInNote,
       followLink,
       linkPreview,
