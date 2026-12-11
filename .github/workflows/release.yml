@@ -139,7 +139,7 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Apple silicon, as in checks.yml, and so only for Apple silicon Macs. The
+  # Apple silicon, as in macos.yml, and so only for Apple silicon Macs. The
   # dmg holds the same nib.app that `bun run desktop:build` makes.
   macos:
     needs: prepare

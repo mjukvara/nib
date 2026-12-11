@@ -1,0 +1,44 @@
+# The desktop app on macOS, with the vault's tests too, since a Mac's disk
+# ignores case in names by default and Linux's does not. Nothing else checks
+# macOS before a release, so this proves that the app compiles, links and
+# makes its `nib.app` there, not that it works.
+#
+# Not on pull requests: GitHub's macOS arm64 runners are often all taken, and
+# a job it cancels for want of one fails the whole run, which kept changes
+# that had passed everything else from landing. A break shows on next
+# instead, after landing and before next is promoted to main.
+name: macos
+
+on:
+  push:
+    branches: [next, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch makes the run for the older one moot.
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # The image is Apple silicon, as most Macs are now, and named by version so
+  # that a new macOS does not arrive unannounced. It has Rust and Xcode's
+  # tools, and WKWebView comes with the system, so nothing is installed.
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.13
+      - run: bun install --frozen-lockfile
+      - run: cargo test --manifest-path src-tauri/vault/Cargo.toml
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      # The bundles `bun run desktop:build` makes there: `app` is the one
+      # target in tauri.conf.json for macOS, and its icon is packed from the
+      # PNGs.
+      - run: bun run tauri build -- --locked
+      - run: test -s src-tauri/target/release/bundle/macos/nib.app/Contents/Resources/nib.icns

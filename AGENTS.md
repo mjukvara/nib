@@ -129,14 +129,17 @@ it that way before chasing it.
 
 CI runs the same four on every pull request and every push to `main`, from
 `.github/workflows/checks.yml`, along with the desktop app's `cargo test`
-and a `tauri build --no-bundle` on Linux and on macOS, the second with the
-vault's tests too. The build is what notices Tauri's npm packages and
-crates on different minor releases, which the CLI refuses to build with. It
-is a second opinion on a clean machine, not a replacement for running them
-here first. Nothing else here runs macOS, so the macOS job is the only sign
-the app still builds there. Its failure does not fail the run, since it
-fails too when GitHub has no Mac free for it, so look at the job's own
-result: the run passes either way.
+and a `tauri build --no-bundle` on Linux. The build is what notices Tauri's
+npm packages and crates on different minor releases, which the CLI refuses to
+build with. It is a second opinion on a clean machine, not a replacement for
+running them here first.
+
+`.github/workflows/macos.yml` runs the vault's and the desktop app's tests on
+macOS and builds `nib.app` there, on every push to `next` and `main` and not
+on pull requests, since GitHub often has no Mac free. Nothing else here runs
+macOS, so look at its result on `next` after landing and before promoting. A
+run cancelled without having started had no Mac, and says nothing about the
+change: re-run it.
 
 `.github/workflows/apk.yml` builds the phone's APK, release and aarch64 as
 above, on every pull request and every push to `main`, and keeps
@@ -144,9 +147,9 @@ it as the run's `nib-apk` download. It is signed with the keystore in the
 `ANDROID_KEYSTORE` secret (base64) when that is set, and left unsigned, with
 `-unsigned` in its name, when it is not.
 
-Neither workflow runs on pushes to `next`: a change lands there as the very
-commit its pull request's run checked, so that run, and its `nib-apk`, is the
-one to read.
+Neither `checks.yml` nor `apk.yml` runs on pushes to `next`: a change lands
+there as the very commit its pull request's run checked, so that run, and its
+`nib-apk`, is the one to read.
 
 `.github/workflows/release.yml` runs on a pushed tag `v<major>.<minor>.<patch>`,
 which promoting `next` to `main` makes, such as `v2026.12.1`.
