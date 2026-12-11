@@ -105,19 +105,9 @@ opening them the first time.
 - **Android.** Open the APK on the phone, and allow the app that opened
   it, such as the browser or the file manager, to install apps when asked.
 
-## What to expect
-
-nib is built for its maintainer's own use, and it is shared as it is.
-
-- **Bug reports are welcome**, as an
-  [issue](https://github.com/mjukvara/nib/issues/new/choose) with the steps
-  that show the bug.
-- **Feature requests and pull requests may be declined**, however good,
-  when they are not what nib is for. [What it does not do](#what-it-does-not-do)
-  and [docs/direction.md](docs/direction.md) say what that is.
-- **No response time is promised**, for a bug report or anything else.
-
 ## Building it yourself
+
+nib does not take issues or pull requests for now.
 
 To build your own copy, or change it, follow
 [docs/development.md](docs/development.md), and run the checks after a
