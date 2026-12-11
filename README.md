@@ -105,6 +105,8 @@ opening them the first time.
 - **Android.** Open the APK on the phone, and allow the app that opened
   it, such as the browser or the file manager, to install apps when asked.
 
+<a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/mjukvara/nib"><img src="docs/obtainium.svg" width="196" align="right" alt="QR code that opens Obtainium with nib's address filled in"></a>
+
 An APK opened this way is not updated. To get each new release on the
 phone, install nib with [Obtainium](https://github.com/ImranR98/Obtainium),
 which takes it from this page's releases:
@@ -112,11 +114,16 @@ which takes it from this page's releases:
 1. Install Obtainium, from its own
    [releases](https://github.com/ImranR98/Obtainium/releases) or from
    [F-Droid](https://f-droid.org/packages/dev.imranr.obtainium.fdroid/).
-2. Add an app in it, with `https://github.com/mjukvara/nib` as the
+2. Scan the code here with the phone, or open
+   [this link](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/mjukvara/nib)
+   on it. Obtainium's *Add app* opens with nib's address filled in. Or
+   add an app by hand, with `https://github.com/mjukvara/nib` as the
    source URL.
 3. Install nib from there, and allow Obtainium to install apps when
    asked. It looks for new releases from then on, and offers each one as
    an update.
+
+<br clear="right">
 
 A release is signed with nib's release key, so it does not install over a
 build from CI or one signed with a debug key. Uninstall that one first.

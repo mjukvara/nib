@@ -8,7 +8,9 @@ line along.
 ## 2026-12-12
 
 - The README's *Install* section says how to install nib on Android with
-  Obtainium, which then offers each new release as an update.
+  Obtainium, which then offers each new release as an update. A QR code
+  beside the steps opens Obtainium on the phone with nib's address filled
+  in.
 
 ## 2026-12-11
 
