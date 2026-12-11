@@ -10,7 +10,7 @@ line along.
 - A release has a file for every platform: an AppImage, a `deb` and an
   `rpm` for Linux, an `.exe` installer for Windows, a `.dmg` for Apple
   silicon Macs, and the APK for Android. A version tag builds them all and
-  attaches them to a draft release, published by hand.
+  publishes the release with them.
 - The README's *Install* section lists a release's file for each
   platform, and says how to open the unsigned ones on Windows and macOS
   the first time.

@@ -1,8 +1,9 @@
-# A release's files for every platform, on a version tag such as v0.2.0,
-# attached to a draft GitHub Release of that name for the maintainer to read
-# over and publish. The version comes from the tag, not from the 0.1.0 in
-# tauri.conf.json and Cargo.toml, so releasing is pushing a tag and nothing
-# has to be bumped first.
+# A release's files for every platform, on a version tag such as v2026.12.1,
+# published as a GitHub Release of that name once every file is built.
+# Promoting next to main makes the tag, so promoting is the release. The
+# version comes from the tag, not from the 0.1.0 in tauri.conf.json and
+# Cargo.toml, so releasing is pushing a tag and nothing has to be bumped
+# first.
 #
 # Each platform is a job of its own on its own runner: the AppImage, the deb
 # and the rpm on Linux, the NSIS installer on Windows, the dmg on macOS, and
@@ -11,9 +12,9 @@
 # with the debug one apk.yml signs with, so it does not install over an APK
 # from apk.yml. The desktop files are not code-signed; the README says how to
 # open them anyway. Each job keeps its files as an artifact, and the release
-# job, which waits for all of them, attaches them to the draft. When one job
-# fails, such as macos when GitHub has no Mac free, re-running the failed jobs
-# builds that one again and then makes the draft.
+# job, which waits for all of them, publishes the release with them. When one
+# job fails, such as macos when GitHub has no Mac free, nothing is published;
+# re-running the failed jobs builds that one again and then publishes.
 #
 # Started by hand (workflow_dispatch, on any branch), it does all of that but
 # the release: the same builds and signing with the version in
@@ -217,9 +218,10 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  # Only once every platform's files are built, so a draft never lacks one.
-  # It stays a draft: the maintainer publishes it. A run started by hand
-  # gathers the files too, to check that step, and stops before the release.
+  # Only once every platform's files are built, so a release never lacks one.
+  # It is published at once, not kept as a draft: the tag is the decision to
+  # release. A run started by hand gathers the files too, to check that step,
+  # and stops before the release.
   release:
     needs: [prepare, linux, windows, macos, android]
     runs-on: ubuntu-24.04
@@ -235,6 +237,6 @@ jobs:
       - if: github.event_name == 'push'
         run: |
           gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" \
-            --draft --verify-tag --title "$GITHUB_REF_NAME" \
+            --verify-tag --title "$GITHUB_REF_NAME" \
             --notes "See [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md) for what changed." \
             files/*/*
