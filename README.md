@@ -86,7 +86,7 @@ Every release has a file for each platform under
 |---|---|
 | Linux | AppImage, `deb` or `rpm`, or `./install.sh` from a clone |
 | Windows | `.exe` installer |
-| macOS | `.dmg` |
+| macOS | `.dmg`, for Apple silicon |
 | Android | APK |
 
 Or build it yourself, as [docs/development.md](docs/development.md#installing-from-source)

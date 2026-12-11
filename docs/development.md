@@ -82,26 +82,27 @@ bun run desktop:build  # a bundled application
 
 The bundle targets are `deb` and `rpm` on Linux, `nsis` on Windows and
 `app` on macOS. Each platform builds the targets that apply to it and skips
-the rest without complaining, so one list serves all of them. A `.dmg` is
-not built.
+the rest without complaining, so one list serves all of them. A release
+also has a `.dmg` and an AppImage, which `release.yml` asks for by name.
 
 The Linux packages are around 5MB because they depend on the system's
 WebKitGTK rather than carrying it. The Windows installer is around 2.5MB for
 the same reason: it expects the WebView2 runtime rather than bundling one.
 
-An AppImage is not built. It would have to bundle that stack to be
+An AppImage is not among the targets. It has to bundle that stack to be
 self-contained -- 90MB of `libwebkit2gtk` alone, and 104MB compressed -- for
-an application whose own code is under a megabyte. If you want one anyway,
-add `"appimage"` to `bundle.targets` and run:
+an application whose own code is under a megabyte. Releases carry one, built
+on Ubuntu, for distributions without a `deb` or `rpm`. To build one here:
 
 ```sh
-NO_STRIP=true APPIMAGE_EXTRACT_AND_RUN=1 bun run desktop:build
+NO_STRIP=true APPIMAGE_EXTRACT_AND_RUN=1 bun run tauri build --bundles appimage
 ```
 
-Both are needed. `linuxdeploy` carries a `strip` older than the libraries it
-is asked to strip -- Fedora builds them with `.relr.dyn` relocations it does
-not recognise -- and it is itself an AppImage that mounts itself with FUSE,
-which Fedora no longer ships in the version AppImages want.
+On Fedora both are needed. `linuxdeploy` carries a `strip` older than the
+libraries it is asked to strip -- Fedora builds them with `.relr.dyn`
+relocations it does not recognise -- and it is itself an AppImage that
+mounts itself with FUSE, which Fedora no longer ships in the version
+AppImages want.
 
 Bundles built here link against this machine's libraries, so they run on
 this distribution and ones no older. Building somewhere older is what makes

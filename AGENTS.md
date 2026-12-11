@@ -149,16 +149,22 @@ commit its pull request's run checked, so that run, and its `nib-apk`, is the
 one to read.
 
 `.github/workflows/release.yml` runs on a pushed tag `v<major>.<minor>.<patch>`.
-It builds the `deb`, the `rpm` and the phone's APK with the tag's version,
-which overrides the `0.1.0` in the manifests, and attaches them to a GitHub
-Release named after the tag. The APK is signed with nib's release keystore,
+It builds each platform's files on that platform's runner, with the tag's
+version, which overrides the `0.1.0` in the manifests: the AppImage, the
+`deb` and the `rpm` on Linux, the NSIS `.exe` on Windows, the `.dmg` on
+macOS (Apple silicon), and the phone's APK. Once all of them are built, it
+attaches them to a draft GitHub Release named after the tag, which the
+maintainer reads over and publishes; a failed job, such as `macos` with no
+Mac free, is re-run on its own and the draft follows. The desktop files are
+not code-signed. The APK is signed with nib's release keystore,
 alias `nib`, from the `ANDROID_RELEASE_KEYSTORE` (base64) and
 `ANDROID_RELEASE_KEYSTORE_PASSWORD` secrets; without them the workflow fails
 before building anything. That key is not the debug one, so a released APK
 and one from `apk.yml` or a build here do not install over each other.
 Started by hand (`gh workflow run release.yml --ref next`), it builds and
-signs the same way with the version in `tauri.conf.json` and creates no
-release, which checks the packaging and the keystore secrets before a tag.
+signs the same way with the version in `tauri.conf.json`, keeps the files
+as the run's artifacts for a week, and creates no release, which checks the
+packaging and the keystore secrets before a tag.
 Agents may change the workflow but never push a tag.
 
 ## Watching the vault

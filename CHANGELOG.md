@@ -7,6 +7,10 @@ line along.
 
 ## 2026-12-11
 
+- A release has a file for every platform: an AppImage, a `deb` and an
+  `rpm` for Linux, an `.exe` installer for Windows, a `.dmg` for Apple
+  silicon Macs, and the APK for Android. A version tag builds them all and
+  attaches them to a draft release, published by hand.
 - The README says what to expect: nib is built for its maintainer's own
   use, bug reports are welcome, feature requests and pull requests may be
   declined, and no response time is promised. New issues start from a bug

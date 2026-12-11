@@ -1,14 +1,24 @@
-# The desktop packages and the phone's APK, on a version tag such as v0.2.0,
-# attached to a GitHub Release of that name. The version comes from the tag,
-# not from the 0.1.0 in tauri.conf.json and Cargo.toml, so releasing is
-# pushing a tag and nothing has to be bumped first. The APK is
-# signed with nib's release keystore, in the ANDROID_RELEASE_KEYSTORE and
-# ANDROID_RELEASE_KEYSTORE_PASSWORD secrets, not with the debug one apk.yml
-# signs with, so it does not install over an APK from apk.yml.
+# A release's files for every platform, on a version tag such as v0.2.0,
+# attached to a draft GitHub Release of that name for the maintainer to read
+# over and publish. The version comes from the tag, not from the 0.1.0 in
+# tauri.conf.json and Cargo.toml, so releasing is pushing a tag and nothing
+# has to be bumped first.
 #
-# Started by hand instead (workflow_dispatch, on any branch), it does all of
-# that but the release: the same build and signing with the version in
-# tauri.conf.json, to check the packaging before a tag, with nothing published.
+# Each platform is a job of its own on its own runner: the AppImage, the deb
+# and the rpm on Linux, the NSIS installer on Windows, the dmg on macOS, and
+# the phone's APK. The APK is signed with nib's release keystore, in the
+# ANDROID_RELEASE_KEYSTORE and ANDROID_RELEASE_KEYSTORE_PASSWORD secrets, not
+# with the debug one apk.yml signs with, so it does not install over an APK
+# from apk.yml. The desktop files are not code-signed; the README says how to
+# open them anyway. Each job keeps its files as an artifact, and the release
+# job, which waits for all of them, attaches them to the draft. When one job
+# fails, such as macos when GitHub has no Mac free, re-running the failed jobs
+# builds that one again and then makes the draft.
+#
+# Started by hand (workflow_dispatch, on any branch), it does all of that but
+# the release: the same builds and signing with the version in
+# tauri.conf.json, to check the packaging before a tag. The files are the
+# run's artifacts, to try out, and nothing is published.
 name: release
 
 on:
@@ -16,14 +26,14 @@ on:
     tags: ['v*']
   workflow_dispatch:
 
-# To create the release and upload its files.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
-  packages:
+  prepare:
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v7
       # Only plain versions: Tauri wants semver, and an rpm's version cannot
@@ -31,6 +41,7 @@ jobs:
       # takes the version in tauri.conf.json, which keeps the APK's versionCode
       # above zero, as Android requires.
       - name: version
+        id: version
         run: |
           if [ "$GITHUB_EVENT_NAME" = push ]; then
             version=${GITHUB_REF_NAME#v}
@@ -41,7 +52,7 @@ jobs:
             echo "::error::$version is not <major>.<minor>.<patch>"
             exit 1
           fi
-          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
       # Before anything is built: a release never ships an unsigned APK, or
       # one signed with another key. A run started by hand needs them too,
       # since whether they are set and right is part of what it checks.
@@ -54,6 +65,23 @@ jobs:
             echo "::error::the ANDROID_RELEASE_KEYSTORE and ANDROID_RELEASE_KEYSTORE_PASSWORD secrets are not set"
             exit 1
           fi
+
+  # Each build job ends by copying its files under the names the release gives
+  # them into files/, which fails when one is missing, so a run started by hand
+  # fails where a tag's would.
+
+  # The AppImage carries WebKitGTK and its stack, so it is around 100MB where
+  # the deb and the rpm, which use the system's, are around 5MB. linuxdeploy,
+  # which makes it, is itself an AppImage, and the runner has no FUSE for it
+  # to mount itself with, so it unpacks itself instead.
+  linux:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.3.13
@@ -62,15 +90,108 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libsoup-3.0-dev \
             libgtk-3-dev librsvg2-dev libssl-dev
-      - run: bun run tauri build --bundles deb rpm --config "{\"version\":\"$VERSION\"}" -- --locked
-      # As apk.yml builds it: release, aarch64, stripped, and with the crates
-      # in Cargo.lock as the desktop build above. The tag's version becomes the
-      # APK's versionName, and its versionCode is derived from it.
+      - run: bun run tauri build --bundles deb rpm appimage --config "{\"version\":\"$VERSION\"}" -- --locked
+        env:
+          NO_STRIP: true
+          APPIMAGE_EXTRACT_AND_RUN: 1
+      - run: |
+          bundle=src-tauri/target/release/bundle
+          mkdir files
+          cp "$bundle/appimage/nib_${VERSION}_amd64.AppImage" \
+            "$bundle/deb/nib_${VERSION}_amd64.deb" \
+            "$bundle/rpm/nib-$VERSION-1.x86_64.rpm" files/
+          ls -l files
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nib-linux
+          path: files/
+          if-no-files-found: error
+          retention-days: 7
+
+  # The installer expects the WebView2 runtime that Windows 10 and 11 carry,
+  # and fetches it when it is missing. The runner has Rust's MSVC toolchain,
+  # and Tauri fetches NSIS itself. Bash, so the steps read as on the others.
+  windows:
+    needs: prepare
+    runs-on: windows-2025
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.13
+      - run: bun install --frozen-lockfile
+      - run: bun run tauri build --bundles nsis --config "{\"version\":\"$VERSION\"}" -- --locked
+      - run: |
+          mkdir files
+          cp "src-tauri/target/release/bundle/nsis/nib_${VERSION}_x64-setup.exe" files/
+          ls -l files
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nib-windows
+          path: files/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Apple silicon, as in checks.yml, and so only for Apple silicon Macs. The
+  # dmg holds the same nib.app that `bun run desktop:build` makes.
+  macos:
+    needs: prepare
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.13
+      - run: bun install --frozen-lockfile
+      - run: bun run tauri build --bundles app dmg --config "{\"version\":\"$VERSION\"}" -- --locked
+      - run: |
+          mkdir files
+          cp "src-tauri/target/release/bundle/dmg/nib_${VERSION}_aarch64.dmg" files/
+          ls -l files
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nib-macos
+          path: files/
+          if-no-files-found: error
+          retention-days: 7
+
+  # As apk.yml builds it: release, aarch64, stripped, with the crates in
+  # Cargo.lock and Gradle's cache. The version becomes the APK's versionName,
+  # and its versionCode is derived from it.
+  android:
+    needs: prepare
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.13
+      - run: bun install --frozen-lockfile
       - run: |
           rustup target add aarch64-linux-android
           echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
           echo "NDK_HOME=$ANDROID_HOME/ndk/27.3.13750724" >> "$GITHUB_ENV"
           echo "BUILD_TOOLS=$ANDROID_HOME/build-tools/35.0.0" >> "$GITHUB_ENV"
+      # The key apk.yml saves under, so a tag reads main's cache.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-${{ runner.os }}-${{ hashFiles('src-tauri/gen/android/**/*.gradle.kts', 'src-tauri/gen/android/**/*.gradle', 'src-tauri/gen/android/gradle.properties', 'src-tauri/gen/android/gradle/wrapper/gradle-wrapper.properties', 'src-tauri/Cargo.lock') }}
+          restore-keys: gradle-${{ runner.os }}-
       - run: bun run tauri android build --apk --target aarch64 --config "{\"version\":\"$VERSION\"}" -- --locked
         env:
           RUSTFLAGS: -C strip=symbols
@@ -80,43 +201,40 @@ jobs:
           ANDROID_RELEASE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEYSTORE_PASSWORD }}
         run: |
           unsigned=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
+          mkdir files
           echo "$ANDROID_RELEASE_KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.keystore"
           "$BUILD_TOOLS/zipalign" -f -p 4 "$unsigned" "$RUNNER_TEMP/aligned.apk"
           PATH="$JAVA_HOME/bin:$PATH" "$BUILD_TOOLS/apksigner" sign \
             --ks "$RUNNER_TEMP/release.keystore" --ks-pass env:ANDROID_RELEASE_KEYSTORE_PASSWORD \
             --ks-key-alias nib \
-            --out "nib_${VERSION}_aarch64.apk" "$RUNNER_TEMP/aligned.apk"
-          rm -f "$RUNNER_TEMP/release.keystore" "$RUNNER_TEMP/aligned.apk" nib_*.apk.idsig
-      # Every file the release would hold, by the name it gets there, so a
-      # run started by hand fails where a tag's would.
-      - name: files
+            --out "files/nib_${VERSION}_aarch64.apk" "$RUNNER_TEMP/aligned.apk"
+          rm -f "$RUNNER_TEMP/release.keystore" "$RUNNER_TEMP/aligned.apk" files/*.idsig
+          ls -l files
+      - uses: actions/upload-artifact@v7
+        with:
+          name: nib-android
+          path: files/
+          if-no-files-found: error
+          retention-days: 7
+
+  # Only once every platform's files are built, so a draft never lacks one.
+  # It stays a draft: the maintainer publishes it. A run started by hand
+  # gathers the files too, to check that step, and stops before the release.
+  release:
+    needs: [prepare, linux, windows, macos, android]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: |
+          gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" --dir files
+          ls -lR files
+      - if: github.event_name == 'push'
         run: |
-          bundle=src-tauri/target/release/bundle
-          files="$bundle/deb/nib_${VERSION}_amd64.deb $bundle/rpm/nib-$VERSION-1.x86_64.rpm nib_${VERSION}_aarch64.apk"
-          ls -l $files
-          echo "FILES=$files" >> "$GITHUB_ENV"
-      # Through the REST API with curl and jq. Only for a tag.
-      - name: release
-        if: github.event_name == 'push'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -o pipefail
-          api() {
-            curl -fsS -H "Authorization: Bearer $GH_TOKEN" \
-              -H 'Accept: application/vnd.github+json' "$@"
-          }
-          body="See [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md) for what changed."
-          # A draft until every file is up, so nobody sees a release without
-          # packages, and a failed upload leaves only a draft to delete.
-          release=$(jq -n --arg tag "$GITHUB_REF_NAME" --arg body "$body" \
-              '{tag_name: $tag, name: $tag, body: $body, draft: true}' |
-            api -X POST --data @- "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases")
-          id=$(echo "$release" | jq -r .id)
-          upload=$(echo "$release" | jq -r '.upload_url | sub("\\{.*"; "")')
-          for file in $FILES; do
-            api -X POST -H 'Content-Type: application/octet-stream' --data-binary @"$file" \
-              "$upload?name=$(basename "$file")" >/dev/null
-          done
-          echo '{"draft": false}' |
-            api -X PATCH --data @- "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/$id" >/dev/null
+          gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" \
+            --draft --verify-tag --title "$GITHUB_REF_NAME" \
+            --notes "See [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md) for what changed." \
+            files/*/*
