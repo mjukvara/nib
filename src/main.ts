@@ -267,6 +267,10 @@ async function renameCurrent(title: string) {
   if (!switcherIsOpen()) view.focus()
 }
 
+// The old paths of notes being moved, until what knew them there follows. On
+// disk they are gone already, so an index read meanwhile does not have them.
+const moving = new Set<string>()
+
 /**
  * Move a note, which is renaming it and also what dragging it somewhere is.
  *
@@ -281,18 +285,21 @@ async function moveNote(from: string, to: string): Promise<boolean> {
   // gone from `knownNotes`.
   const notes = knownNotes
 
+  let updated: number
+  moving.add(from)
   try {
     // A pending save belongs to the old name, and would recreate it.
     if (from === currentNote) await flushSave()
     await renameNote(from, to)
+    updated = await repointLinks(notes, from, to)
+    followRename(from, to)
   } catch (err) {
     status(String(err), "error")
     return false
+  } finally {
+    moving.delete(from)
   }
 
-  const updated = await repointLinks(notes, from, to)
-
-  followRename(from, to)
   drawTabs(currentNote)
   status(updated ? `${to} - ${updated} link${updated === 1 ? "" : "s"} updated` : to)
   await refreshIndex()
@@ -926,6 +933,8 @@ async function moveFolder(path: string, to: string) {
   // links are found, and then the old paths are gone from `knownNotes`.
   const notes = knownNotes
   const held = notes.filter((note) => note.startsWith(`${path}/`))
+  let updated: number
+  for (const note of held) moving.add(note)
   try {
     // Fetched now, as moving to a folder does: the tree's can be behind.
     // The folder itself is left out, so that a change of case alone goes
@@ -940,14 +949,15 @@ async function moveFolder(path: string, to: string) {
     // A pending save belongs to the old path, and would recreate it.
     if (held.includes(currentNote)) await flushSave()
     await renameFolder(path, to)
+    updated = await repointFolderLinks(notes, new Set(held), path, to)
+    for (const note of held) followRename(note, to + note.slice(path.length))
   } catch (err) {
     status(String(err), "error")
     return
+  } finally {
+    for (const note of held) moving.delete(note)
   }
 
-  const moved = (note: string) => to + note.slice(path.length)
-  const updated = await repointFolderLinks(notes, new Set(held), path, to)
-  for (const note of held) followRename(note, moved(note))
   folderRenamed(path, to)
   drawTabs(currentNote)
   status(updated ? `${to} - ${updated} link${updated === 1 ? "" : "s"} updated` : to)
@@ -1271,6 +1281,7 @@ function refreshIndex(): Promise<void> {
 async function readIndex() {
   // The notes and the folders come from one walk of the vault: on a phone's
   // storage a walk takes seconds, and this runs after every save.
+  const tabsBefore = new Set(tabs)
   const index = await listIndex()
   view.dispatch({ effects: setNoteIndex.of(index.notes) })
   knownNotes = view.state.field(noteIndexField)
@@ -1278,9 +1289,16 @@ async function readIndex() {
 
   // Tabs are remembered across restarts, and a note can be deleted or moved
   // in between. Keep the ones that still exist, the one showing, and any
-  // whose text is only in the editor because it has not been saved yet.
+  // whose text is only in the editor because it has not been saved yet. A
+  // note being moved is not gone, and a tab that came or was renamed during
+  // the read may name a note the read was too early to find.
   const live = tabs.filter(
-    (tab) => knownNotes.includes(tab) || tab === currentNote || states.has(tab),
+    (tab) =>
+      knownNotes.includes(tab) ||
+      tab === currentNote ||
+      states.has(tab) ||
+      moving.has(tab) ||
+      !tabsBefore.has(tab),
   )
   if (live.length !== tabs.length) {
     tabs = live

@@ -19,6 +19,9 @@ line along.
   line, the slight move of a hand during the click could select up to the
   line that had moved under the pointer instead. The pointer now has to move
   more than 5 pixels before a press selects.
+- Moving or renaming a note or a folder keeps the tabs of its notes. A tab
+  behind the one showing could close when nib read the vault again during
+  the move.
 
 ## 2026-12-10
 

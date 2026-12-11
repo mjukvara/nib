@@ -2630,6 +2630,146 @@ try {
   rmSync(RACK_POINTER, { force: true })
 }
 
+// The vault can be read again at any point of a move: between the move on
+// disk and the tabs following it, when the index no longer has a tab's old
+// path, or from before the move until after it, when it does not have the
+// new one yet. Neither is a note that is gone, so the tab stays.
+const CARRIED = "browser-check-carried"
+const CARRIER = "browser-check-carrier"
+const CARRIER_RENAMED = "browser-check-carrier-renamed"
+const CARRIED_ASIDE = "browser-check-carried-aside"
+const tabTitles = () =>
+  page.locator(".nib-tab-label").evaluateAll((els) => els.map((el) => (el as HTMLElement).title))
+const tabNamed = (path: string) =>
+  page.waitForFunction(
+    (wanted) => [...document.querySelectorAll<HTMLElement>(".nib-tab-label")].some((el) => el.title === wanted),
+    path,
+    { timeout: 5000 },
+  ).then(() => true, () => false)
+/** Open `notes` in tabs of their own; the last one shows. */
+const openInTabs = async (notes: string[]) => {
+  for (const note of notes) {
+    await openSwitcher()
+    await page.keyboard.type(note)
+    await page.waitForTimeout(300)
+    await page.keyboard.press("Control+Enter")
+    await page.waitForTimeout(600)
+  }
+}
+/** Do `move` with its look for links held until the vault was read again. */
+const movedDuringReread = async (move: () => Promise<void>) => {
+  const reread = page
+    .waitForResponse((r) => r.url().includes("/api/index"), { timeout: 5000 })
+    .then(() => true, () => false)
+  const holdLinks = async (route: Route) => {
+    await reread
+    await page.waitForTimeout(100)
+    await route.continue()
+  }
+  await page.route("**/api/links", holdLinks)
+  await move()
+  const read = await reread
+  await page.waitForTimeout(1200)
+  await page.unroute("**/api/links", holdLinks)
+  return read
+}
+try {
+  mkdirSync(`${VAULT}/${CARRIER}`)
+  writeFileSync(`${VAULT}/${CARRIED}.md`, "carried")
+  writeFileSync(`${VAULT}/${CARRIED_ASIDE}.md`, "showing")
+  await page.waitForTimeout(1200)
+  // The second one shows, so the first is in a tab behind it.
+  await openInTabs([CARRIED, CARRIED_ASIDE])
+
+  const noteRead = await movedDuringReread(() =>
+    page.dragAndDrop(
+      `.nib-tree-file:text-is("${CARRIED}")`,
+      `.nib-tree-dir[data-path="${CARRIER}"]`,
+    ),
+  )
+  check(
+    noteRead && (await tabNamed(`${CARRIER}/${CARRIED}.md`)),
+    "a note in a tab behind keeps it when the vault is read again while the note moves",
+    `read again: ${noteRead}; ${JSON.stringify(await tabTitles())}`,
+  )
+
+  // Opened again if the check above lost it, so that each stands alone.
+  if (!(await tabTitles()).includes(`${CARRIER}/${CARRIED}.md`))
+    await openInTabs([`${CARRIER}/${CARRIED}`, CARRIED_ASIDE])
+  const folderRead = await movedDuringReread(async () => {
+    await page.locator(`.nib-tree-dir[data-path="${CARRIER}"]`).click({ button: "right" })
+    await page.waitForTimeout(250)
+    await page.locator(".nib-menu-item", { hasText: "Rename folder" }).click()
+    await page.waitForTimeout(300)
+    await page.locator(".nib-ask-field").fill(CARRIER_RENAMED)
+    await page.keyboard.press("Enter")
+  })
+  check(
+    folderRead && (await tabNamed(`${CARRIER_RENAMED}/${CARRIED}.md`)),
+    "and when it is read again while the note's folder is renamed",
+    `read again: ${folderRead}; ${JSON.stringify(await tabTitles())}`,
+  )
+
+  if (!(await tabTitles()).includes(`${CARRIER_RENAMED}/${CARRIED}.md`))
+    await openInTabs([`${CARRIER_RENAMED}/${CARRIED}`, CARRIED_ASIDE])
+  // Nothing is held for the tab after a reload, as after a restart.
+  await page.reload()
+  await page.waitForSelector(".cm-content")
+  await page.waitForTimeout(1500)
+  let fetched = () => {}
+  const wasFetched = new Promise<boolean>((resolve) => (fetched = () => resolve(true)))
+  let release = () => {}
+  const released = new Promise<void>((resolve) => (release = resolve))
+  let answered = () => {}
+  const wasAnswered = new Promise<void>((resolve) => (answered = resolve))
+  let holding = true
+  const holdIndex = async (route: Route) => {
+    if (!holding) return route.continue()
+    holding = false
+    const response = await route.fetch()
+    fetched()
+    await released
+    await route.fulfill({ response })
+    answered()
+  }
+  await page.route("**/api/index", holdIndex)
+  mkdirSync(`${VAULT}/${CARRIED_ASIDE}`)
+  const held = await Promise.race([wasFetched, page.waitForTimeout(5000).then(() => false)])
+  await page.locator(`.nib-tree-dir[data-path="${CARRIER_RENAMED}"]`).click({ button: "right" })
+  await page.waitForTimeout(250)
+  await page.locator(".nib-menu-item", { hasText: "Rename folder" }).click()
+  await page.waitForTimeout(300)
+  await page.locator(".nib-ask-field").fill(CARRIER)
+  await page.keyboard.press("Enter")
+  const followed = await tabNamed(`${CARRIER}/${CARRIED}.md`)
+  release()
+  if (held) await wasAnswered
+  await page.waitForTimeout(800)
+  await page.unroute("**/api/index", holdIndex)
+  check(
+    held && followed && (await tabTitles()).includes(`${CARRIER}/${CARRIED}.md`),
+    "and when a read from before the move is answered after it",
+    `held: ${held}; followed: ${followed}; ${JSON.stringify(await tabTitles())}`,
+  )
+
+  // A note that is gone still loses its tab.
+  rmSync(`${VAULT}/${CARRIER}/${CARRIED}.md`)
+  await page.waitForTimeout(1500)
+  check(
+    !(await tabTitles()).some((title) => title.endsWith(`/${CARRIED}.md`)),
+    "a note deleted somewhere else loses its tab",
+    JSON.stringify(await tabTitles()),
+  )
+} finally {
+  while ((await page.locator(".nib-tab").count()) > 0) {
+    await page.locator(".nib-tab.is-active .nib-tab-close").click()
+    await page.waitForTimeout(400)
+  }
+  for (const dir of [CARRIER, CARRIER_RENAMED, CARRIED_ASIDE])
+    rmSync(`${VAULT}/${dir}`, { recursive: true, force: true })
+  for (const note of [CARRIED, CARRIED_ASIDE]) rmSync(`${VAULT}/${note}.md`, { force: true })
+}
+
 // A note edited here and on disk at once has to ask, not overwrite.
 const CLASH = "browser-check-clash"
 const clashFile = `${VAULT}/${CLASH}.md`
