@@ -105,6 +105,25 @@ opening them the first time.
 - **Android.** Open the APK on the phone, and allow the app that opened
   it, such as the browser or the file manager, to install apps when asked.
 
+An APK opened this way is not updated. To get each new release on the
+phone, install nib with [Obtainium](https://github.com/ImranR98/Obtainium),
+which takes it from this page's releases:
+
+1. Install Obtainium, from its own
+   [releases](https://github.com/ImranR98/Obtainium/releases) or from
+   [F-Droid](https://f-droid.org/packages/dev.imranr.obtainium.fdroid/).
+2. Add an app in it, with `https://github.com/mjukvara/nib` as the
+   source URL.
+3. Install nib from there, and allow Obtainium to install apps when
+   asked. It looks for new releases from then on, and offers each one as
+   an update.
+
+A release is signed with nib's release key, so it does not install over a
+build from CI or one signed with a debug key. Uninstall that one first.
+Notes in `/sdcard/nib/notes` stay, but those written while nib did not have
+all-files access are in its own storage, even if it was given access later,
+and uninstalling deletes them.
+
 ## Building it yourself
 
 nib does not take issues or pull requests for now.

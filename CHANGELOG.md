@@ -5,6 +5,11 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-12-12
+
+- The README's *Install* section says how to install nib on Android with
+  Obtainium, which then offers each new release as an update.
+
 ## 2026-12-11
 
 - A release has a file for every platform: an AppImage, a `deb` and an
