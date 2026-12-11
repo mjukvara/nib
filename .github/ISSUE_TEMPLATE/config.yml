@@ -1,0 +1,7 @@
+# No blank issues: every issue starts from a form below, and each one points
+# at the README's "What to expect" first.
+blank_issues_enabled: false
+contact_links:
+  - name: What to expect
+    url: https://github.com/mjukvara/nib#what-to-expect
+    about: nib is built for its maintainer's own use. Read this before opening an issue.

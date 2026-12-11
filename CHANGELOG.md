@@ -7,6 +7,12 @@ line along.
 
 ## 2026-12-11
 
+- The README says what to expect: nib is built for its maintainer's own
+  use, bug reports are welcome, feature requests and pull requests may be
+  declined, and no response time is promised. New issues start from a bug
+  report or a feature request form that points there. Its *Install*
+  section lists a release's file for each platform, and says how to open
+  the unsigned ones on Windows and macOS the first time.
 - A click puts the cursor on the line it was pressed on. When the click
   brought back hidden markup above the pointer, such as a code block's fence
   line, the slight move of a hand during the click could select up to the

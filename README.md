@@ -79,16 +79,45 @@ first.
 
 ## Install
 
+Every release has a file for each platform under
+[Releases](https://github.com/mjukvara/nib/releases).
+
 | Platform | |
 |---|---|
-| Linux | `deb` or `rpm` from [Releases](https://github.com/mjukvara/nib/releases), or `./install.sh` from a clone |
-| Android | APK from [Releases](https://github.com/mjukvara/nib/releases) |
-| macOS | [build from source](docs/development.md#on-macos) |
-| Windows | [build from source](docs/development.md#on-windows) |
+| Linux | AppImage, `deb` or `rpm`, or `./install.sh` from a clone |
+| Windows | `.exe` installer |
+| macOS | `.dmg` |
+| Android | APK |
+
+Or build it yourself, as [docs/development.md](docs/development.md#installing-from-source)
+says for each platform.
+
+The Windows and macOS files are not signed, so the system warns before
+opening them the first time.
+
+- **Windows.** SmartScreen says "Windows protected your PC". Click
+  *More info*, then *Run anyway*.
+- **macOS.** Open the `.dmg` and drag nib to Applications. The first time
+  nib is opened, macOS says it could not verify that nib is free of
+  malware. Click *Done*, open *System Settings* › *Privacy & Security*,
+  and click *Open Anyway* next to the line about nib. Or, in a terminal,
+  `xattr -dr com.apple.quarantine /Applications/nib.app`.
+- **Android.** Open the APK on the phone, and allow the app that opened
+  it, such as the browser or the file manager, to install apps when asked.
+
+## What to expect
+
+nib is built for its maintainer's own use, and it is shared as it is.
+
+- **Bug reports are welcome**, as an
+  [issue](https://github.com/mjukvara/nib/issues/new/choose) with the steps
+  that show the bug.
+- **Feature requests and pull requests may be declined**, however good,
+  when they are not what nib is for. [What it does not do](#what-it-does-not-do)
+  and [docs/direction.md](docs/direction.md) say what that is.
+- **No response time is promised**, for a bug report or anything else.
 
 ## Building it yourself
-
-nib does not take issues or pull requests for now.
 
 To build your own copy, or change it, follow
 [docs/development.md](docs/development.md), and run the checks after a

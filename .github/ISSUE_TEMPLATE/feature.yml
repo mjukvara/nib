@@ -1,0 +1,18 @@
+name: Feature request
+description: Something nib could do. It may be declined.
+labels: [enhancement]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        nib is built for its maintainer's own use, so a request may be
+        declined however good it is. See
+        [What to expect](https://github.com/mjukvara/nib#what-to-expect) and
+        [What it does not do](https://github.com/mjukvara/nib#what-it-does-not-do).
+  - type: textarea
+    id: what
+    attributes:
+      label: What you would like nib to do
+      description: And what you do today instead.
+    validations:
+      required: true
