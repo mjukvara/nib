@@ -9,12 +9,14 @@
 # and the rpm on Linux, the NSIS installer on Windows, the dmg on macOS, and
 # the phone's APK. The APK is signed with nib's release keystore, in the
 # ANDROID_RELEASE_KEYSTORE and ANDROID_RELEASE_KEYSTORE_PASSWORD secrets, not
-# with the debug one apk.yml signs with, so it does not install over an APK
-# from apk.yml. The desktop files are not code-signed; the README says how to
-# open them anyway. Each job keeps its files as an artifact, and the release
-# job, which waits for all of them, publishes the release with them. When one
-# job fails, such as macos when GitHub has no Mac free, nothing is published;
-# re-running the failed jobs builds that one again and then publishes.
+# with the debug one apk.yml signs with. It is also the only APK with the ID
+# `org.dlon.nib`, which NIB_RELEASE_ID asks for: every other build is
+# `org.dlon.nib.test`, and installs beside it. The desktop files are not
+# code-signed; the README says how to open them anyway. Each job keeps its
+# files as an artifact, and the release job, which waits for all of them,
+# publishes the release with them. When one job fails, such as macos when
+# GitHub has no Mac free, nothing is published; re-running the failed jobs
+# builds that one again and then publishes.
 #
 # Started by hand (workflow_dispatch, on any branch), it does all of that but
 # the release: the same builds and signing with the version in
@@ -196,6 +198,17 @@ jobs:
       - run: bun run tauri android build --apk --target aarch64 --config "{\"version\":\"$VERSION\"}" -- --locked
         env:
           RUSTFLAGS: -C strip=symbols
+          NIB_RELEASE_ID: 1
+      # With any other ID the release would install as another app, and the nib
+      # already on a phone would never be updated again.
+      - name: app ID
+        run: |
+          unsigned=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
+          id=$("$BUILD_TOOLS/aapt2" dump packagename "$unsigned")
+          if [ "$id" != org.dlon.nib ]; then
+            echo "::error::the APK's ID is $id, not org.dlon.nib"
+            exit 1
+          fi
       - name: sign
         env:
           ANDROID_RELEASE_KEYSTORE: ${{ secrets.ANDROID_RELEASE_KEYSTORE }}

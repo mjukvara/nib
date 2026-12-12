@@ -1,8 +1,9 @@
 # The phone's APK, built the way AGENTS.md builds it -- release, aarch64,
 # stripped -- and kept as a download on every run. Signed with the keystore in
-# the ANDROID_KEYSTORE secret, so it installs over the APKs already on the
-# phone; without that secret, as on a pull request from a fork, the APK is left
-# unsigned and named so.
+# the ANDROID_KEYSTORE secret, so it installs over the test builds already on
+# the phone; without that secret, as on a pull request from a fork, the APK is
+# left unsigned and named so. It is a test build, `org.dlon.nib.test`, and
+# installs beside a released nib rather than over it.
 name: apk
 
 # Not on pushes to next: a change lands there as the very commit its pull
@@ -56,6 +57,16 @@ jobs:
       - run: bun run tauri android build --apk --target aarch64
         env:
           RUSTFLAGS: -C strip=symbols
+      # With the release's ID it would not install on a phone that has the
+      # release, which is signed with another key.
+      - name: app ID
+        run: |
+          unsigned=src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk
+          id=$("$BUILD_TOOLS/aapt2" dump packagename "$unsigned")
+          if [ "$id" != org.dlon.nib.test ]; then
+            echo "::error::the APK's ID is $id, not org.dlon.nib.test"
+            exit 1
+          fi
       - name: sign
         env:
           ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}

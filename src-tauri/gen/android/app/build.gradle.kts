@@ -13,12 +13,20 @@ val tauriProperties = Properties().apply {
     }
 }
 
+// Android tells apps apart by their ID, and takes no APK signed with another
+// key over an installed one. Only release.yml, which signs with nib's release
+// key, sets this and builds `org.dlon.nib`. Every other build is a test build,
+// with an ID, a name and an icon of its own, and installs beside the release.
+val releaseId = providers.environmentVariable("NIB_RELEASE_ID").orNull == "1"
+
 android {
     compileSdk = 36
     namespace = "org.dlon.nib"
     defaultConfig {
         manifestPlaceholders["usesCleartextTraffic"] = "false"
         applicationId = "org.dlon.nib"
+        manifestPlaceholders["appName"] = "@string/app_name_test"
+        manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher_test"
         minSdk = 24
         targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
@@ -33,7 +41,11 @@ android {
         )
     }
     buildTypes {
+        // Each build type sets the suffix itself, as Gradle would add one in
+        // `defaultConfig` to it. The Tauri CLI writes the debug one, from
+        // `debugApplicationIdSuffix` in tauri.conf.json, for `tauri android dev`.
         getByName("debug") {
+            applicationIdSuffix = ".test"
             manifestPlaceholders["usesCleartextTraffic"] = "true"
             isDebuggable = true
             isJniDebuggable = true
@@ -45,6 +57,12 @@ android {
             }
         }
         getByName("release") {
+            if (releaseId) {
+                manifestPlaceholders["appName"] = "@string/app_name"
+                manifestPlaceholders["appIcon"] = "@mipmap/ic_launcher"
+            } else {
+                applicationIdSuffix = ".test"
+            }
             isMinifyEnabled = true
             proguardFiles(
                 *fileTree(".") { include("**/*.pro") }

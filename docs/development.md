@@ -156,6 +156,12 @@ about how the app feels, and stripping symbols is the difference between a
 10MB APK and a 131MB one. Signing keys are not interchangeable: an APK
 signed with another keystore will not install over this one.
 
+It installs as "nib test", with the ID `org.dlon.nib.test` and an icon that
+says TEST, beside a released nib rather than over it. The two have settings
+and tabs of their own, and each has to be given all-files access, but with it
+both open the notes in `/sdcard/nib/notes`. `NIB_RELEASE_ID=1` in the
+environment builds `org.dlon.nib` instead; only the release workflow sets it.
+
 The folder picker is the app's own rather than the system's: Tauri's dialog
 plugin answers `FolderPickerNotImplemented` on mobile, and Android's own
 picker hands back a `content://` tree, which is neither a path `std::fs` can

@@ -47,6 +47,14 @@ the SDK's `build-tools`, before a phone will take it. `java` has to be on
 interchangeable: an APK signed with a different keystore will not install
 over one signed with another.
 
+So what this builds is a test build, an app of its own to Android: its ID is
+`org.dlon.nib.test`, its name "nib test", and its icon says TEST. It installs
+beside a released nib, with its own settings, tabs and all-files access, but
+both open `/sdcard/nib/notes` once they have that access. Only `release.yml`
+sets `NIB_RELEASE_ID=1`, which builds `org.dlon.nib`. The Kotlin package and
+Tauri's `identifier` are `org.dlon.nib` in both, so the test build's activity
+is `org.dlon.nib.test/org.dlon.nib.MainActivity`.
+
 `src-tauri/gen/android` is committed rather than generated. The manifest asks
 for `MANAGE_EXTERNAL_STORAGE` and `MainActivity.kt` opens the settings screen
 for it, and both would be lost the next time Tauri generated the project.
@@ -151,7 +159,8 @@ change: re-run it.
 
 `.github/workflows/apk.yml` builds the phone's APK, release and aarch64 as
 above, on every pull request and every push to `main`, and keeps
-it as the run's `nib-apk` download. It is signed with the keystore in the
+it as the run's `nib-apk` download. It is a test build, and the workflow fails
+if its ID is not `org.dlon.nib.test`. It is signed with the keystore in the
 `ANDROID_KEYSTORE` secret (base64) when that is set, and left unsigned, with
 `-unsigned` in its name, when it is not.
 
@@ -170,9 +179,10 @@ as `macos` with no Mac free, holds the release back until it is re-run on its
 own and passes. The desktop files are not code-signed. The APK is signed
 with nib's release keystore, alias `nib`, from the `ANDROID_RELEASE_KEYSTORE`
 (base64) and `ANDROID_RELEASE_KEYSTORE_PASSWORD` secrets; without them the
-workflow fails before building anything. That key is not the debug one, so a
-released APK and one from `apk.yml` or a build here do not install over each
-other.
+workflow fails before building anything. It also fails, before publishing, if
+the APK's ID is not `org.dlon.nib`, since installed releases would get no more
+updates. That key is not the debug one, but an APK from `apk.yml` or a build
+here has the test build's ID, and installs beside a released one.
 Started by hand (`gh workflow run release.yml --ref next`), it builds and
 signs the same way with the version in `tauri.conf.json`, keeps the files
 as the run's artifacts for a week, and creates no release, which checks the

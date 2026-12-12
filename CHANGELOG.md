@@ -7,6 +7,11 @@ line along.
 
 ## 2026-12-12
 
+- On Android, a test build, from CI or made by hand, installs beside a
+  released nib instead of having to replace it. It is called "nib test" and
+  its icon says TEST. Its settings, tabs and all-files access are its own,
+  but with that access both apps open the same notes. A test build from
+  before this still has to be uninstalled once to install a release.
 - `Mod-I` makes only what is selected italic, or with nothing selected
   starts italics at the cursor. It took the whole paragraph.
 - On Android, the bar of typing keys stays on the keyboard while the note

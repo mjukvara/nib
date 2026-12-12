@@ -55,8 +55,11 @@ const ADB = `${process.env.ANDROID_HOME}/platform-tools/adb`
 const BUILD_TOOLS = `${process.env.ANDROID_HOME}/build-tools/35.0.0`
 /** Where Waydroid's adb listens. `waydroid status` often says UNKNOWN. */
 const DEVICE = process.env.WAYDROID_ADB ?? "192.168.240.112:5555"
-const PACKAGE = "org.dlon.nib"
-const ACTIVITY = `${PACKAGE}/.MainActivity`
+/** The Kotlin package, which the activity and what its intents carry go by. */
+const NAMESPACE = "org.dlon.nib"
+/** The app's ID: a test build's, which a build is unless release.yml makes it. */
+const PACKAGE = `${NAMESPACE}.test`
+const ACTIVITY = `${PACKAGE}/${NAMESPACE}.MainActivity`
 /** Waydroid shows its UI on this compositor, which no one has to look at. */
 const SOCKET = "wayland-ops"
 const OUT = mkdtempSync(`${tmpdir()}/nib-android-`)
@@ -79,11 +82,11 @@ const adb = (...args: string[]) => run([ADB, "-s", DEVICE, ...args])
 /**
  * nib's entries in the crash log: those of every process that names nib in
  * one of its lines. That covers an exception in the app ("Process:
- * org.dlon.nib"), a native crash ("pid 1234 (org.dlon.nib)", and crash_dump's
- * ">>> org.dlon.nib <<<"), and a webview renderer whose death the app does
- * not handle, which Android turns into a crash in the app. What the check's
- * own tools crash with, such as `uiautomator dump`'s "FATAL EXCEPTION:
- * UiAutomation", is not nib's, and once failed a run with nib fine.
+ * org.dlon.nib.test"), a native crash ("pid 1234 (org.dlon.nib.test)", and
+ * crash_dump's ">>> org.dlon.nib.test <<<"), and a webview renderer whose
+ * death the app does not handle, which Android turns into a crash in the app.
+ * What the check's own tools crash with, such as `uiautomator dump`'s "FATAL
+ * EXCEPTION: UiAutomation", is not nib's, and once failed a run with nib fine.
  */
 const nibCrashes = () => {
   const lines = adb("logcat", "-d", "-b", "crash", "-v", "threadtime").split("\n").filter((line) => line.trim())
@@ -239,13 +242,18 @@ check(crashes.length === 0, "nothing of nib's in the crash log", crashes.slice(0
 // intent does, in the window already open and then from nothing. A launcher
 // starts a published shortcut with just this flag, FLAG_ACTIVITY_NEW_TASK.
 const SHORTCUT = (word: string) => [
-  "shell", "am", "start", "-W", "-f", "0x10000000", "-n", ACTIVITY, "-a", `${PACKAGE}.shortcut.${word}`,
+  "shell", "am", "start", "-W", "-f", "0x10000000", "-n", ACTIVITY, "-a", `${NAMESPACE}.shortcut.${word}`,
 ]
 const published = adb("shell", "dumpsys", "shortcut")
 const offered = ["today", "new", "search"].filter((word) =>
   new RegExp(`id=${word}\\b[^\\n]*`).test(published.slice(published.indexOf(`Package: ${PACKAGE}`))),
 )
 check(offered.length === 3, "the launcher is offered three shortcuts", offered.join(", "))
+// A released nib can be installed beside this one, with shortcuts of its own.
+const own = ["today", "new", "search"].filter((word) =>
+  published.includes(`act=${NAMESPACE}.shortcut.${word} cmp=${ACTIVITY} `),
+)
+check(own.length === 3, "and each opens this app, not a released nib", own.join(", "))
 
 /**
  * The notes the checks write, removed on the way out however that comes, an
@@ -300,7 +308,7 @@ check(!onScreen().includes("Type to search"), "in place of the search that was o
 const PINNED = "pinned check"
 const PINNED_FILE = testNote(PINNED)
 adb("shell", "sh", "-c", `'echo pinned > "${PINNED_FILE}"'`)
-const pinned = (path: string) => [...SHORTCUT("note"), "--es", `${PACKAGE}.note`, `'${path}'`]
+const pinned = (path: string) => [...SHORTCUT("note"), "--es", `${NAMESPACE}.note`, `'${path}'`]
 await sleep(1500)
 adb(...pinned(`${PINNED}.md`))
 check(await showsLabel(`text="${PINNED}"`), "a pinned note's shortcut opens that note")
@@ -318,7 +326,7 @@ adb("shell", "rm", "-f", NOTE)
 // flagged FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY. Nobody picked anything then.
 adb("shell", "am", "force-stop", PACKAGE)
 adb(
-  "shell", "am", "start", "-W", "-f", "0x10100000", "-n", ACTIVITY, "-a", `${PACKAGE}.shortcut.new`,
+  "shell", "am", "start", "-W", "-f", "0x10100000", "-n", ACTIVITY, "-a", `${NAMESPACE}.shortcut.new`,
 )
 await showsLabel('content-desc="Open a note"')
 await sleep(4000)
