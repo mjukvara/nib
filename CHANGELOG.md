@@ -7,6 +7,8 @@ line along.
 
 ## 2026-12-12
 
+- On Android, the bar of typing keys keeps up with the finger while the
+  note is swiped with the keyboard up, instead of trailing it a little.
 - The start of a note shown while a link is hovered is in the note's font,
   rather than the browser's default serif.
 - A release has a plain `.exe` for Windows beside the installer, which runs
