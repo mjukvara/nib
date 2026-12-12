@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="380" viewBox="0 0 1200 380">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1e4d3a"/>
+      <stop offset="0.5" stop-color="#3f8a55"/>
+      <stop offset="1" stop-color="#c4d46a"/>
+    </linearGradient>
+    <clipPath id="frame"><rect width="1200" height="380" rx="22"/></clipPath>
+    <filter id="shadow" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="14" stdDeviation="16" flood-color="#0c2016" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+  <g clip-path="url(#frame)">
+    <rect width="1200" height="380" fill="url(#sky)"/>
+    <circle cx="1080" cy="312" r="56" fill="#ffd27a" opacity="0.9"/>
+    <path d="M0 300 C180 250 330 320 520 285 S860 245 1200 300 V380 H0 Z" fill="#2f6b45" opacity="0.8"/>
+    <path d="M0 340 C200 315 380 365 600 335 S960 320 1200 345 V380 H0 Z" fill="#173828" opacity="0.9"/>
+    <path d="M560 70 q9 -9 18 0 M588 85 q7 -7 14 0 M536 87 q7 -7 14 0" stroke="#12301f" stroke-width="2.5" fill="none" opacity="0.6"/>
+  </g>
+
+  <!-- The app's icon -->
+  <g transform="translate(80 92)" filter="url(#shadow)">
+    <rect width="112" height="112" rx="24" fill="#1b1a18"/>
+    <rect x="22" y="30" width="68" height="9" rx="2" fill="#4f86c6"/>
+    <rect x="22" y="52" width="68" height="9" rx="2" fill="#fbfaf8"/>
+    <rect x="22" y="74" width="44" height="9" rx="2" fill="#fbfaf8"/>
+  </g>
+
+  <g font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" fill="#ffffff">
+    <text x="220" y="178" font-size="104" font-weight="800" letter-spacing="-3">nib</text>
+    <text x="84" y="252" font-size="28" font-weight="500" opacity="0.95">A slim markdown editor for a folder of plain .md files.</text>
+    <text x="84" y="292" font-size="22" opacity="0.8">Desktop and Android.</text>
+  </g>
+</svg>

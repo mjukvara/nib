@@ -7,6 +7,8 @@ Three beds along the south fence, built in April. Soil is half compost, half top
 - [ ] Sow the **winter** lettuce in bed 2
 - [ ] Order more *garlic* -- see [[Suppliers]]
 
+![Lettuce and chives in the first bed](beds.jpg)
+
 ## Beds
 
 | Bed | Planted | Harvest |

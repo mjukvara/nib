@@ -7,6 +7,8 @@ line along.
 
 ## 2026-12-12
 
+- The start of a note shown while a link is hovered is in the note's font,
+  rather than the browser's default serif.
 - A release has a plain `.exe` for Windows beside the installer, which runs
   nib without installing it. It needs the WebView2 runtime that Windows 10
   and 11 carry, and keeps what it remembers where the installed nib does.

@@ -1,48 +1,48 @@
 <p align="center">
-  <img src="src-tauri/icons/128x128.png" width="80" alt="">
-</p>
-
-<h1 align="center">nib</h1>
-
-<p align="center">
-  A slim markdown editor for a folder of plain <code>.md</code> files.<br>
-  Desktop and Android, one editor, one vault.
+  <img src="docs/banner.svg" alt="nib: a slim markdown editor for a folder of plain .md files. Desktop and Android.">
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/license-GPL--3.0-3b6ea5" alt="License: GPL-3.0">
-  <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20Android-3b6ea5" alt="Platforms: Linux, macOS, Windows, Android">
+  <a href="https://github.com/mjukvara/nib/releases"><img src="docs/platforms.svg" width="480" alt="For Linux, macOS, Windows and Android"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/mjukvara/nib/releases">Download</a> ·
-  <a href="docs/using.md">Using nib</a> ·
-  <a href="CHANGELOG.md">Changelog</a>
+  <a href="https://github.com/mjukvara/nib/releases/latest"><img src="https://img.shields.io/github/v/release/mjukvara/nib?label=release&color=3f8a55" alt="Latest release"></a>
+  <img src="https://img.shields.io/badge/license-GPL--3.0-2f6b45" alt="License: GPL-3.0">
 </p>
 
-> [!NOTE]
-> nib is developed with heavy AI assistance, under one maintainer's
-> direction. Every change has to pass the checks in
-> [docs/development.md](docs/development.md#checks).
+<p align="center">
+  <b><a href="https://github.com/mjukvara/nib/releases">Download</a></b> ·
+  <b><a href="docs/using.md">Using nib</a></b> ·
+  <b><a href="CHANGELOG.md">Changelog</a></b>
+</p>
 
-![A note about raised beds in nib: a checklist, a table and links drawn as they read, with the file tree beside it and two tabs above](docs/desktop.png)
+![A note about raised beds in nib: a photo of a bed of lettuce and chives, a checklist and links drawn as they read, with the file tree beside it and two tabs above](docs/desktop.png)
 
 ## What it does
+
+<p align="center">
+  <img src="docs/typing.gif" width="800" alt="Typing in a note: a heading, an image from the vault that appears once its line is left, a checklist item with bold in it, a link and a tag completed from the vault, then a box ticked">
+</p>
+
+<p align="center"><sub>Typing. A line is drawn as it reads the moment the cursor leaves it, an image included, <code>[[</code> and <code>#</code> complete from the vault, and a box is ticked with a click.</sub></p>
 
 | | |
 |---|---|
 | **Live preview.** Headings, links, checklists, tables, code and images are drawn as they read; the syntax comes back only where the cursor is. | **Linked notes.** `[[A note]]` is completed as it is typed, shows the start of the note on hover, and follows a rename. The notes linking to the one open are listed under the tree. |
 | <img src="docs/palette.png" alt="The palette, matching three notes under Kitchen and offering to make a new one"> | <img src="docs/search.png" alt="Searching the vault for garlic, with a line from each note it is in"> |
 | **The palette.** `Mod-O` finds a note by a fuzzy match on its path, and makes it if nothing matches. | **Search.** `Mod-Shift-F` searches every note, and a hit opens its note at its line. |
+| <img src="docs/preview.png" alt="The pointer resting on a link to the seed list, with the start of that note shown beside it"> | <img src="docs/tags.png" alt="The palette opened from the tag garden, listing the two notes that carry it"> |
+| **Hover.** The start of the note a link names, without leaving the one open. | **Tags.** A `#tag` opens the palette on every note that has it, and typing one offers the vault's tags, most used first. |
+| <img src="docs/theme-light.png" alt="The sourdough note in the light theme, its steps and a shell one-liner drawn as code"> | <img src="docs/theme-dark.png" alt="The same note in the dark theme"> |
+| **Light** and **dark**, whichever the system is set to. | Code blocks are highlighted in both. |
 
-Tags, tabs, a daily note and a file tree that filters as you type are in
+Tabs, a daily note and a file tree that filters as you type are in
 [Using nib](docs/using.md), with every key. A note changed in another
 program turns up without a reload.
 
 An image is drawn from a file in the vault or from an `https:` address.
 In the app, nothing else is loaded from the network.
-
-<img src="docs/phone.png" width="240" align="right" alt="The same note on a phone, with buttons for today's note, the palette and search along the top">
 
 ### On a phone
 
@@ -57,7 +57,10 @@ The vault is a real directory, `/sdcard/nib/notes`. nib asks once for
 all-files access to reach it, and keeps the notes in its own storage if
 refused.
 
-<br clear="right">
+| | | |
+|---|---|---|
+| <img src="docs/phone.png" alt="The raised beds note on a phone, with its photo of a bed, with buttons for today's note, the palette and search along the top"> | <img src="docs/phone-keybar.png" alt="The note being edited on a phone, with the bar of buttons that sits on top of the keyboard along the bottom"> | <img src="docs/phone-tiles.png" alt="The open note as a tile with the start of its text, and three notes closed lately below it"> |
+| The note, with the ways to another along the top. | Typing, with the bar that sits on top of the keyboard. | The open notes as tiles, and the ones closed lately. |
 
 ## What it does not do
 

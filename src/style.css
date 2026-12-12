@@ -1581,6 +1581,7 @@ body.nib-with-sidebar #tabs { left: var(--sidebar-width); padding-left: 0.35rem;
   color: var(--muted);
 }
 .nib-link-preview-text {
+  font-family: var(--font-body);
   font-size: 13px;
   line-height: 1.45;
   white-space: pre-wrap;

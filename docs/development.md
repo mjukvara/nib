@@ -53,8 +53,10 @@ under Development below, and install it with `adb install`.
 ## Development
 
 `docs/direction.md` is a short outline of where nib is going. The pictures
-in the README are of the demo vault in `docs/vault`, and `bun run screenshots` takes
-them again.
+in the README are of the demo vault in `docs/vault`, and `bun run screenshots`
+takes them again, the typing one as frames that `ffmpeg` joins into a GIF.
+The photo in the demo vault is from [Unsplash](https://unsplash.com), under
+its licence.
 
 ### In a browser
 
