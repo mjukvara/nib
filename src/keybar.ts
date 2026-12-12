@@ -25,16 +25,18 @@ import { iconButton } from "./path"
  * draws edge to edge, so the keyboard is laid over the webview rather than
  * shrinking it, and only Android knows its height: `MainActivity` sends it
  * as a `nib-keyboard` event. A phone's browser shrinks the visual viewport
- * instead, which is the other half, and a newer webview does both. The
- * larger of the two is used, so the keyboard is not counted twice.
+ * instead, which is the other half. The larger of the two is used, so the
+ * keyboard is not counted twice. A webview from 139 on would shrink it in
+ * the app too, but `MainActivity` keeps the keyboard from it: see there.
  *
- * A visual viewport that has shrunk can also move: scrolling a note down
- * first slides it down the page, up to the keyboard's height, and only then
- * scrolls the page. The bar is fixed to the page's window, not to what is
- * seen of it, so it goes down by as much to stay on the keyboard. The app's
- * height knows nothing of that, so the move is taken off whichever height is
- * used. The room below the note stays the keyboard's whole height, or the
- * note would change its length while it scrolls.
+ * In a phone's browser, a visual viewport that has shrunk can also move:
+ * scrolling a note down first slides it down the page, up to the
+ * keyboard's height, and only then scrolls the page. The bar is fixed to
+ * the page's window, not to what is seen of it, so it goes down by as much
+ * to stay on the keyboard, a frame or so behind the finger. The app's
+ * height knows nothing of that, so the move is taken off whichever height
+ * is used. The room below the note stays the keyboard's whole height, or
+ * the note would change its length while it scrolls.
  */
 
 interface Options {

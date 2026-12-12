@@ -14,6 +14,7 @@ import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
 import androidx.activity.enableEdgeToEdge
+import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import java.util.concurrent.atomic.AtomicReference
@@ -105,8 +106,16 @@ class KeyboardWatch(private val webView: WebView) {
     ViewCompat.setOnApplyWindowInsetsListener(webView) { view, insets ->
       keyboard = insets.getInsets(WindowInsetsCompat.Type.ime()).bottom
       send()
-      // The webview still gets every inset, for the page's safe areas.
-      ViewCompat.onApplyWindowInsets(view, insets)
+      // The webview gets every inset but the keyboard's, for the page's safe
+      // areas. Told of the keyboard, a webview from 139 on shrinks the visual
+      // viewport for it, and a swipe then slides that viewport down the page
+      // on the compositor, ahead of the page, so the bar trails the finger.
+      // Without it the page stays the window's height and the bar stays
+      // where `nib-keyboard` puts it.
+      val withoutKeyboard = WindowInsetsCompat.Builder(insets)
+        .setInsets(WindowInsetsCompat.Type.ime(), Insets.NONE)
+        .build()
+      ViewCompat.onApplyWindowInsets(view, withoutKeyboard)
     }
     // Where the webview ends can move after the insets do.
     webView.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> send() }

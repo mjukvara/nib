@@ -408,8 +408,11 @@ const typedLineInSight = async (page: Page) => {
         height: Math.round(line?.getBoundingClientRect().height ?? 0),
         bar: Math.round(bar?.top ?? -1),
         path: Math.round(Math.max(0, path?.bottom ?? 0)),
-        // What the keyboard takes off the page's bottom.
-        keyboard: Math.round(innerHeight - (visualViewport?.height ?? innerHeight)),
+        // What the keyboard takes off the page's bottom, as the app says or
+        // as the webview shrinks the view for it, whichever is more.
+        keyboard: Math.round(
+          Math.max((window as any).nibAndroid?.keyboard?.() ?? 0, innerHeight - (visualViewport?.height ?? innerHeight)),
+        ),
       }
     }, text)
   const keyboardShown = () => /mInputShown=true/.test(adb("shell", "dumpsys", "input_method"))
@@ -453,12 +456,16 @@ const barFollowsScroll = async (page: Page) => {
   const where = () =>
     page.evaluate(() => {
       const view = visualViewport!
+      const keyboard = Math.max((window as any).nibAndroid?.keyboard?.() ?? 0, innerHeight - view.height)
       return {
         bar: Math.round(document.querySelector("#keybar")?.getBoundingClientRect().bottom ?? -1),
-        seen: Math.round(view.offsetTop + view.height),
+        // The keyboard's top edge, on the page.
+        seen: Math.round(innerHeight - keyboard + view.offsetTop),
         moved: Math.round(view.offsetTop),
+        inner: innerHeight,
+        view: Math.round(view.height),
         y: Math.round(scrollY),
-        keyboard: Math.round(innerHeight - view.height),
+        keyboard: Math.round(keyboard),
       }
     })
   const { width, height, ratio } = await page.evaluate(() => ({
@@ -483,13 +490,95 @@ const barFollowsScroll = async (page: Page) => {
   const all = [...down, ...up]
   // Without both of these the checks after them would say nothing.
   check(all.every((at) => at.keyboard > 100), "in the app, the keyboard stays up while the note scrolls", JSON.stringify(all))
+  check(down.at(-1)!.y > down[0].y && up.at(-1)!.y < down.at(-1)!.y, "and the swipes scroll the note", JSON.stringify(all))
+  // What a webview from 139 on does when told of the keyboard: it shrinks
+  // the view by the keyboard's height, and a swipe slides it down the page by
+  // as much, on the compositor, so that the bar trailed the finger. The app
+  // keeps it from being told. Waydroid's WebView 153 still keeps 24px of the
+  // view back with the keyboard up, from no inset the app passes it, and
+  // slides by that much, which `--panned` follows.
   check(
-    down.at(-1)!.moved > 100 && down.at(-1)!.y > down[0].y && up.at(-1)!.moved < down.at(-1)!.moved,
-    "and the swipes move both the view over the keyboard and the note",
+    all.every((at) => at.inner - at.view < at.keyboard / 4),
+    "and the view is not shrunk for the keyboard, so it cannot slide down the page by its height",
+    JSON.stringify(all.map((at) => ({ shrunk: at.inner - at.view, moved: at.moved }))),
   )
   const on = (at: (typeof all)[number]) => Math.abs(at.bar - at.seen) <= 1
   check(down.every(on), "and the bar stays on the keyboard when scrolling down", JSON.stringify(down))
   check(up.every(on), "and when scrolling back up", JSON.stringify(up))
+  // What the view is still shrunk by, when it is not the keyboard's height.
+  const held = Math.max(...all.map((at) => at.inner - at.view))
+  await barDuringSwipe(page, px, width, height, ratio, held < all[0].keyboard / 4 ? held : 0)
+}
+/**
+ * The bar stays on the keyboard during a swipe too, not only once it is
+ * over. Where the page puts the bar can be right on every frame the page
+ * draws and still trail the finger, if the WebView moves what is seen
+ * without the page, so this looks where Android draws it: in screenshots
+ * taken while a slow swipe is under way, by a line drawn across the bar's
+ * top, against where that line is once the swipe is over.
+ */
+const barDuringSwipe = async (
+  page: Page,
+  px: (css: number) => string,
+  width: number,
+  height: number,
+  ratio: number,
+  held: number,
+) => {
+  await page.addStyleTag({
+    content: `#keybar::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px;
+      background: #f0f; z-index: 1; pointer-events: none; }`,
+  })
+  const column = Math.round((width / 2) * ratio)
+  /** The topmost row of the line in a screenshot, in the device's pixels, or -1. */
+  const barTop = () => {
+    const raw = Bun.spawnSync([ADB, "-s", DEVICE, "exec-out", "screencap"], { timeout: 10_000 }).stdout
+    if (raw.length < 12) return -1
+    const w = raw.readUInt32LE(0)
+    const h = raw.readUInt32LE(4)
+    // Android 13 adds a colour space to the header; older ones do not.
+    const header = raw.length - w * h * 4
+    if (header < 12 || column >= w) return -1
+    for (let y = 0; y < h; y++) {
+      const at = header + (y * w + column) * 4
+      if (raw[at] > 220 && raw[at + 1] < 40 && raw[at + 2] > 220) return y
+    }
+    return -1
+  }
+  /** Where the line is during a slow swipe, and where once it is over. */
+  const during = async (from: number, to: number) => {
+    const finger = Bun.spawn(
+      [ADB, "-s", DEVICE, "shell", "input", "swipe", px(width / 2), px(height * from), px(width / 2), px(height * to), "2500"],
+      { stdout: "ignore", stderr: "ignore" },
+    )
+    let over = false
+    void finger.exited.then(() => (over = true))
+    const seen: number[] = []
+    // A moment for the finger to start moving.
+    await sleep(300)
+    while (!over) {
+      seen.push(barTop())
+      await sleep(0)
+    }
+    await sleep(900)
+    return { seen, after: barTop() }
+  }
+  await page.keyboard.press("Control+Home")
+  await sleep(500)
+  const swipes = [await during(0.5, 0.2), await during(0.2, 0.5)]
+  const off = swipes.flatMap(({ seen, after }) => seen.map((y) => (y < 0 ? Infinity : Math.abs(y - after))))
+  check(
+    swipes.every(({ seen, after }) => after >= 0 && seen.length >= 2),
+    "in the app, the bar shows in screenshots taken during a swipe",
+    JSON.stringify(swipes),
+  )
+  // Two CSS pixels, a frame's worth of a slow finger at most, and what the
+  // WebView still slides the view by, which the bar follows a frame late.
+  check(
+    off.length > 0 && off.every((d) => d <= (2 + held) * ratio),
+    "and the bar stays on the keyboard during the swipe, not only after it",
+    JSON.stringify(swipes),
+  )
 }
 /**
  * Which images the app's content policy refuses, read in the app's own
