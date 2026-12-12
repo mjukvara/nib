@@ -85,7 +85,7 @@ Every release has a file for each platform under
 | Platform | |
 |---|---|
 | Linux | AppImage, `deb` or `rpm`, or `./install.sh` from a clone |
-| Windows | `.exe` installer |
+| Windows | `-setup.exe` installer, or the plain `.exe` to run without installing |
 | macOS | `.dmg`, for Apple silicon |
 | Android | APK |
 
@@ -95,8 +95,13 @@ says for each platform.
 The Windows and macOS files are not signed, so the system warns before
 opening them the first time.
 
-- **Windows.** SmartScreen says "Windows protected your PC". Click
-  *More info*, then *Run anyway*.
+- **Windows.** SmartScreen says "Windows protected your PC", for the
+  installer and the plain `.exe` alike. Click *More info*, then *Run
+  anyway*. The plain `.exe` needs the WebView2 runtime, which Windows 10
+  and 11 carry; the installer fetches it when it is missing. Like the
+  installed nib, it keeps what it remembers, such as which vault it
+  opened and the tabs, under `%APPDATA%\org.dlon.nib` and `%LOCALAPPDATA%\org.dlon.nib`,
+  not beside itself, and it does not update itself.
 - **macOS.** Open the `.dmg` and drag nib to Applications. The first time
   nib is opened, macOS says it could not verify that nib is free of
   malware. Click *Done*, open *System Settings* › *Privacy & Security*,

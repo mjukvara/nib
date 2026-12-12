@@ -7,6 +7,9 @@ line along.
 
 ## 2026-12-12
 
+- A release has a plain `.exe` for Windows beside the installer, which runs
+  nib without installing it. It needs the WebView2 runtime that Windows 10
+  and 11 carry, and keeps what it remembers where the installed nib does.
 - On Android, a test build, from CI or made by hand, installs beside a
   released nib instead of having to replace it. It is called "nib test" and
   its icon says TEST. Its settings, tabs and all-files access are its own,

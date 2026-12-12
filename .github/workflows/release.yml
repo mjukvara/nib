@@ -6,17 +6,18 @@
 # first.
 #
 # Each platform is a job of its own on its own runner: the AppImage, the deb
-# and the rpm on Linux, the NSIS installer on Windows, the dmg on macOS, and
-# the phone's APK. The APK is signed with nib's release keystore, in the
-# ANDROID_RELEASE_KEYSTORE and ANDROID_RELEASE_KEYSTORE_PASSWORD secrets, not
-# with the debug one apk.yml signs with. It is also the only APK with the ID
-# `org.dlon.nib`, which NIB_RELEASE_ID asks for: every other build is
-# `org.dlon.nib.test`, and installs beside it. The desktop files are not
-# code-signed; the README says how to open them anyway. Each job keeps its
-# files as an artifact, and the release job, which waits for all of them,
-# publishes the release with them. When one job fails, such as macos when
-# GitHub has no Mac free, nothing is published; re-running the failed jobs
-# builds that one again and then publishes.
+# and the rpm on Linux, the NSIS installer and a plain exe on Windows, the dmg
+# on macOS, and the phone's APK. The APK is signed with nib's release
+# keystore, in the ANDROID_RELEASE_KEYSTORE and
+# ANDROID_RELEASE_KEYSTORE_PASSWORD secrets, not with the debug one apk.yml
+# signs with. It is also the only APK with the ID `org.dlon.nib`, which
+# NIB_RELEASE_ID asks for: every other build is `org.dlon.nib.test`, and
+# installs beside it. The desktop files are not code-signed; the README says
+# how to open them anyway. Each job keeps its files as an artifact, and the
+# release job, which waits for all of them, publishes the release with them.
+# When one job fails, such as macos when GitHub has no Mac free, nothing is
+# published; re-running the failed jobs builds that one again and then
+# publishes.
 #
 # Started by hand (workflow_dispatch, on any branch), it does all of that but
 # the release: the same builds and signing with the version in
@@ -112,8 +113,10 @@ jobs:
           retention-days: 7
 
   # The installer expects the WebView2 runtime that Windows 10 and 11 carry,
-  # and fetches it when it is missing. The runner has Rust's MSVC toolchain,
-  # and Tauri fetches NSIS itself. Bash, so the steps read as on the others.
+  # and fetches it when it is missing. Beside it goes the plain nib.exe the
+  # build leaves, which runs without installing: the frontend is inside it,
+  # but it cannot fetch WebView2. The runner has Rust's MSVC toolchain, and
+  # Tauri fetches NSIS itself. Bash, so the steps read as on the others.
   windows:
     needs: prepare
     runs-on: windows-2025
@@ -133,6 +136,7 @@ jobs:
       - run: |
           mkdir files
           cp "src-tauri/target/release/bundle/nsis/nib_${VERSION}_x64-setup.exe" files/
+          cp src-tauri/target/release/nib.exe "files/nib_${VERSION}_x64.exe"
           ls -l files
       - uses: actions/upload-artifact@v7
         with:
