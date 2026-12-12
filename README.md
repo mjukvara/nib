@@ -3,12 +3,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/mjukvara/nib/releases"><img src="docs/platforms.svg" width="480" alt="For Linux, macOS, Windows and Android"></a>
+  <a href="https://github.com/mjukvara/nib/releases/latest"><img src="https://img.shields.io/badge/platforms-Linux%20%7C%20macOS%20%7C%20Windows%20%7C%20Android-3b6ea5" alt="Platforms: Linux, macOS, Windows, Android"></a>
+  <a href="https://github.com/mjukvara/nib/releases/latest"><img src="https://img.shields.io/github/v/release/mjukvara/nib?label=release&color=3f8a55" alt="Latest release"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-2f6b45" alt="License: GPL-3.0"></a>
 </p>
 
 <p align="center">
-  <a href="https://github.com/mjukvara/nib/releases/latest"><img src="https://img.shields.io/github/v/release/mjukvara/nib?label=release&color=3f8a55" alt="Latest release"></a>
-  <img src="https://img.shields.io/badge/license-GPL--3.0-2f6b45" alt="License: GPL-3.0">
+  <a href="https://github.com/mjukvara/nib/releases"><img src="docs/platforms.svg" width="480" alt="For Linux, macOS, Windows and Android"></a>
 </p>
 
 <p align="center">
