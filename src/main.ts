@@ -1603,8 +1603,12 @@ function buildState(doc: string) {
       // indenting. In nib they go back and forward through the notes, from
       // the window, which hears them after the editor: kept here, they
       // dedented a nested list item and then went back as well. Tab and
-      // Shift-Tab indent.
-      keymap.of([...defaultKeymap.filter((b) => b.key !== "Mod-[" && b.key !== "Mod-]"), ...historyKeymap]),
+      // Shift-Tab indent. Less `Mod-i` too, which selected the paragraph
+      // around the cursor before the window put the italics on.
+      keymap.of([
+        ...defaultKeymap.filter((b) => b.key !== "Mod-[" && b.key !== "Mod-]" && b.key !== "Mod-i"),
+        ...historyKeymap,
+      ]),
     ],
   })
 }

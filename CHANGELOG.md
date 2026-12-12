@@ -7,6 +7,8 @@ line along.
 
 ## 2026-12-12
 
+- `Mod-I` makes only what is selected italic, or with nothing selected
+  starts italics at the cursor. It took the whole paragraph.
 - On Android, the bar of typing keys stays on the keyboard while the note
   scrolls. Scrolling down took it up the screen with the text, by as much as
   the keyboard's height.

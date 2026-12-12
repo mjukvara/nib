@@ -952,6 +952,50 @@ try {
   const onBlank = await page.evaluate(() => (window as any).__view.state.doc.toString())
   check(onBlank === "    written", "Tab on a blank line types after the indent", JSON.stringify(onBlank))
 
+  // Bold and italic are the window's keys, which it hears after the editor.
+  // A key the editor binds as well moves the selection before the mark goes on.
+  for (const [key, marker, name] of [["b", "**", "bold"], ["i", "*", "italic"]]) {
+    const pressed = async (text: string, anchor: number, head: number) => {
+      await page.evaluate(
+        ({ text, anchor, head }) => {
+          const view = (window as any).__view
+          view.dispatch({
+            changes: { from: 0, to: view.state.doc.length, insert: text },
+            selection: { anchor, head },
+          })
+          view.focus()
+        },
+        { text, anchor, head },
+      )
+      await page.keyboard.press(`Control+${key}`)
+      await page.waitForTimeout(150)
+      return page.evaluate(() => {
+        const { doc, selection } = (window as any).__view.state
+        const { from, to } = selection.main
+        return { doc: doc.toString(), selected: doc.sliceString(from, to), from }
+      })
+    }
+    const word = await pressed("one two three", 4, 7)
+    check(
+      word.doc === `one ${marker}two${marker} three` && word.selected === "two",
+      `Ctrl-${key.toUpperCase()} on a selected word makes that word alone ${name}`,
+      JSON.stringify(word),
+    )
+    const at = 4 + marker.length
+    const plain = await pressed(word.doc, at, at + 3)
+    check(
+      plain.doc === "one two three" && plain.selected === "two",
+      "and on it again takes the mark off",
+      JSON.stringify(plain),
+    )
+    const empty = await pressed("one  three", 4, 4)
+    check(
+      empty.doc === `one ${marker}${marker} three` && empty.selected === "" && empty.from === at,
+      "and with nothing selected puts the cursor between an empty pair",
+      JSON.stringify(empty),
+    )
+  }
+
   await page.evaluate(() => {
     const view = (window as any).__view
     view.dispatch({
