@@ -127,6 +127,12 @@ Visual Studio C++ build tools it links against. `icons/icon.ico` is needed
 too, and is in the repository: `tauri-build` refuses to start without one
 here, since every Windows executable carries its icon as a resource.
 
+The installed app has the webview's inspector, for a bug that only shows up
+in daily use: `Ctrl-Shift-I`, or `Cmd-Option-I` on macOS. In its console,
+`__view` is the editor's `EditorView` and `__stalls()` lists the last
+freezes. The phone's app has neither the inspector nor `__view`, since there
+it would let anything that may debug over USB read the notes.
+
 ### The phone
 
 Android is a Tauri target like the others, and the same front end and the

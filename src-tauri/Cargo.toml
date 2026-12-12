@@ -31,6 +31,13 @@ nib-vault = { path = "vault" }
 [target.'cfg(target_os = "android")'.dependencies]
 tauri-plugin-opener = "2"
 
+# The web inspector in the installed app, so that a bug met in daily use can
+# be looked into while it is there. Not on a phone, where it would open the
+# webview, and so the notes, to anything that may debug over USB. On macOS it
+# calls a private API, which only the App Store minds.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri = { version = "2", features = ["devtools"] }
+
 # `vault` is a workspace of its own, so that it can be tested without
 # resolving Tauri's dependency graph. Nested inside this one it has to be
 # excluded by name, or cargo sees two roots in one workspace and refuses.

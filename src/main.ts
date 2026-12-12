@@ -1631,15 +1631,17 @@ async function main() {
   // on a phone the tree is over the note being touched.
   view.contentDOM.addEventListener("focus", () => closeDrawer())
   // Before a note is opened, so that a freeze while one is opening is caught
-  // too. The status line is where it is said, since the app is built without
-  // devtools and a freeze nobody can read about is a freeze nobody can fix.
+  // too. The status line is where it is said: the phone's app has no devtools,
+  // and on a desktop nobody has them open when a freeze comes.
   watchForStalls({
     doing: () =>
       `${currentNote}, ${view.state.doc.length} chars` + (pending ? ", unsaved" : ""),
     onStall: (stall) => status(describeStall(stall), "error"),
   })
-  // Handle for driving the editor from a browser test. Dev builds only.
-  if (import.meta.env.DEV) Object.assign(window, { __view: view })
+  // A handle on the editor, for the browser checks, and for the devtools of
+  // the installed desktop app, so that a bug can be looked into where it shows
+  // up. Not in the phone's app, which is built without devtools.
+  if (import.meta.env.DEV || !android) Object.assign(window, { __view: view })
   // On the document, not in the editor's keymap. A binding there only fires
   // while the editor has focus, so clicking the tree and pressing the tree's
   // own shortcut gave you the browser's bookmark bar instead.

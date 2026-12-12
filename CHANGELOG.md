@@ -7,6 +7,9 @@ line along.
 
 ## 2026-12-12
 
+- The installed desktop app has the webview's inspector, on `Ctrl-Shift-I`,
+  or `Cmd-Option-I` on macOS, so that a bug can be looked into where it
+  shows up. The phone's app does not.
 - The README's *Install* section says how to install nib on Android with
   Obtainium, which then offers each new release as an update. A QR code
   beside the steps opens Obtainium on the phone with nib's address filled
