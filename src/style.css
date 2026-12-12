@@ -70,6 +70,9 @@
   --inset-bottom: env(safe-area-inset-bottom, 0px);
   /* How much of the page the on-screen keyboard covers; set by keybar.ts. */
   --keyboard: 0px;
+  /* How far what is seen of the page has moved down it, which it can while
+     the keyboard is up; set by keybar.ts. */
+  --panned: 0px;
 }
 
 /* The bars along the top, and the buttons on them and in the tree's
@@ -886,7 +889,7 @@ body.nib-with-path.nib-with-tabs {
   position: fixed;
   left: 0;
   right: 0;
-  bottom: max(var(--keyboard), var(--inset-bottom));
+  bottom: calc(max(var(--keyboard), var(--inset-bottom)) - var(--panned));
   z-index: 3;
   display: flex;
   align-items: center;

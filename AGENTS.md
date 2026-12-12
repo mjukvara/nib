@@ -65,7 +65,9 @@ phone checks in `test/phone.ts`, which the browser suite runs at a phone's
 size too, with touch emulated over DevTools, since Waydroid's input is a
 mouse and nib would take the desktop's path. Last, a tap through Android's
 own input raises its keyboard, and typing at the end of a long note has to
-keep the line just above the bar on the keyboard. Waydroid's image is a
+keep the line just above the bar on the keyboard, and the bar has to stay on
+the keyboard while the note is swiped down and up. It prints the WebView's
+version, since the phone's updates on its own. Waydroid's image is a
 `userdebug` build, on which Android's WebView lets DevTools attach to any
 app. For a system that is not debuggable, such as a Play Store emulator, the
 check's APK also turns WebView debugging on itself: `NIB_WEBVIEW_DEBUG=1` sets
@@ -90,6 +92,12 @@ So an Android change is answered in four parts, in this order:
 4. An APK for a real phone, aarch64 and signed, with a list of what to look
    at. Anything about touch, the keyboard, or how the app feels is only
    answered there.
+
+CI does not run `check:android`. Run it here for any change to the bar on the
+keyboard (`src/keybar.ts`), to the insets or the keyboard's height in
+`src/style.css` or `MainActivity.kt`, or to the versions of Tauri or
+CodeMirror: the browser suite only imitates the keyboard, and how the WebView
+makes room for a real one is what has broken the bar.
 
 Say plainly which of these a claim rests on. "Compiles for the device",
 "starts on Android" and "works on the phone" are not the same sentence.

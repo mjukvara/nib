@@ -25,8 +25,16 @@ import { iconButton } from "./path"
  * draws edge to edge, so the keyboard is laid over the webview rather than
  * shrinking it, and only Android knows its height: `MainActivity` sends it
  * as a `nib-keyboard` event. A phone's browser shrinks the visual viewport
- * instead, which is the other half. The larger of the two is used, so a
- * webview that one day does both is not counted twice.
+ * instead, which is the other half, and a newer webview does both. The
+ * larger of the two is used, so the keyboard is not counted twice.
+ *
+ * A visual viewport that has shrunk can also move: scrolling a note down
+ * first slides it down the page, up to the keyboard's height, and only then
+ * scrolls the page. The bar is fixed to the page's window, not to what is
+ * seen of it, so it goes down by as much to stay on the keyboard. The app's
+ * height knows nothing of that, so the move is taken off whichever height is
+ * used. The room below the note stays the keyboard's whole height, or the
+ * note would change its length while it scrolls.
  */
 
 interface Options {
@@ -66,6 +74,8 @@ let redoButton: HTMLButtonElement | null = null
 /** In CSS pixels, as the app last said. */
 let fromApp = 0
 let covered = 0
+/** How far down the page the visual viewport has moved, in CSS pixels. */
+let panned = 0
 
 function textButton(name: string, label: string, title: string, run: () => void) {
   const button = document.createElement("button")
@@ -78,16 +88,16 @@ function textButton(name: string, label: string, title: string, run: () => void)
   return button
 }
 
-/** What the keyboard covers of the page's bottom, in CSS pixels. */
+/** What the keyboard covers of the page's bottom, and where the view of it is. */
 function measure() {
   const viewport = window.visualViewport
-  const fromViewport = viewport
-    ? Math.max(0, window.innerHeight - viewport.height - viewport.offsetTop)
-    : 0
-  const next = Math.round(Math.max(fromApp, fromViewport))
-  if (next === covered) return
-  covered = next
-  document.documentElement.style.setProperty("--keyboard", `${covered}px`)
+  const fromViewport = viewport ? Math.max(0, window.innerHeight - viewport.height) : 0
+  const height = Math.round(Math.max(fromApp, fromViewport))
+  // Never past the page's own bottom, whatever order the two are told in.
+  const down = Math.round(Math.min(height, Math.max(0, viewport?.offsetTop ?? 0)))
+  const style = document.documentElement.style
+  if (height !== covered) style.setProperty("--keyboard", `${(covered = height)}px`)
+  if (down !== panned) style.setProperty("--panned", `${(panned = down)}px`)
 }
 
 export function mountKeyBar(options: Options) {

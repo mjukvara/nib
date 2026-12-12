@@ -430,7 +430,58 @@ const typedLineInSight = async (page: Page) => {
   const close = seen.every((at) => at.bar - at.bottom < at.height)
   check(close, "and just above it, not pushed up the screen", JSON.stringify(seen.map((at) => at.bar - at.bottom)))
   check(keyboardShown(), "and the keyboard is still up after it")
+  await barFollowsScroll(page)
   adb("shell", "input", "keyevent", "KEYCODE_BACK")
+}
+/**
+ * Scrolling a note with Android's keyboard up leaves the bar on the
+ * keyboard. The WebView shrinks its visual viewport for the keyboard, and a
+ * swipe first slides that down the page, which once took the bar up the
+ * screen with the text. Swiped through Android's own input, since that slide
+ * is the WebView's answer to a finger, not something the page can do.
+ * The keyboard is up already, from `typedLineInSight`.
+ */
+const barFollowsScroll = async (page: Page) => {
+  const where = () =>
+    page.evaluate(() => {
+      const view = visualViewport!
+      return {
+        bar: Math.round(document.querySelector("#keybar")?.getBoundingClientRect().bottom ?? -1),
+        seen: Math.round(view.offsetTop + view.height),
+        moved: Math.round(view.offsetTop),
+        y: Math.round(scrollY),
+        keyboard: Math.round(innerHeight - view.height),
+      }
+    })
+  const { width, height, ratio } = await page.evaluate(() => ({
+    width: innerWidth,
+    height: innerHeight,
+    ratio: devicePixelRatio,
+  }))
+  const px = (css: number) => `${Math.round(css * ratio)}`
+  const swipe = async (from: number, to: number) => {
+    adb("shell", "input", "swipe", px(width / 2), px(height * from), px(width / 2), px(height * to), "600")
+    // Past the fling after it.
+    await sleep(900)
+    return where()
+  }
+  // From the top, so there is note to scroll both ways.
+  await page.keyboard.press("Control+Home")
+  await sleep(500)
+  const down = [await where()]
+  for (let i = 0; i < 3; i++) down.push(await swipe(0.45, 0.2))
+  const up: typeof down = []
+  for (let i = 0; i < 3; i++) up.push(await swipe(0.2, 0.45))
+  const all = [...down, ...up]
+  // Without both of these the checks after them would say nothing.
+  check(all.every((at) => at.keyboard > 100), "in the app, the keyboard stays up while the note scrolls", JSON.stringify(all))
+  check(
+    down.at(-1)!.moved > 100 && down.at(-1)!.y > down[0].y && up.at(-1)!.moved < down.at(-1)!.moved,
+    "and the swipes move both the view over the keyboard and the note",
+  )
+  const on = (at: (typeof all)[number]) => Math.abs(at.bar - at.seen) <= 1
+  check(down.every(on), "and the bar stays on the keyboard when scrolling down", JSON.stringify(down))
+  check(up.every(on), "and when scrolling back up", JSON.stringify(up))
 }
 /**
  * Which images the app's content policy refuses, read in the app's own
@@ -521,6 +572,10 @@ try {
     check(opened !== undefined, "and attaches to nib's page, with a note open in it")
     if (opened) {
       const { page } = opened
+      // The phone's WebView updates on its own, so a difference between the
+      // two starts with which version this was.
+      const agent = await page.evaluate(() => navigator.userAgent)
+      console.log(`      WebView ${agent.match(/Chrome\/([\d.]+)/)?.[1] ?? agent}`)
       await page.locator(".cm-content").click()
       await page.keyboard.press("Control+End")
       await page.keyboard.type(TYPING)

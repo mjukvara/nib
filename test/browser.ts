@@ -6243,6 +6243,12 @@ try {
       viewport.height = window.innerHeight - height
       viewport.dispatchEvent(new Event("resize"))
     }
+    // Scrolling slides a shrunken visual viewport down the page before it
+    // scrolls the page itself.
+    ;(window as any).__pan = (offset: number) => {
+      viewport.offsetTop = offset
+      viewport.dispatchEvent(new Event("scroll"))
+    }
   })
   await browserTab.goto(`${APP_URL}#${encodeURIComponent(`${FORMAT}.md`)}`)
   await browserTab.waitForSelector(".cm-content")
@@ -6288,6 +6294,43 @@ try {
     "and typing in a long note keeps the line right above the bar, not a keyboard higher",
     JSON.stringify(typed),
   )
+
+  // The bar stays at the bottom of what is seen while the visual viewport
+  // moves, whoever says the keyboard is up, and the note keeps its length,
+  // which takes a note longer than the window to see.
+  // `app` is the height the app reports, `shrunk` what the webview takes off
+  // the visual viewport. One that has not shrunk has nowhere to move to.
+  for (const { app, shrunk, label } of [
+    { app: 0, shrunk: 250, label: "with only the visual viewport shrunk" },
+    { app: 250, shrunk: 250, label: "with the app reporting the keyboard too" },
+    { app: 250, shrunk: 0, label: "with only the app reporting it" },
+  ]) {
+    const steps = []
+    for (const offset of shrunk ? [0, 60, 125, 250, 125, 0] : [0])
+      steps.push(
+        await browserTab.evaluate(
+          async ({ app, shrunk, offset }) => {
+            dispatchEvent(new CustomEvent("nib-keyboard", { detail: app }))
+            ;(window as any).__keyboard(shrunk)
+            ;(window as any).__pan(offset)
+            await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+            return {
+              offset,
+              bar: Math.round(document.getElementById("keybar")!.getBoundingClientRect().bottom),
+              seen: innerHeight - Math.max(app, shrunk) + offset,
+              note: document.documentElement.scrollHeight,
+            }
+          },
+          { app, shrunk, offset },
+        ),
+      )
+    check(
+      steps.every((at) => at.bar === at.seen && at.note === steps[0].note),
+      `scrolling keeps the bar on the keyboard, ${label}`,
+      JSON.stringify(steps),
+    )
+  }
+
   await browserTab.evaluate(() => {
     const view = (window as any).__view
     view.dispatch({ changes: { from: view.state.doc.line(1).to, to: view.state.doc.length }, selection: { anchor: 0 } })

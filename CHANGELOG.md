@@ -7,6 +7,9 @@ line along.
 
 ## 2026-12-12
 
+- On Android, the bar of typing keys stays on the keyboard while the note
+  scrolls. Scrolling down took it up the screen with the text, by as much as
+  the keyboard's height.
 - The installed desktop app has the webview's inspector, on `Ctrl-Shift-I`,
   or `Cmd-Option-I` on macOS, so that a bug can be looked into where it
   shows up. The phone's app does not.
