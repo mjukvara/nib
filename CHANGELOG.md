@@ -7,6 +7,10 @@ line along.
 
 ## 2026-12-13
 
+- On a touch screen, search, the open-note palette and the pickers built on
+  it, such as moving a note or a tag's notes, have a ✕ that closes them. A phone has no Escape, and with the keyboard up and a list of hits
+  there was little outside the panel to tap, so search could not be left.
+
 - The dev server, and the checks' servers, no longer watch `src-tauri`.
   With Rust's `target` built there, the watch took tens of thousands of the
   system's file watches, and the vault's own watch could then fail.

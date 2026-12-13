@@ -320,11 +320,17 @@ body::before {
   font-family: var(--font-ui);
 }
 
+.nib-switcher-field {
+  display: flex;
+  align-items: center;
+  border-bottom: 1px solid var(--rule);
+}
+
 .nib-switcher-input {
-  width: 100%;
+  flex: 1;
+  min-width: 0;
   box-sizing: border-box;
   border: 0;
-  border-bottom: 1px solid var(--rule);
   background: transparent;
   color: var(--fg);
   font: inherit;
@@ -352,6 +358,28 @@ body::before {
   cursor: pointer;
 }
 .nib-switcher-item.is-active { background: var(--code-bg); }
+
+/* For a thumb only: a mouse has Escape and the backdrop. As find's ✕ is on
+   a touch screen, and pressed the same way. */
+.nib-switcher-close { display: none; }
+@media (pointer: coarse) {
+  .nib-switcher-close {
+    display: block;
+    flex: none;
+    min-width: 2.6rem;
+    height: 2.6rem;
+    margin-right: 0.3rem;
+    border: 0;
+    border-radius: 4px;
+    background: none;
+    color: var(--muted);
+    font: inherit;
+    font-size: 19px;
+    line-height: 1;
+    touch-action: manipulation;
+  }
+  .nib-switcher-close:active { background: var(--code-bg); color: var(--fg); }
+}
 
 .nib-switcher-hint {
   color: var(--muted);

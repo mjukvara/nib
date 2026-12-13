@@ -248,6 +248,36 @@ export const searchHitIsRead = async (page: Page, check: Check, needle: string, 
 }
 
 /**
+ * Search and the palette close at a tap on their ✕, as a phone has no Escape
+ * and, with the keyboard up and a list of hits, little backdrop to tap. The
+ * note showing stays. `needle` is text the vault holds, so search lists hits
+ * under the field before it is closed.
+ */
+export const panelsCloseByTouch = async (page: Page, check: Check, needle: string, where: string) => {
+  const showing = () => page.evaluate(() => decodeURIComponent(location.hash.slice(1)))
+  const was = await showing()
+  const closes = async (opener: string, filled: () => Promise<unknown>) => {
+    // Failing here fails the check, not the suite, and says where it stopped.
+    const why = await tap(page, page.locator(`.nib-path-button[aria-label="${opener}"]`))
+      .then(() => page.waitForSelector(".nib-switcher-input:focus", { timeout: 10_000 }))
+      .then(filled)
+      .then(() => tap(page, page.locator(".nib-switcher-close")))
+      .then(() => page.waitForSelector(".nib-switcher-backdrop", { state: "detached", timeout: 10_000 }))
+      .then(() => "", (e: Error) => e.message.split("\n")[0])
+    // Left open, it would hold the next check behind it.
+    if (why && (await page.locator(".nib-switcher").count())) await page.keyboard.press("Escape")
+    return why
+  }
+  const search = await closes("Search the vault", async () => {
+    await page.keyboard.type(needle)
+    await page.locator(".nib-search-hit").first().waitFor({ timeout: 10_000 })
+  })
+  check(!search && (await showing()) === was, `${where}, search with hits listed closes at its ✕`, search || (await showing()))
+  const palette = await closes("Open a note", async () => {})
+  check(!palette && (await showing()) === was, `${where}, the palette closes at its ✕`, palette || (await showing()))
+}
+
+/**
  * A note a tapped link leads to that is not there yet is opened to be
  * written, so the cursor goes into it and the keyboard comes up. `page` shows
  * a note that links to `name`, which is not in the vault. The cursor is taken

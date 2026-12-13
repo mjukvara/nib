@@ -15,6 +15,27 @@ const stripExtension = (path: string) => path.replace(/\.md$/, "")
 export const pointerMoved = (event: MouseEvent) => event.movementX !== 0 || event.movementY !== 0
 
 /**
+ * The field at the top of the palette and of search, with a button that
+ * closes the panel. Escape and a press outside close it too, but a phone has
+ * no Escape, and with the keyboard up and a list of hits there is little
+ * outside to press, and nothing says it is there. So the button shows on a
+ * touch screen only, as the stylesheet has it; a mouse has the other two.
+ */
+export function fieldWithClose(input: HTMLInputElement, dismiss: () => void): HTMLElement {
+  const row = document.createElement("div")
+  row.className = "nib-switcher-field"
+  const button = document.createElement("button")
+  button.type = "button"
+  button.className = "nib-switcher-close"
+  button.textContent = "✕"
+  button.title = "Close (Escape)"
+  button.setAttribute("aria-label", "Close")
+  button.addEventListener("click", dismiss)
+  row.append(input, button)
+  return row
+}
+
+/**
  * Subsequence match, scored so that tighter and better-anchored matches win.
  *
  * Returns null when the query does not appear in order at all.
@@ -156,7 +177,7 @@ export function openSwitcher({
   input.className = "nib-switcher-input"
   input.placeholder = placeholder
   input.spellcheck = false
-  panel.appendChild(input)
+  panel.appendChild(fieldWithClose(input, () => dismiss()))
 
   const list = document.createElement("ul")
   list.className = "nib-switcher-list"
