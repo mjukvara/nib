@@ -488,14 +488,15 @@ function markFolder(folder: string) {
  * Putting the cursor in the note is also the gesture for "I am done with
  * the tree": on a phone the tree is over the note, so leaving it open would
  * mean typing underneath it. On a wide screen the tree is beside the note
- * and in nobody's way, so nothing happens there.
+ * and in nobody's way, so nothing happens there. Says whether it closed.
  */
-export function closeDrawer() {
-  if (!visible || !narrow()) return
+export function closeDrawer(): boolean {
+  if (!visible || !narrow()) return false
   visible = false
   writeStored(VISIBLE_KEY, visible)
   if (latest) renderSidebar(latest)
   else applySidebarLayout()
+  return true
 }
 
 export function toggleSidebar(): boolean {

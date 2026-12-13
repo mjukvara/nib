@@ -34,6 +34,7 @@ import {
   newInChosenFolder,
   pickedInPaletteIsRead,
   panelsCloseByTouch,
+  panelsCloseOnBack,
   searchHitIsRead,
   tappedLinkIsRead,
   tappedMissingLinkIsWritten,
@@ -630,6 +631,23 @@ const androidInput = () => {
       ?.trim() ?? "topResumedActivity unknown"
   return `${shown}, ${top}`
 }
+/** Whether nib is the activity in front. */
+const inFront = () =>
+  adb("shell", "dumpsys", "activity", "activities")
+    .split("\n")
+    .some((line) => line.includes("topResumedActivity") && line.includes(ACTIVITY))
+/**
+ * Presses Android's back. With its keyboard up, the first back only puts
+ * the keyboard away, as on the phone, so that one is pressed first.
+ */
+const androidBack = async () => {
+  if (/mInputShown=true/.test(adb("shell", "dumpsys", "input_method"))) {
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    await sleep(500)
+  }
+  adb("shell", "input", "keyevent", "KEYCODE_BACK")
+  return undefined
+}
 /**
  * `check` for the checks that compose over DevTools, which under load have
  * now and then had the composed text doubled. A failure also says what
@@ -713,6 +731,10 @@ try {
       await tappedRowIsRead(again.page, check, TYPED, "in the app")
       await searchHitIsRead(again.page, check, "SHOWN BEFORE THE TYPED NOTE", BEFORE, "in the app")
       await panelsCloseByTouch(again.page, check, "SHOWN BEFORE THE TYPED NOTE", "in the app")
+      // Android's own back, which goes to the page before Wry's history.
+      // Waydroid's page is wide, so the tree is no drawer there.
+      await panelsCloseOnBack(again.page, check, "SHOWN BEFORE THE TYPED NOTE", "in the app", androidBack, false)
+      check(inFront(), "and nib is still in front after it", androidInput())
       // Opened here, not left by the search hit, so a failure there is not two.
       adb(...pinned(`${BEFORE}.md`))
       await again.page.locator(".cm-line", { hasText: "SHOWN BEFORE" }).waitFor({ timeout: 20_000 }).catch(() => {})

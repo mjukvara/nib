@@ -13,6 +13,8 @@ import android.os.Environment
 import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
+import androidx.activity.ComponentActivity
+import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
@@ -136,6 +138,30 @@ class KeyboardWatch(private val webView: WebView) {
   }
 }
 
+/**
+ * Back goes to the page first, and to Wry only when the page did not take it.
+ *
+ * Wry's own back goes back in the webview's history, which is the notes',
+ * or leaves the app, so with search or a menu open it changed the note
+ * behind it, or closed nib. The page closes what is open, as Escape would,
+ * and says whether there was anything (`back.ts`). Added after Wry's, so it
+ * is asked first. The page answers on the next turn of this thread, so a
+ * page that does not answer leaves back doing nothing, not leaving.
+ */
+class BackToPage(
+  private val activity: ComponentActivity,
+  private val webView: WebView,
+) : OnBackPressedCallback(true) {
+  override fun handleOnBackPressed() {
+    webView.evaluateJavascript("typeof nibBack == 'function' && nibBack()") { taken ->
+      if (taken == "true") return@evaluateJavascript
+      isEnabled = false
+      activity.onBackPressedDispatcher.onBackPressed()
+      isEnabled = true
+    }
+  }
+}
+
 class MainActivity : TauriActivity() {
   private val waitingShortcut = AtomicReference<String?>(null)
   private var page: WebView? = null
@@ -158,6 +184,7 @@ class MainActivity : TauriActivity() {
     val keyboard = KeyboardWatch(webView)
     webView.addJavascriptInterface(ShortcutBridge(waitingShortcut, NotePins(this), keyboard), "nibAndroid")
     keyboard.start()
+    onBackPressedDispatcher.addCallback(this, BackToPage(this, webView))
   }
 
   override fun onNewIntent(intent: Intent) {

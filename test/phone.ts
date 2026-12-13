@@ -278,6 +278,63 @@ export const panelsCloseByTouch = async (page: Page, check: Check, needle: strin
 }
 
 /**
+ * Android's back closes what is open over the note -- search with hits
+ * listed, the palette, find in the note, and on a narrow screen the tree's
+ * drawer -- and leaves the same note showing, where it used to go back in
+ * the notes' history.
+ * `back` presses it: in the app Android's own back, in the browser the page's
+ * half of it, `nibBack`, whose answer it returns. With nothing open the page
+ * must not take back, or nib could never be left by it.
+ */
+export const panelsCloseOnBack = async (
+  page: Page,
+  check: Check,
+  needle: string,
+  where: string,
+  back: () => Promise<boolean | undefined>,
+  drawer: boolean,
+) => {
+  const showing = () => page.evaluate(() => decodeURIComponent(location.hash.slice(1)))
+  const was = await showing()
+  const closes = async (open: () => Promise<unknown>, gone: string) => {
+    // Failing here fails the check, not the suite, and says where it stopped.
+    let taken: boolean | undefined
+    const why = await open()
+      .then(async () => (taken = await back()))
+      .then(() => page.waitForSelector(gone, { state: "detached", timeout: 10_000 }))
+      .then(() => (taken === false ? "back was not taken" : ""), (e: Error) => e.message.split("\n")[0])
+    // Left open, it would hold the next check behind it.
+    if (why && (await page.locator(".nib-switcher, .nib-find").count())) await page.keyboard.press("Escape")
+    return why
+  }
+  const opened = (opener: string) => () =>
+    tap(page, page.locator(`.nib-path-button[aria-label="${opener}"]`)).then(() =>
+      page.waitForSelector(".nib-switcher-input:focus", { timeout: 10_000 }),
+    )
+  const search = await closes(async () => {
+    await opened("Search the vault")()
+    await page.keyboard.type(needle)
+    await page.locator(".nib-search-hit").first().waitFor({ timeout: 10_000 })
+  }, ".nib-switcher-backdrop")
+  check(!search && (await showing()) === was, `${where}, back closes search with hits listed`, search || (await showing()))
+  const palette = await closes(opened("Open a note"), ".nib-switcher-backdrop")
+  check(!palette && (await showing()) === was, `${where}, back closes the palette`, palette || (await showing()))
+  const find = await closes(async () => {
+    await tap(page, page.locator('#note-path .nib-path-button[aria-label="Find in the note"]'))
+    await page.locator(".nib-find").waitFor({ timeout: 10_000 })
+  }, ".nib-find")
+  check(!find && (await showing()) === was, `${where}, back closes find in the note`, find || (await showing()))
+  if (drawer) {
+    const tree = await closes(async () => {
+      if (await page.evaluate(() => document.querySelector<HTMLElement>("#sidebar")?.hidden ?? true))
+        await tap(page, page.locator("#sidebar-toggle"))
+      await page.locator(".nib-tree-pane").waitFor({ timeout: 10_000 })
+    }, "#sidebar:not([hidden]) .nib-tree-pane")
+    check(!tree && (await showing()) === was, `${where}, back closes the tree's drawer`, tree || (await showing()))
+  }
+}
+
+/**
  * A note a tapped link leads to that is not there yet is opened to be
  * written, so the cursor goes into it and the keyboard comes up. `page` shows
  * a note that links to `name`, which is not in the vault. The cursor is taken

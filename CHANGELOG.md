@@ -7,6 +7,11 @@ line along.
 
 ## 2026-12-13
 
+- On Android, back closes what is open first, as Escape does: search, the
+  palette, a menu or question, find in the note, and the tree's drawer.
+  Only with nothing open does it go back to the note before, or leave nib.
+  It used to change the note behind an open panel, or close nib.
+
 - On a touch screen, search, the open-note palette and the pickers built on
   it, such as moving a note or a tag's notes, have a ✕ that closes them. A phone has no Escape, and with the keyboard up and a list of hits
   there was little outside the panel to tap, so search could not be left.

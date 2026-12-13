@@ -41,6 +41,7 @@ import {
   pathBarAwayOnScroll,
   pickedInPaletteIsRead,
   panelsCloseByTouch,
+  panelsCloseOnBack,
   searchHitIsRead,
   shown as shownIn,
   tapTile,
@@ -6454,6 +6455,13 @@ try {
   // As `check:android` taps one in the app too.
   await searchHitIsRead(app, check, "keyboard needle", READ_B, "on a phone")
   await panelsCloseByTouch(app, check, "keyboard needle", "on a phone")
+  // As `check:android` presses Android's back in the app too; here the
+  // page's half of it, which the app asks first.
+  const pageBack = () => app.evaluate(() => (window as any).nibBack?.() as boolean | undefined)
+  await panelsCloseOnBack(app, check, "keyboard needle", "on a phone", pageBack, true)
+  await app.locator(".cm-content").evaluate((note: HTMLElement) => note.blur())
+  const untaken = await pageBack()
+  check(untaken === false, "and with nothing open, the page leaves back to the app", String(untaken))
 
   await tapTile(app, READ_A)
   await shown(`${READ_A}.md`)

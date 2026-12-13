@@ -6,6 +6,7 @@ import { languages } from "@codemirror/language-data"
 import { Annotation, EditorState, Prec, Transaction } from "@codemirror/state"
 import { EditorView, keymap, tooltips } from "@codemirror/view"
 import { autoscrollFromMargins } from "./autoscroll"
+import { takeBack } from "./back"
 import { oneCutPerPress } from "./cut"
 import { followLink, openNoteHandler, openTagHandler, openUrlHandler } from "./follow"
 import { MARKS, insertText, startLink, startWikiLink, toggleBold, toggleItalic, toggleMark, type MarkName } from "./format"
@@ -1631,6 +1632,10 @@ async function main() {
   // After it: the press that ends a scroll refuses its paste once that has reset.
   autoscrollFromMargins(page)
   oneCutPerPress()
+  // As soon as there is a page to close things in: back with the changelog
+  // up, or a question, should not reach the history behind it. The tree's
+  // drawer is over the note too, under whatever Escape closes.
+  takeBack(closeDrawer)
   // Touching the note is the end of whatever the tree was opened for, and
   // on a phone the tree is over the note being touched.
   view.contentDOM.addEventListener("focus", () => closeDrawer())
