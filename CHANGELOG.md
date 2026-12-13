@@ -5,6 +5,12 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-12-13
+
+- The dev server, and the checks' servers, no longer watch `src-tauri`.
+  With Rust's `target` built there, the watch took tens of thousands of the
+  system's file watches, and the vault's own watch could then fail.
+
 ## 2026-12-12
 
 - On Android, the bar of typing keys keeps up with the finger while the

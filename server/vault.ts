@@ -146,6 +146,14 @@ export function vault(root: string): Plugin {
 
   return {
     name: "vault",
+    // Vite watches everything under the root for changes, and `src-tauri`
+    // holds Rust's `target`, tens of thousands of directories: a watch each
+    // took over half the user's inotify watches, so a second server, or the
+    // vault's own watch below, ran out and failed. Nothing the page loads is
+    // there. Set here rather than in `vite.config.ts`, since every server nib
+    // starts, the checks' and the screenshots' too, has this plugin and no
+    // config file.
+    config: () => ({ server: { watch: { ignored: ["**/src-tauri/**"] } } }),
     configureServer(server) {
       seed(rootDir)
 
