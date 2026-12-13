@@ -6,7 +6,7 @@
  */
 
 import { searchVault, type Match } from "./backend"
-import { pointerMoved } from "./switcher"
+import { fieldWithClose, pointerMoved } from "./switcher"
 
 const stripExtension = (path: string) => path.replace(/\.md$/, "")
 
@@ -49,7 +49,7 @@ export function openSearch({ onOpen, onClose }: Options) {
   input.className = "nib-switcher-input"
   input.placeholder = "Search the vault…"
   input.spellcheck = false
-  panel.appendChild(input)
+  panel.appendChild(fieldWithClose(input, () => dismiss()))
 
   const list = document.createElement("ul")
   list.className = "nib-switcher-list"

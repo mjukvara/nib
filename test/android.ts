@@ -33,6 +33,7 @@ import {
   newFromTreeIsWritten,
   newInChosenFolder,
   pickedInPaletteIsRead,
+  panelsCloseByTouch,
   searchHitIsRead,
   tappedLinkIsRead,
   tappedMissingLinkIsWritten,
@@ -711,6 +712,7 @@ try {
       await tappedTileIsRead(again.page, check, BEFORE, "in the app")
       await tappedRowIsRead(again.page, check, TYPED, "in the app")
       await searchHitIsRead(again.page, check, "SHOWN BEFORE THE TYPED NOTE", BEFORE, "in the app")
+      await panelsCloseByTouch(again.page, check, "SHOWN BEFORE THE TYPED NOTE", "in the app")
       // Opened here, not left by the search hit, so a failure there is not two.
       adb(...pinned(`${BEFORE}.md`))
       await again.page.locator(".cm-line", { hasText: "SHOWN BEFORE" }).waitFor({ timeout: 20_000 }).catch(() => {})

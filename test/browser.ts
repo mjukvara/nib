@@ -40,6 +40,7 @@ import {
   newInChosenFolder,
   pathBarAwayOnScroll,
   pickedInPaletteIsRead,
+  panelsCloseByTouch,
   searchHitIsRead,
   shown as shownIn,
   tapTile,
@@ -667,6 +668,7 @@ check(
     (await page.locator(".nib-switcher-input").inputValue()) === "test",
   "and the palette stays open, with the query and the cursor in it",
 )
+check(!(await page.locator(".nib-switcher-close").isVisible()), "with a mouse, the palette shows no ✕")
 await page.keyboard.press("Escape")
 await page.waitForTimeout(200)
 check((await page.locator(".nib-switcher").count()) === 0, "escape still closes it after a folder")
@@ -6451,6 +6453,7 @@ try {
 
   // As `check:android` taps one in the app too.
   await searchHitIsRead(app, check, "keyboard needle", READ_B, "on a phone")
+  await panelsCloseByTouch(app, check, "keyboard needle", "on a phone")
 
   await tapTile(app, READ_A)
   await shown(`${READ_A}.md`)
