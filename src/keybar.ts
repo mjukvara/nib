@@ -16,10 +16,12 @@ import { iconButton } from "./path"
  * and redo scroll sideways when the screen is too narrow for them, and
  * those two stay at the right end, where they always are.
  *
- * It shows while the note has the cursor rather than while the keyboard is
- * up, which Android does not say directly: with the keyboard put away by
- * the back gesture the cursor stays, and so does the bar, at the bottom of
- * the screen, where an undo of what was just typed is still one tap away.
+ * It shows while the note has the cursor, and goes with the keyboard: back
+ * puts the keyboard away and leaves the cursor in the note, so a keyboard
+ * that went down under the bar takes it along, and a tap into the note,
+ * which brings the keyboard back, brings it back too. A keyboard nib never
+ * heard of, such as one plugged in, leaves the bar out with the cursor, at
+ * the bottom of the screen.
  *
  * How much of the page the keyboard covers comes from two places. The app
  * draws edge to edge, so the keyboard is laid over the webview rather than
@@ -78,6 +80,19 @@ let fromApp = 0
 let covered = 0
 /** How far down the page the visual viewport has moved, in CSS pixels. */
 let panned = 0
+/**
+ * Less of the page than this, in CSS pixels, is covered by no keyboard. A
+ * keyboard put away can leave a little behind: Waydroid's leaves 25 pixels
+ * reported, and a phone's browser shrinks its view a little as its address
+ * bar comes and goes.
+ */
+const KEYBOARD = 100
+/** Whether the note has the cursor. */
+let typing = false
+/** Whether the keyboard went down while the note kept the cursor. */
+let putAway = false
+/** Whether the note lost the cursor only because the window lost focus. */
+let windowAway = false
 
 function textButton(name: string, label: string, title: string, run: () => void) {
   const button = document.createElement("button")
@@ -98,8 +113,22 @@ function measure() {
   // Never past the page's own bottom, whatever order the two are told in.
   const down = Math.round(Math.min(height, Math.max(0, viewport?.offsetTop ?? 0)))
   const style = document.documentElement.style
-  if (height !== covered) style.setProperty("--keyboard", `${(covered = height)}px`)
+  if (height !== covered) {
+    const up = height >= KEYBOARD
+    if (up) putAway = false
+    else if (typing && covered >= KEYBOARD) putAway = true
+    style.setProperty("--keyboard", `${(covered = height)}px`)
+    place()
+  }
   if (down !== panned) style.setProperty("--panned", `${(panned = down)}px`)
+}
+
+/** Out while the note has the cursor, unless the keyboard went away from under it. */
+function place() {
+  const out = typing && !putAway
+  if (!bar || bar.hidden === !out) return
+  bar.hidden = !out
+  document.body.classList.toggle("nib-with-keybar", out)
 }
 
 export function mountKeyBar(options: Options) {
@@ -161,11 +190,17 @@ export function mountKeyBar(options: Options) {
   measure()
 }
 
-/** Show the bar while the note has the cursor, and only then. */
-export function showKeyBar(typing: boolean) {
-  if (!bar || bar.hidden === !typing) return
-  bar.hidden = !typing
-  document.body.classList.toggle("nib-with-keybar", typing)
+/**
+ * Show the bar while the note has the cursor, and only then. The note
+ * taking the cursor again shows it whatever the keyboard did before, but
+ * not when it only gets it back with the window: switching to another app
+ * and back brings no keyboard, so a bar put away with it stays away.
+ */
+export function showKeyBar(focused: boolean) {
+  if (focused && !windowAway) putAway = false
+  windowAway = !focused && !document.hasFocus()
+  typing = focused
+  place()
 }
 
 /** Grey out undo and redo when there is nothing for them to do. */

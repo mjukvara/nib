@@ -7,6 +7,10 @@ line along.
 
 ## 2026-12-14
 
+- On Android, the bar with bold and the rest goes with the keyboard: back
+  puts both away, and a tap into the note brings both back. It used to stay
+  at the bottom of the screen while the note kept the cursor.
+
 - On Android, find in the note stays below the status bar when the note is
   scrolled down, where it can be read and closed. It used to slide up under
   the clock, its ✕ out of reach.

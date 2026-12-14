@@ -27,6 +27,7 @@ import {
   composedTagSuggests,
   findInNote,
   findBelowStatusBar,
+  focusedOn,
   keyBarMarksSelection,
   keyBarUndoesTyping,
   madeInPaletteIsWritten,
@@ -445,7 +446,44 @@ const typedLineInSight = async (page: Page) => {
   check(close, "and just above it, not pushed up the screen", JSON.stringify(seen.map((at) => at.bar - at.bottom)))
   check(keyboardShown(), "and the keyboard is still up after it")
   await barFollowsScroll(page)
+  await barGoesWithKeyboard(page)
   adb("shell", "input", "keyevent", "KEYCODE_BACK")
+}
+/**
+ * Back with Android's keyboard up puts the keyboard away and leaves the
+ * cursor in the note, and the bar on the keyboard goes with it; a tap into
+ * the note brings both back. Only here: the page hears of the keyboard
+ * going from the app. The keyboard is up already, from `typedLineInSight`.
+ */
+const barGoesWithKeyboard = async (page: Page) => {
+  const keyboardShown = () => /mInputShown=true/.test(adb("shell", "dumpsys", "input_method"))
+  const state = () =>
+    page.evaluate(() => ({
+      bar: !(document.querySelector<HTMLElement>("#keybar")?.hidden ?? true),
+      keyboard: (window as any).nibAndroid?.keyboard?.() ?? -1,
+    }))
+  const before = await state()
+  const ready = before.bar && before.keyboard > 100
+  check(ready, "in the app, the bar is out on the keyboard before back", JSON.stringify(before))
+  if (!ready) return
+  adb("shell", "input", "keyevent", "KEYCODE_BACK")
+  // Waydroid's app still reports 25 pixels once the keyboard has gone.
+  const down = await waitFor("the keyboard to go", 10, async () => !keyboardShown() && (await state()).keyboard < 100)
+    .then(() => true, () => false)
+  const after = await state()
+  const focus = await focusedOn(page)
+  check(
+    down && !after.bar && focus === "the note" && inFront(),
+    "in the app, back puts the keyboard away and the bar with it, the cursor still in the note and nib still open",
+    `${JSON.stringify(after)}, focused: ${focus}, ${androidInput()}`,
+  )
+  const { width, height, ratio } = await page.evaluate(() => ({ width: innerWidth, height: innerHeight, ratio: devicePixelRatio }))
+  adb("shell", "input", "tap", `${Math.round((width / 2) * ratio)}`, `${Math.round((height / 3) * ratio)}`)
+  const back = await waitFor("the keyboard and the bar", 10, async () => {
+    const now = await state()
+    return keyboardShown() && now.bar && now.keyboard > 100
+  }).then(() => true, () => false)
+  check(back, "and a tap into the note brings both back", JSON.stringify(await state()))
 }
 /**
  * Scrolling a note with Android's keyboard up leaves the bar on the
@@ -758,6 +796,13 @@ try {
       // "written earlier today", with the cursor at its end: two of "i".
       await findInNote(again.page, check, "i", "in the app")
       androidKeyboard(false)
+      // Turned off while up, the keyboard took the bar with it, as back does.
+      // Once the page has heard it go, the cursor leaves the note, so the
+      // checks below bring the bar out again as they put the cursor in.
+      await waitFor("the keyboard to go", 10, async () =>
+        (await again.page.evaluate(() => (window as any).nibAndroid?.keyboard?.() ?? 0)) < 100,
+      ).catch(() => {})
+      await again.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
       try {
         await composedLinkLists(again.page, checkComposed, TYPED, "in the app")
         await composedTagLists(again.page, checkComposed, "appcomposed", todaysNote, "in the app")

@@ -5626,9 +5626,49 @@ try {
     window.scrollTo(0, 0)
   })
   await app.waitForTimeout(200)
-  await app.evaluate(() => dispatchEvent(new CustomEvent("nib-keyboard", { detail: 0 })))
+  // Back puts the keyboard away and leaves the cursor in the note; the bar
+  // goes with the keyboard, and comes back with it. Waydroid's app still
+  // reports a sliver of keyboard once it has gone.
+  await app.evaluate(() => dispatchEvent(new CustomEvent("nib-keyboard", { detail: 25 })))
   await app.waitForTimeout(200)
-  check((await keyBarBox()).bottom === 844, "and back at the bottom when it goes", JSON.stringify(await keyBarBox()))
+  check(
+    (await app.locator("#keybar").isHidden()) && (await editorFocused()),
+    "and goes with the keyboard when it goes, though the note keeps the cursor",
+  )
+  // Switching to another app and back takes the focus from the window and
+  // gives it back, which CodeMirror reports as the note losing the cursor
+  // and taking it again, with no keyboard.
+  await app.evaluate(() => {
+    document.hasFocus = () => false
+    ;(window as any).__view.contentDOM.dispatchEvent(new FocusEvent("blur"))
+  })
+  await app.waitForTimeout(200)
+  await app.evaluate(() => {
+    delete (document as any).hasFocus
+    ;(window as any).__view.contentDOM.dispatchEvent(new FocusEvent("focus"))
+  })
+  await app.waitForTimeout(200)
+  check(
+    (await app.locator("#keybar").isHidden()) && (await editorFocused()),
+    "and stays away when nib is left and come back to",
+  )
+  await app.evaluate(() => dispatchEvent(new CustomEvent("nib-keyboard", { detail: 300 })))
+  await app.waitForTimeout(200)
+  check(
+    (await app.locator("#keybar").isVisible()) && (await keyBarBox()).bottom === 844 - 300,
+    "and comes back on it when it comes back",
+    JSON.stringify(await keyBarBox()),
+  )
+  await app.evaluate(() => dispatchEvent(new CustomEvent("nib-keyboard", { detail: 0 })))
+  await app.evaluate(() => (window as any).__view.contentDOM.blur())
+  await app.waitForTimeout(200)
+  await app.evaluate(() => (window as any).__view.focus())
+  await app.waitForTimeout(200)
+  check(
+    (await app.locator("#keybar").isVisible()) && (await keyBarBox()).bottom === 844,
+    "and the note taking the cursor again brings it out at the bottom, with no keyboard heard of",
+    JSON.stringify(await keyBarBox()),
+  )
 
   // As `check:android` taps them in the app too.
   await keyBarUndoesTyping(app, check, "on a phone")
@@ -5768,7 +5808,11 @@ try {
     view.dispatch({ changes: { from: view.state.doc.line(1).to, to: view.state.doc.length }, selection: { anchor: 0 } })
     window.scrollTo(0, 0)
     dispatchEvent(new CustomEvent("nib-keyboard", { detail: 0 }))
+    // The bar went with the keyboard; the note taking the cursor again brings it back.
+    view.contentDOM.blur()
   })
+  await app.waitForTimeout(200)
+  await app.evaluate(() => (window as any).__view.focus())
   await app.waitForTimeout(200)
 
   // Indent and outdent do what Tab and Shift-Tab do, so a list item nests.
@@ -6459,8 +6503,15 @@ try {
   })
   await browserTab.evaluate(() => (window as any).__keyboard(0))
   await browserTab.waitForTimeout(300)
-  const browserGone = await browserTab.locator("#keybar").evaluate((el) => Math.round(el.getBoundingClientRect().bottom))
-  check(browserGone === 844, "and drops to the bottom when the keyboard goes", `bottom ${browserGone}`)
+  check(
+    (await browserTab.locator("#keybar").isHidden()) &&
+      (await browserTab.evaluate(() => (window as any).__view.hasFocus)),
+    "and goes with the keyboard, though the note keeps the cursor",
+  )
+  await browserTab.evaluate(() => (window as any).__keyboard(250))
+  await browserTab.waitForTimeout(300)
+  const browserBack = await browserTab.locator("#keybar").evaluate((el) => Math.round(el.getBoundingClientRect().bottom))
+  check(browserBack === 844 - 250, "and comes back on it when it comes back", `bottom ${browserBack}`)
   await browserTab.close()
 
   // As `check:android` scrolls a long note in the app too. A page of its
