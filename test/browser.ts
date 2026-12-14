@@ -152,20 +152,36 @@ const diskHolds = async (file: string, text: string, ms = 3000) => {
  */
 const waitsOn = (p: Page) => {
   /**
-   * Wait until `test` holds, for up to `ms`, and say whether it did: for
-   * something on its way from outside the page, such as the watcher's word of a
-   * note written behind the app's back. A test that throws, as reading a file
-   * not there yet does, has not held yet. For a check that something does not
-   * happen, wait for what does happen and then for `settled()`, whose quiet
-   * moment would see a stray write or open.
+   * Poll `test` until it holds, for up to `ms`, and say whether it did. A test
+   * that throws, as reading a file not there yet does, has not held yet.
    */
-  const until = async (test: () => boolean | Promise<boolean>, ms = 5000) => {
+  const poll = async (test: () => boolean | Promise<boolean>, ms: number) => {
     const end = Date.now() + ms
     for (;;) {
       if (await Promise.resolve().then(test).catch(() => false)) return true
       if (Date.now() >= end) return false
       await p.waitForTimeout(50)
     }
+  }
+
+  /**
+   * Wait until `test` holds, for up to `ms`, and say whether it did: for what a
+   * key, a click or the watcher's word of a note written behind the app's back
+   * brings about. Says so when it gives up, so that a wait that only sets up
+   * the next step and has turned into a fixed one shows. It names the lines of
+   * this file it was called from, but a helper that awaited something first
+   * has lost its caller, so then only the helper's own line. For a check that
+   * something does not happen, wait for what does happen and then for
+   * `settled()`, whose quiet moment would see a stray write or open.
+   */
+  const until = async (test: () => boolean | Promise<boolean>, ms = 5000) => {
+    const from = (new Error().stack ?? "")
+      .split("\n")
+      .slice(2)
+      .flatMap((frame) => frame.match(/browser\.ts:(\d+)/)?.[1] ?? [])
+    const held = await poll(test, ms)
+    if (!held) console.log(`until() gave up after ${ms} ms, from line ${from.join(" < ")}`)
+    return held
   }
 
   /**
@@ -202,7 +218,7 @@ const waitsOn = (p: Page) => {
       .catch(() => {})
     // Counted from now as well: what was just pressed may not have called yet.
     const from = Date.now()
-    const quiet = await until(
+    const quiet = await poll(
       () => vaultCalls === 0 && Date.now() - Math.max(vaultCalled, from) >= 150,
       Math.max(end - Date.now(), 0),
     )
@@ -229,7 +245,7 @@ const waitsOn = (p: Page) => {
   const indexed = async (path: string, gone = false, ms = 5000) => {
     const end = Date.now() + ms
     const listed = () => lastIndex.notes.includes(path) || lastIndex.folders.includes(path)
-    if (!(await until(() => listed() !== gone, ms)))
+    if (!(await poll(() => listed() !== gone, ms)))
       console.log(`indexed() gave up after ${ms} ms waiting for ${path} to be ${gone ? "gone" : "listed"}`)
     await settled(Math.max(end - Date.now(), 1000))
   }
@@ -241,18 +257,18 @@ const waitsOn = (p: Page) => {
    * and says so.
    */
   const arrived = async (test: () => boolean | Promise<boolean>, ms = 5000) => {
-    if (!(await until(test, ms))) console.log(`arrived() gave up after ${ms} ms`)
+    if (!(await poll(test, ms))) console.log(`arrived() gave up after ${ms} ms`)
     await settled()
   }
 
   /**
    * Wait until `sample` gives the same answer, not empty, three times running,
-   * over two of `until`'s polls, so that one late frame under load does not
+   * over two of `poll`'s rounds, so that one late frame under load does not
    * pass for a stop. Says so when it gives up after `ms`.
    */
   const still = async (name: string, sample: () => Promise<string>, ms = 5000) => {
     const seen: string[] = []
-    const held = await until(async () => {
+    const held = await poll(async () => {
       seen.push(await sample())
       const last = seen.slice(-3)
       return last.length === 3 && last[0] !== "" && last.every((s) => s === last[0])
@@ -284,7 +300,19 @@ const waitsOn = (p: Page) => {
 
   return { until, settled, indexed, arrived, caretStill, listStill }
 }
-const { until, settled, indexed, arrived } = waitsOn(page)
+const { until, settled, indexed, arrived, caretStill } = waitsOn(page)
+
+/** The text of the note in the editor. */
+const docNow = (): Promise<string> => page.evaluate(() => (window as any).__view.state.doc.toString())
+/**
+ * Check that the note's text comes to be `want`, after a key or a paste the
+ * editor turns into a change.
+ */
+const checkDoc = async (want: string, label: string) => {
+  await until(async () => (await docNow()) === want)
+  const doc = await docNow()
+  check(doc === want, label, JSON.stringify(doc))
+}
 
 /** The note the address of `p` names. */
 const hashOf = (p: Page) => decodeURIComponent(p.url().split("#")[1] ?? "")
@@ -365,8 +393,8 @@ const link = page.locator(".cm-md-wikilink").first()
 await link.scrollIntoViewIfNeeded()
 const label = await link.textContent()
 await link.click()
-await page.waitForTimeout(400)
-const hash = decodeURIComponent(page.url().split("#")[1] ?? "")
+await arrived(() => hashNow() === `${label}.md`)
+const hash = hashNow()
 check(hash.length > 0, "click follows a wiki link", `${label} -> ${hash || "(nothing)"}`)
 
 // Links look followable.
@@ -412,7 +440,7 @@ await page.evaluate(() => {
   const i = view.state.doc.toString().indexOf("[[TODO]]")
   view.dispatch({ selection: { anchor: i + 3 }, scrollIntoView: true })
 })
-await page.waitForTimeout(300)
+await caretStill()
 const before = page.url()
 await page.locator(".cm-md-wikilink").first().click()
 await page.waitForTimeout(300)
@@ -434,7 +462,7 @@ const pressInFence = async (move: number) => {
     view.dispatch({ selection: { anchor: before.from }, scrollIntoView: true })
     return doc.line(fence.number + 1).number
   })
-  await page.waitForTimeout(300)
+  await caretStill()
   const at = await page.evaluate((n) => {
     const view = (window as any).__view
     const box = view.coordsAtPos(view.state.doc.line(n).from + 4)
@@ -445,7 +473,8 @@ const pressInFence = async (move: number) => {
   await page.waitForTimeout(100)
   await page.mouse.move(at.x, at.y + move)
   await page.mouse.up()
-  await page.waitForTimeout(200)
+  // The fence line comes back in CodeMirror's next measure.
+  await caretStill()
   return page.evaluate((n) => {
     const view = (window as any).__view
     const { anchor, head } = view.state.selection.main
@@ -468,7 +497,7 @@ check(
 )
 // Out of the block again, so the checks below start from the note as it was.
 await page.evaluate((head) => (window as any).__view.dispatch({ selection: { anchor: head } }), headBeforeFence)
-await page.waitForTimeout(200)
+await until(() => page.evaluate(() => document.querySelector(".cm-md-codeblock[data-lang]") !== null))
 
 // Table cells render their inline markup, and a click in one lands on the
 // character under the pointer.
@@ -493,10 +522,25 @@ check(
 // start of the line.
 const rule = page.locator("hr.cm-md-hr").first()
 await rule.scrollIntoViewIfNeeded()
-const ruleBox = (await rule.boundingBox())!
 const clickRule = async (fraction: number) => {
+  // The cursor on the line below first, or a click that does nothing would
+  // pass for one that lands where the click before it did.
+  await page.evaluate(() => {
+    const view = (window as any).__view
+    const { doc, selection } = view.state
+    const at = doc.lineAt(selection.main.head)
+    const line = at.text === "---" ? at : doc.lineAt(view.posAtDOM(document.querySelector("hr.cm-md-hr")))
+    view.dispatch({ selection: { anchor: line.to + 1 }, scrollIntoView: true })
+  })
+  await caretStill()
+  const ruleBox = (await rule.boundingBox())!
   await page.mouse.click(ruleBox.x + ruleBox.width * fraction, ruleBox.y + ruleBox.height / 2)
-  await page.waitForTimeout(200)
+  await until(() =>
+    page.evaluate(() => {
+      const view = (window as any).__view
+      return view.state.doc.lineAt(view.state.selection.main.head).text === "---"
+    }),
+  )
   return page.evaluate(() => {
     const view = (window as any).__view
     const head = view.state.selection.main.head
@@ -655,7 +699,7 @@ await page.evaluate(() => {
   const at = view.state.doc.toString().indexOf("- [x] Hide code fences")
   view.dispatch({ selection: { anchor: at }, scrollIntoView: true })
 })
-await page.waitForTimeout(500)
+await caretStill()
 const bullets = await page.evaluate(() =>
   [...document.querySelectorAll(".cm-md-listmark")].map((el) => el.textContent),
 )
@@ -675,7 +719,7 @@ await page.mouse.move(codeBox.x - 30, codeBox.y + codeBox.height / 2)
 await page.mouse.down()
 await page.mouse.move(codeBox.x + codeBox.width + 30, codeBox.y + codeBox.height / 2, { steps: 8 })
 await page.mouse.up()
-await page.waitForTimeout(200)
+await until(() => page.evaluate(() => (window.getSelection()?.toString() ?? "").length > 0))
 const painting = await page.evaluate(() => {
   const content = document.querySelector(".cm-content")!
   const accent = getComputedStyle(document.documentElement).getPropertyValue("--accent").trim()
@@ -917,25 +961,15 @@ try {
   })
   await page.keyboard.press("Enter")
   await page.keyboard.type("second")
-  await page.waitForTimeout(200)
-  const continued = await page.evaluate(() => (window as any).__view.state.doc.toString())
-  check(continued === "- first item\n- second", "Enter continues a list", JSON.stringify(continued))
+  await checkDoc("- first item\n- second", "Enter continues a list")
 
   // Tab nests a list item under the one above it; Shift-Tab puts it back.
   await page.keyboard.press("Tab")
-  await page.waitForTimeout(150)
-  const nested = await page.evaluate(() => (window as any).__view.state.doc.toString())
-  check(nested === "- first item\n    - second", "Tab nests a list item", JSON.stringify(nested))
+  await checkDoc("- first item\n    - second", "Tab nests a list item")
 
   await page.keyboard.press("Enter")
   await page.keyboard.type("third")
-  await page.waitForTimeout(150)
-  const kept = await page.evaluate(() => (window as any).__view.state.doc.toString())
-  check(
-    kept === "- first item\n    - second\n    - third",
-    "Enter keeps the indentation of the line above",
-    JSON.stringify(kept),
-  )
+  await checkDoc("- first item\n    - second\n    - third", "Enter keeps the indentation of the line above")
 
   // Ordered lists have to be numbered again when an item changes level.
   await page.evaluate(() => {
@@ -947,19 +981,16 @@ try {
     })
   })
   await page.keyboard.press("Tab")
-  await page.waitForTimeout(150)
-  const renumbered = await page.evaluate(() => (window as any).__view.state.doc.toString())
-  check(
-    renumbered === "1. one\n2. two\n    1. three\n3. four",
+  await checkDoc(
+    "1. one\n2. two\n    1. three\n3. four",
     "indenting an ordered item restarts it and renumbers the rest",
-    JSON.stringify(renumbered),
   )
 
   // Enter on an empty nested item steps out a level rather than staying.
   await page.keyboard.press("End")
   await page.keyboard.press("Enter")
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(200)
+  await until(async () => (await docNow()).endsWith("    1. three\n3. \n4. four"))
   const steppedOut = await page.evaluate(() => {
     const view = (window as any).__view
     return {
@@ -987,13 +1018,7 @@ try {
   await page.keyboard.press("Enter")
   await page.keyboard.press("Enter")
   await page.keyboard.type("after")
-  await page.waitForTimeout(150)
-  const ended = await page.evaluate(() => (window as any).__view.state.doc.toString())
-  check(
-    ended === "- [ ] milk\nafter",
-    "Enter on an empty second checklist item ends the list",
-    JSON.stringify(ended),
-  )
+  await checkDoc("- [ ] milk\nafter", "Enter on an empty second checklist item ends the list")
 
   await page.evaluate(() => {
     const view = (window as any).__view
@@ -1005,12 +1030,9 @@ try {
   })
   await page.keyboard.press("Enter")
   await page.keyboard.type("butter")
-  await page.waitForTimeout(150)
-  const tight = await page.evaluate(() => (window as any).__view.state.doc.toString())
-  check(
-    tight === "- [ ] milk\n\n- [ ] eggs\n- [ ] bread\n- [ ] butter",
+  await checkDoc(
+    "- [ ] milk\n\n- [ ] eggs\n- [ ] bread\n- [ ] butter",
     "Enter adds the next item on the next line when the first two items have a blank line between them",
-    JSON.stringify(tight),
   )
 
   // In an ordered list the blank line comes out of the same change that
@@ -1025,12 +1047,9 @@ try {
   })
   await page.keyboard.press("Enter")
   await page.keyboard.type("new")
-  await page.waitForTimeout(150)
-  const ordered = await page.evaluate(() => (window as any).__view.state.doc.toString())
-  check(
-    ordered === "1. one\n\n2. two\n3. new\n4. three",
+  await checkDoc(
+    "1. one\n\n2. two\n3. new\n4. three",
     "Enter in a loose ordered list adds the next item on the next line and renumbers the rest",
-    JSON.stringify(ordered),
   )
 
   await page.evaluate(() => {
@@ -1042,13 +1061,7 @@ try {
     })
   })
   await page.keyboard.press("Shift+Tab")
-  await page.waitForTimeout(150)
-  const flattened = await page.evaluate(() => (window as any).__view.state.doc.toString())
-  check(
-    flattened === "- first item\n    - second\n- third",
-    "Shift-Tab outdents to the level above",
-    JSON.stringify(flattened),
-  )
+  await checkDoc("- first item\n    - second\n- third", "Shift-Tab outdents to the level above")
 
   // Tab on ordinary text types an indent at the cursor, rather than shifting
   // the line or leaving the note for whatever is focusable next.
@@ -1061,7 +1074,7 @@ try {
     view.focus()
   })
   await page.keyboard.press("Tab")
-  await page.waitForTimeout(150)
+  await until(async () => (await docNow()) !== "a paragraph")
   const typed = await page.evaluate(() => {
     const view = (window as any).__view
     return {
@@ -1085,13 +1098,7 @@ try {
     view.focus()
   })
   await page.keyboard.press("Tab")
-  await page.waitForTimeout(150)
-  const shifted = await page.evaluate(() => (window as any).__view.state.doc.toString())
-  check(
-    shifted === "    first\n    second",
-    "Tab shifts every line of a selection",
-    JSON.stringify(shifted),
-  )
+  await checkDoc("    first\n    second", "Tab shifts every line of a selection")
 
   // Backwards there is nothing at the cursor to take away, so Shift-Tab is
   // the line's own indent going.
@@ -1104,9 +1111,7 @@ try {
     view.focus()
   })
   await page.keyboard.press("Shift+Tab")
-  await page.waitForTimeout(150)
-  const outdented = await page.evaluate(() => (window as any).__view.state.doc.toString())
-  check(outdented === "indented", "Shift-Tab outdents a plain line", JSON.stringify(outdented))
+  await checkDoc("indented", "Shift-Tab outdents a plain line")
 
   // Against the left margin there is nothing to do, and the keypress still
   // has to be swallowed or focus leaves on the one that does nothing.
@@ -1129,9 +1134,7 @@ try {
   })
   await page.keyboard.press("Tab")
   await page.keyboard.type("written")
-  await page.waitForTimeout(200)
-  const onBlank = await page.evaluate(() => (window as any).__view.state.doc.toString())
-  check(onBlank === "    written", "Tab on a blank line types after the indent", JSON.stringify(onBlank))
+  await checkDoc("    written", "Tab on a blank line types after the indent")
 
   // Bold and italic are the window's keys, which it hears after the editor.
   // A key the editor binds as well moves the selection before the mark goes on.
@@ -1149,7 +1152,7 @@ try {
         { text, anchor, head },
       )
       await page.keyboard.press(`Control+${key}`)
-      await page.waitForTimeout(150)
+      await until(async () => (await docNow()) !== text)
       return page.evaluate(() => {
         const { doc, selection } = (window as any).__view.state
         const { from, to } = selection.main
@@ -1189,13 +1192,7 @@ try {
       new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
     )
   })
-  await page.waitForTimeout(200)
-  const pasted = await page.evaluate(() => (window as any).__view.state.doc.toString())
-  check(
-    pasted === "[the docs](https://codemirror.net)",
-    "pasting a URL over a selection makes a link",
-    JSON.stringify(pasted),
-  )
+  await checkDoc("[the docs](https://codemirror.net)", "pasting a URL over a selection makes a link")
   // A URL pasted with nothing selected is inserted bare, and GFM autolinks
   // it, so it has to look and behave like a link too.
   await page.evaluate(() => {
@@ -1210,7 +1207,7 @@ try {
       new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }),
     )
   })
-  await page.waitForTimeout(300)
+  await until(() => page.evaluate(() => document.querySelector(".cm-md-link") !== null))
   const bare = await page.evaluate(() => {
     const el = document.querySelector(".cm-md-link")
     return {
@@ -1247,7 +1244,7 @@ try {
         new ClipboardEvent("cut", { clipboardData: new DataTransfer(), bubbles: true, cancelable: true }),
       )
     })
-    await page.waitForTimeout(150)
+    // Both cuts are handled before the key press, or `dispatchEvent`, returns.
     return page.evaluate(() => (window as any).__view.state.doc.toString())
   }
   const once = await cutTwice(1)
@@ -1264,8 +1261,8 @@ try {
   await page.keyboard.press("Enter")
   await arrived(() => hashNow() === "TODO.md")
 
-  await page.keyboard.press("Control+o")
-  await page.waitForTimeout(400)
+  await openSwitcher()
+  await until(async () => (await page.locator(".nib-switcher-item").allTextContents())[0]?.startsWith(PROBE) === true)
   const listed = await page.locator(".nib-switcher-item").allTextContents()
   check(
     listed.some((item) => item.startsWith(PROBE)),
@@ -1278,7 +1275,7 @@ try {
     JSON.stringify(listed),
   )
   await page.keyboard.press("Escape")
-  await page.waitForTimeout(200)
+  await until(async () => (await page.locator(".nib-switcher").count()) === 0)
 } finally {
   if (existsSync(probeFile)) unlinkSync(probeFile)
 }
@@ -1305,38 +1302,31 @@ try {
   // The shortcut has to work with the focus anywhere, not only in the text:
   // clicking the tree and pressing it gave the browser's bookmark bar.
   await page.locator(".nib-backlinks .nib-tree-heading").click()
-  await page.waitForTimeout(150)
-  const focusedOutside = await page.evaluate(
-    () => !document.querySelector(".cm-content")?.contains(document.activeElement),
-  )
-  check(focusedOutside, "clicking the tree takes focus out of the editor")
-  await page.keyboard.press("Control+Shift+b")
-  await page.waitForTimeout(250)
   check(
-    !(await page.locator("#sidebar").isVisible()),
-    "mod-shift-b works with the focus outside the editor",
+    await until(() => page.evaluate(() => !document.querySelector(".cm-content")?.contains(document.activeElement))),
+    "clicking the tree takes focus out of the editor",
   )
+  const sidebarShown = () => page.locator("#sidebar").isVisible()
+  const sidebarHidden = async () => !(await sidebarShown())
   await page.keyboard.press("Control+Shift+b")
-  await page.waitForTimeout(250)
-  check(await page.locator("#sidebar").isVisible(), "and toggles back")
+  check(await until(sidebarHidden), "mod-shift-b works with the focus outside the editor")
+  await page.keyboard.press("Control+Shift+b")
+  check(await until(sidebarShown), "and toggles back")
 
   // Same for the palette, which would otherwise be the browser's file dialog.
   await page.locator(".nib-backlinks .nib-tree-heading").click()
   await page.keyboard.press("Control+o")
-  await page.waitForTimeout(250)
   check(
-    await page.locator(".nib-switcher").isVisible(),
+    await until(() => page.locator(".nib-switcher").isVisible()),
     "mod-o works with the focus outside the editor",
   )
   await page.keyboard.press("Escape")
-  await page.waitForTimeout(200)
+  await until(async () => (await page.locator(".nib-switcher").count()) === 0)
 
   await page.keyboard.press("Control+Shift+b")
-  await page.waitForTimeout(200)
-  check(!(await page.locator("#sidebar").isVisible()), "mod-shift-b hides the sidebar")
+  check(await until(sidebarHidden), "mod-shift-b hides the sidebar")
   await page.keyboard.press("Control+Shift+b")
-  await page.waitForTimeout(200)
-  check(await page.locator("#sidebar").isVisible(), "mod-shift-b shows it again")
+  check(await until(sidebarShown), "mod-shift-b shows it again")
 
   // The button does the same thing, and stays reachable once it has hidden
   // the thing it lives in.
@@ -1347,20 +1337,18 @@ try {
     "the button reports the sidebar as open",
   )
   await toggle.click()
-  await page.waitForTimeout(250)
-  check(!(await page.locator("#sidebar").isVisible()), "the button hides the sidebar")
+  check(await until(sidebarHidden), "the button hides the sidebar")
   check(await toggle.isVisible(), "the button is still reachable while hidden")
   check(
     (await toggle.getAttribute("aria-expanded")) === "false",
     "the button reports the sidebar as closed",
   )
   await toggle.click()
-  await page.waitForTimeout(250)
-  check(await page.locator("#sidebar").isVisible(), "the button shows it again")
+  check(await until(sidebarShown), "the button shows it again")
 
   // Hiding it must survive a reload, or the button is a one-way trip.
   await toggle.click()
-  await page.waitForTimeout(250)
+  await until(sidebarHidden)
   await page.reload({ waitUntil: "networkidle" })
   await page.waitForSelector(".cm-content")
   await settled()
@@ -1369,7 +1357,7 @@ try {
     "the sidebar stays hidden across a reload",
   )
   await page.locator("#sidebar-toggle").click()
-  await page.waitForTimeout(300)
+  await until(sidebarShown)
 
   // Its edge drags it wider and narrower, and the note, the tabs and the
   // path along the top move with it.
@@ -1383,7 +1371,7 @@ try {
     await page.mouse.move(x + by / 2, y)
     await page.mouse.move(x + by, y)
     await page.mouse.up()
-    await page.waitForTimeout(150)
+    await until(() => page.evaluate(() => !document.body.classList.contains("nib-resizing-sidebar")))
   }
   const startWidth = await sidebarWidth()
   const handleBox = await page.locator("#sidebar-resize").boundingBox()
@@ -1423,8 +1411,9 @@ try {
     !(await page.evaluate(() => document.body.classList.contains("nib-resizing-sidebar"))),
     "and letting go ends the drag",
   )
+  const tabsBeforeClose = await page.locator(".nib-tab").count()
   await page.locator(".nib-tab.is-active .nib-tab-close").click()
-  await page.waitForTimeout(400)
+  await arrived(async () => (await page.locator(".nib-tab").count()) < tabsBeforeClose)
   await page.reload({ waitUntil: "networkidle" })
   await page.waitForSelector(".cm-content")
   await settled()
