@@ -181,7 +181,7 @@ filesystem readable, so the app browses it itself.
 | `src-tauri/` | the desktop shell |
 | `src-tauri/gen/android` | the phone's Gradle project, generated but committed |
 | `test/unit/` | checks of the front end that need no page, under `bun test` |
-| `test/browser.ts` | checks that need real layout |
+| `test/browser.ts`, `test/browser/` | checks that need real layout, and the groups they run in, side by side |
 | `test/vault/` | the vault those checks run against, with the roadmap as it was on 2026-10-10 among it |
 | `test/android.ts` | the app starting on Android, in Waydroid |
 | `docs/` | the README's pictures, the demo vault they are of, and `screenshots.ts`, which takes them |
@@ -195,6 +195,6 @@ part worth testing, and it can be tested without the system libraries above.
 bun run check          # types
 bun run check:unit     # the pure front-end functions
 bun run check:vault    # the Rust vault
-bun run check:browser  # on a dev server of its own
+bun run check:browser  # on dev servers of its own
 bun run check:android  # starts the app in Waydroid
 ```

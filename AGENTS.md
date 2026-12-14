@@ -116,7 +116,7 @@ Say plainly which of these a claim rests on. "Compiles for the device",
 bun run check          # tsc
 bun run check:unit     # bun test, for the pure front-end functions
 bun run check:vault    # cargo test for the Rust vault
-bun run check:browser  # Playwright, on a dev server of its own
+bun run check:browser  # Playwright, on dev servers of its own
 bun run check:android  # Waydroid, for a change that reaches Android
 ```
 
@@ -126,14 +126,19 @@ checked there rather than in the browser suite. So is the production build,
 which nothing else here loads: `bundle.test.ts` builds it and checks what the
 window loads first.
 
-`check:browser` starts a dev server of its own on 127.0.0.1:5175, on a
-fresh copy of `test/vault`, and drives a real page against it. The dev
-server's vault is the Rust one the app ships: `server/rust-vault.ts` builds
-the crate's `nib-vault` helper with `cargo` as the server starts and hands it
-every operation, so `cargo` has to be on `PATH`. Only the watch is
-TypeScript. It takes about four minutes, so background it. `notes/` and a
-`bun run dev` already running are left alone. Do not edit any source file
-while it runs: its server hot-reloads too, and a run that picked up an edit
+`check:browser` runs its checks in four groups side by side: `editor`,
+`tree`, `notes` and `phone`, in `test/browser/`. Each is a process that
+starts a dev server of its own, on 127.0.0.1 from port 5175 up, on a fresh
+copy of `test/vault`, and drives a real page against it. `bun run
+check:browser tree` runs one group alone, which is enough while working on
+it; run all of them before committing. Checks of a new area go in the group
+they belong to, and need nothing from another group. The dev server's vault
+is the Rust one the app ships: `server/rust-vault.ts` builds the crate's
+`nib-vault` helper with `cargo` as the server starts and hands it every
+operation, so `cargo` has to be on `PATH`. Only the watch is TypeScript. It
+takes about a minute and a half, so background it. `notes/` and a `bun run dev`
+already running are left alone. Do not edit any source file
+while it runs: its servers hot-reload too, and a run that picked up an edit
 halfway through is not a result. It drives the Chromium the locked
 Playwright was released with, as CI does; when Playwright moves, `bunx
 playwright install chromium` fetches the new one. `CHROME_PATH` points it at
