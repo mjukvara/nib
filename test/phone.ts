@@ -831,6 +831,58 @@ export const findInNote = async (page: Page, check: Check, needle: string, where
 }
 
 /**
+ * Find in the note stays below the status bar while the note is scrolled
+ * down under it, where its close button can be pressed. A long note is
+ * showing at its top, with the path bar; this leaves it there, find closed.
+ * The status bar's height is the strip `body::before` covers it with, which
+ * is the inset the page was given, or none.
+ */
+export const findBelowStatusBar = async (page: Page, check: Check, where: string) => {
+  const failed = (e: Error) => e.message.split("\n")[0]
+  const close = page.locator(".nib-find-button", { hasText: "✕" })
+  await page.evaluate(() => scrollTo(0, 0))
+  const opened = await tap(page, page.locator('#note-path .nib-path-button[aria-label="Find in the note"]')).then(
+    () => "",
+    failed,
+  )
+  await close.waitFor({ timeout: 5000 }).catch(() => {})
+  // A finger scrolls the note, as the skipper did, which puts the path bar
+  // away too.
+  await swipe(page, 600)
+  const seen = await page.evaluate(() => {
+    const inset = parseFloat(getComputedStyle(document.body, "::before").height) || 0
+    const panel = document.querySelector(".cm-panels-top")?.getBoundingClientRect()
+    const button = [...document.querySelectorAll(".nib-find-button")].find((b) => b.textContent === "✕")
+    const box = button?.getBoundingClientRect()
+    const there = box && document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+    return {
+      y: Math.round(scrollY),
+      inset: Math.round(inset),
+      top: panel ? Math.round(panel.top) : null,
+      pressable: !!button && !!there && button.contains(there),
+    }
+  })
+  check(
+    !opened && seen.y > 300 && seen.top !== null && seen.top >= seen.inset && seen.pressable,
+    `${where}, find in a scrolled note stays below the status bar, its ✕ in reach`,
+    opened || JSON.stringify(seen),
+  )
+  const closed = await tap(page, close).then(() => "", failed)
+  check(
+    !closed &&
+      (await page
+        .waitForFunction(() => document.querySelector(".nib-find") === null, undefined, { timeout: 5000 })
+        .then(
+          () => true,
+          () => false,
+        )),
+    `${where}, and a tap on it closes find there`,
+    closed,
+  )
+  await page.evaluate(() => scrollTo(0, 0))
+}
+
+/**
  * Starts counting the compositions that end on the note's EditContext, and
  * returns whether one has ended since. False where there is no EditContext.
  */

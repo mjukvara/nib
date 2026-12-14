@@ -1264,7 +1264,14 @@ body.nib-with-sidebar #tabs { left: var(--sidebar-width); padding-left: 0.35rem;
   border: 0;
   z-index: 4;
 }
-.cm-panels-top { border-bottom: 1px solid var(--rule); }
+/* Scrolled past, the panel sticks to the top of the screen, which on a phone
+   is under the status bar, where it cannot be read or closed: it sticks just
+   below it instead, over the bars as it does on the desktop. CodeMirror's
+   own `top: 0` sits under a class of its theme, so this takes three. */
+.cm-editor .cm-panels.cm-panels-top {
+  top: var(--inset-top);
+  border-bottom: 1px solid var(--rule);
+}
 
 .nib-find {
   display: grid;

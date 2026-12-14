@@ -26,6 +26,7 @@ import {
   composedTagLists,
   composedTagSuggests,
   findInNote,
+  findBelowStatusBar,
   keyBarMarksSelection,
   keyBarUndoesTyping,
   madeInPaletteIsWritten,
@@ -769,6 +770,9 @@ try {
       adb(...pinned(`${LONG}.md`))
       await again.page.locator(".cm-line", { hasText: "long line 1" }).first().waitFor({ timeout: 20_000 })
       await pathBarAwayOnScroll(again.page, check, BEFORE, "in the app")
+      adb(...pinned(`${LONG}.md`))
+      await again.page.locator(".cm-line", { hasText: "long line 1" }).first().waitFor({ timeout: 20_000 })
+      await findBelowStatusBar(again.page, check, "in the app")
       adb(...pinned(`${LONG}.md`))
       await again.page.locator(".cm-line", { hasText: "long line 1" }).first().waitFor({ timeout: 20_000 })
       await typedLineInSight(again.page)

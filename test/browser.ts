@@ -32,6 +32,7 @@ import {
   composedTagSuggests,
   composeText,
   findInNote,
+  findBelowStatusBar,
   keyBarMarksSelection,
   keyBarUndoesTyping,
   madeInPaletteIsWritten,
@@ -5635,6 +5636,20 @@ try {
 
   // As `check:android` finds in the note in the app too.
   await findInNote(app, check, "e", "on a phone")
+  // In a note long enough to scroll, under a status bar given by hand, as
+  // headless Chromium has none.
+  await app.evaluate(() => {
+    const view = (window as any).__view
+    const end = view.state.doc.length
+    view.dispatch({ changes: { from: end, insert: "\n" + Array.from({ length: 80 }, (_, i) => `line ${i}`).join("\n") } })
+    document.documentElement.style.setProperty("--inset-top", "24px")
+  })
+  await findBelowStatusBar(app, check, "on a phone")
+  await app.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({ changes: { from: view.state.doc.line(1).to, to: view.state.doc.length } })
+    document.documentElement.style.removeProperty("--inset-top")
+  })
   await app.evaluate(() => {
     const view = (window as any).__view
     view.dispatch({ selection: { anchor: 0 } })

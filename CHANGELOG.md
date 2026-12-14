@@ -5,6 +5,12 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-12-14
+
+- On Android, find in the note stays below the status bar when the note is
+  scrolled down, where it can be read and closed. It used to slide up under
+  the clock, its ✕ out of reach.
+
 ## 2026-12-13
 
 - On Android, back closes what is open first, as Escape does: search, the
