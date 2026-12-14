@@ -1884,13 +1884,8 @@ try {
   const TAGGED_B = "browser-check-tag-b"
   const UNTAGGED = "browser-check-tag-none"
   const TAG = "browser-check-tag"
-  const tagFiles = [TAGGED_A, TAGGED_B, UNTAGGED].map((name) => `${VAULT}/${name}.md`)
-  writeFileSync(
-    tagFiles[0]!,
-    `# Heading\n\nfiled under #${TAG} and #Other-tag\n\nnot \`#in-code\`, https://x.org/#fragment, not#glued, issue #12, C#\n\n\`\`\`\n#fenced\n\`\`\`\n`,
-  )
-  writeFileSync(tagFiles[1]!, `# B\n\nalso #${TAG.toUpperCase()}\n`)
-  writeFileSync(tagFiles[2]!, `# None\n\n\`#${TAG}\` in code only, and #${TAG}-not-quite\n`)
+  const tagNotes = [TAGGED_A, TAGGED_B, UNTAGGED].map((name) => `${name}.md`)
+  const tagFiles = tagNotes.map((name) => `${VAULT}/${name}`)
   const tagItems = () => page.locator(".nib-switcher-item").allTextContents()
   /** Follow `#tag` and wait for the palette to list `count` notes. */
   const followTag = async (count: number) => {
@@ -1906,15 +1901,18 @@ try {
       .waitForFunction((n) => document.querySelectorAll(".nib-switcher-item").length === n, count, { timeout: 5000 })
       .catch(() => {})
   }
-  // The next read of every note's tags is held, so a tag can be followed
-  // while one is out, every time, not only on a slow machine.
+  // The first read of every note's tags that has these notes in it is held, so
+  // a tag can be followed while one is out, every time, not only on a slow
+  // machine. A read from before they were written, which the checks above can
+  // leave on its way, goes through: held, it would come back without them.
   let releaseFullRead = () => {}
   const fullReadReleased = new Promise<void>((resolve) => (releaseFullRead = resolve))
   let fullReadAsked = () => {}
   const fullReadHeld = new Promise<void>((resolve) => (fullReadAsked = resolve))
   let holdingFullRead = true
   const holdFullRead = async (route: Route) => {
-    if (!holdingFullRead || (route.request().postDataJSON()?.notes ?? []).length < 2) return route.continue()
+    const notes: string[] = route.request().postDataJSON()?.notes ?? []
+    if (!holdingFullRead || !tagNotes.every((note) => notes.includes(note))) return route.continue()
     holdingFullRead = false
     const response = await route.fetch()
     fullReadAsked()
@@ -1944,6 +1942,12 @@ try {
       )
   await page.route("**/api/links", holdFullRead)
   try {
+    writeFileSync(
+      tagFiles[0]!,
+      `# Heading\n\nfiled under #${TAG} and #Other-tag\n\nnot \`#in-code\`, https://x.org/#fragment, not#glued, issue #12, C#\n\n\`\`\`\n#fenced\n\`\`\`\n`,
+    )
+    writeFileSync(tagFiles[1]!, `# B\n\nalso #${TAG.toUpperCase()}\n`)
+    writeFileSync(tagFiles[2]!, `# None\n\n\`#${TAG}\` in code only, and #${TAG}-not-quite\n`)
     await page.goto(`${APP_URL}#${encodeURIComponent(`${TAGGED_A}.md`)}`)
     await page.waitForSelector(".cm-md-tag", { timeout: 5000 }).catch(() => {})
     const drawn = await page.locator(".cm-md-tag").allTextContents()
