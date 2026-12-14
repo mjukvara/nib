@@ -326,6 +326,39 @@ const activeTitle = () =>
   page.evaluate(() => document.querySelector(".nib-tab.is-active .nib-tab-label")?.getAttribute("title"))
 /** The text of the first element `selector` finds, without waiting for one. */
 const textOf = (selector: string) => page.evaluate((s) => document.querySelector(s)?.textContent, selector)
+/** The notes the sidebar shows, those linking to the open one included. */
+const treeFiles = () => page.locator(".nib-tree-file").allTextContents()
+
+/**
+ * Wait until the note at `path` is the one in the editor, with the cursor in
+ * it, and what opening it set off has landed: what is typed next goes into it.
+ * The address is not enough, since it changes before the note is read.
+ */
+const noteOpen = (path: string) =>
+  arrived(
+    async () =>
+      hashNow() === path &&
+      (await page.evaluate(
+        (title) =>
+          document.querySelector<HTMLInputElement>("#note-title")?.value === title &&
+          (window as any).__view.hasFocus,
+        path.split("/").pop()!.replace(/\.md$/, ""),
+      )),
+  )
+/** Wait until `name` is what Enter would pick in the palette. */
+const offered = (name: string) => until(async () => (await textOf(".nib-switcher-item.is-active")) === name)
+/** What the menu at the pointer offers, once it is up. */
+const menuItems = async () => {
+  await until(async () => (await page.locator(".nib-menu-item").count()) > 0)
+  return page.locator(".nib-menu-item").allTextContents()
+}
+/** Close tabs until the strip goes, which it does with one note left. */
+const closeTabs = async () => {
+  for (let open; (open = await page.locator(".nib-tab").count()) > 0; ) {
+    await page.locator(".nib-tab.is-active .nib-tab-close").click()
+    await arrived(async () => (await page.locator(".nib-tab").count()) < open)
+  }
+}
 
 /**
  * Pastes that reached the note since the page loaded. A headless browser has
@@ -1436,7 +1469,11 @@ try {
   )
   const beforeReset = await sidebarWidth()
   await page.locator("#sidebar-resize").dblclick()
-  await page.waitForTimeout(150)
+  await until(
+    async () =>
+      (await sidebarWidth()) === startWidth &&
+      (await page.evaluate(() => localStorage.getItem("md:sidebar:width"))) === "null",
+  )
   check(
     beforeReset !== startWidth &&
       (await sidebarWidth()) === startWidth &&
@@ -1445,16 +1482,16 @@ try {
     `${await sidebarWidth()}px, was ${beforeReset}px`,
   )
   await page.locator("#sidebar-toggle").click()
-  await page.waitForTimeout(250)
+  await until(async () => !(await page.locator("#sidebar-resize").isVisible()))
   check(!(await page.locator("#sidebar-resize").isVisible()), "the handle goes with the sidebar")
   await page.locator("#sidebar-toggle").click()
-  await page.waitForTimeout(250)
+  await until(sidebarShown)
 
   // A note written into a folder that does not exist yet creates the folder.
   await openSwitcher()
   await page.keyboard.type(`${FOLDER}/nested note`)
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(400)
+  await noteOpen(`${FOLDER}/nested note.md`)
   await page.keyboard.type("in a folder")
   await settled()
   check(existsSync(`${folderDir}/nested note.md`), "a note can be written into a new folder")
@@ -1482,13 +1519,13 @@ try {
   )
 
   await page.locator(".nib-tree-dir", { hasText: FOLDER }).click()
-  await page.waitForTimeout(250)
+  await until(async () => !(await treeFiles()).includes("nested note"))
   check(
     !(await page.locator(".nib-tree-file").allTextContents()).includes("nested note"),
     "clicking the folder collapses it",
   )
   await page.locator(".nib-tree-dir", { hasText: FOLDER }).click()
-  await page.waitForTimeout(250)
+  await until(async () => (await treeFiles()).includes("nested note"))
   const expandedFiles = await page.locator(".nib-tree-file").allTextContents()
   check(expandedFiles.includes("nested note"), "and clicking again expands it", JSON.stringify(expandedFiles))
 
@@ -1501,10 +1538,10 @@ try {
   // Clicking scrolls the target into view first, so settle that before
   // reading the position the click has to preserve.
   await target.scrollIntoViewIfNeeded()
-  await page.waitForTimeout(150)
+  await until(() => page.evaluate(() => document.querySelector(".nib-tree-pane")!.scrollTop > 0))
   const scrolledTree = await page.evaluate(() => document.querySelector(".nib-tree-pane")!.scrollTop)
   await target.click()
-  await page.waitForTimeout(500)
+  await noteOpen("TODO.md")
   const afterClick = await page.evaluate(() => document.querySelector(".nib-tree-pane")!.scrollTop)
   check(
     scrolledTree > 0 && afterClick === scrolledTree,
@@ -1516,7 +1553,7 @@ try {
   // Opening a note has to bring it into view: expand the folders it is in,
   // and scroll the tree to it.
   await page.locator(".nib-tree-dir", { hasText: FOLDER }).click() // collapse it
-  await page.waitForTimeout(250)
+  await until(async () => !(await treeFiles()).includes("nested note"))
   check(
     !(await page.locator(".nib-tree-file").allTextContents()).includes("nested note"),
     "the folder is collapsed again",
@@ -1562,7 +1599,7 @@ try {
 {
   if (await page.locator("#sidebar").isHidden()) {
     await page.keyboard.press("Control+Shift+B")
-    await page.waitForTimeout(200)
+    await until(() => page.locator("#sidebar").isVisible())
   }
   // Inside the pane: the backlinks under the tree are drawn as the same
   // kind of row, and they are not what is being filtered.
@@ -1571,7 +1608,7 @@ try {
   const everything = await rows()
   check((await page.locator(".nib-tree-filter").count()) === 0, "the filter is put away until asked for")
   await page.locator(".nib-tree-tool[aria-pressed]").click()
-  await page.waitForTimeout(200)
+  await until(() => page.evaluate(() => !!document.activeElement?.className.includes("nib-tree-filter")))
   const field = page.locator(".nib-tree-filter")
   check(
     await page.evaluate(() => document.activeElement?.className.includes("nib-tree-filter")),
@@ -1584,7 +1621,10 @@ try {
   // One character at a time: every keystroke rebuilds the tree, and the
   // field is inside the part being rebuilt.
   await page.keyboard.type("testy", { delay: 40 })
-  await page.waitForTimeout(250)
+  await until(async () => {
+    const names = await rows()
+    return names.length > 0 && names.every((name) => name.includes("testy"))
+  })
   check(
     (await field.inputValue()) === "testy",
     "typing into it keeps every letter",
@@ -1614,7 +1654,7 @@ try {
   )
 
   await field.fill("zzzqqq")
-  await page.waitForTimeout(250)
+  await until(async () => (await rows()).length === 0)
   check((await rows()).length === 0, "a query that matches nothing empties the tree")
   check(
     (await page.locator(".nib-tree-empty").textContent()) === "nothing matches",
@@ -1622,7 +1662,7 @@ try {
   )
 
   await page.locator(".nib-tree-filter-clear").click()
-  await page.waitForTimeout(250)
+  await until(async () => (await rows()).includes("TODO"))
   check((await field.inputValue()) === "", "the clear button empties the field")
   // Not the list it was, which the vault is free to change underneath --
   // notes the checks above made are still being cleaned up. What matters is
@@ -1637,13 +1677,13 @@ try {
   // Escape is the other way out, for a keyboard that has one.
   await field.click()
   await page.keyboard.type("testy")
-  await page.waitForTimeout(200)
+  await until(async () => !(await rows()).includes("TODO"))
   await page.keyboard.press("Escape")
-  await page.waitForTimeout(200)
+  await until(async () => (await rows()).includes("TODO"))
   check((await field.inputValue()) === "", "escape clears the filter")
   check((await rows()).includes("TODO"), "and the tree is whole again")
   await page.keyboard.press("Escape")
-  await page.waitForTimeout(200)
+  await until(async () => (await page.locator(".nib-tree-filter").count()) === 0)
   check((await page.locator(".nib-tree-filter").count()) === 0, "and a second one puts the field away")
 }
 
@@ -1661,7 +1701,7 @@ try {
   await openSwitcher()
   await page.keyboard.type("browser-check-title")
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(400)
+  await noteOpen("browser-check-title.md")
   await page.keyboard.type("body")
   check(await diskHolds(sourceFile, "body"), "the note to rename was written")
 
@@ -1705,7 +1745,7 @@ try {
   // Escape abandons an edit.
   await page.fill("#note-title", "not this")
   await page.keyboard.press("Escape")
-  await page.waitForTimeout(300)
+  await arrived(async () => (await page.inputValue("#note-title")) === RENAMED)
   check(
     (await page.inputValue("#note-title")) === RENAMED && existsSync(renamedFile),
     "escape abandons a title edit",
@@ -1719,7 +1759,7 @@ try {
     await openSwitcher()
     await page.keyboard.type(REFERRER)
     await page.keyboard.press("Enter")
-    await page.waitForTimeout(400)
+    await noteOpen(`${REFERRER}.md`)
     // Lower case and an alias: neither survives a plain text replacement.
     const referring = `see [[${RENAMED.toLowerCase()}]] and [[${RENAMED}|a label]]`
     await page.keyboard.type(referring)
@@ -1813,7 +1853,7 @@ try {
 // this opens does not get in their way.
 await openSwitcher()
 await page.keyboard.type("todo2")
-await page.waitForTimeout(200)
+await offered("todo2")
 const pastesBeforePalette = await pastes()
 await page.locator(".nib-switcher-item").first().click({ button: "middle" })
 await arrived(() => hashNow() === "todo2.md")
@@ -1865,7 +1905,8 @@ const plainLine = await page.evaluate(() => {
 })
 const pastesBeforeNote = await pastes()
 if (plainLine) await page.mouse.click(plainLine.x, plainLine.y, { button: "middle" })
-await page.waitForTimeout(300)
+// Then settled, so that a second paste would still be counted.
+await arrived(async () => (await pastes()) > pastesBeforeNote)
 check(
   plainLine !== null && (await pastes()) === pastesBeforeNote + 1,
   "a middle click in the note still pastes there",
@@ -2237,7 +2278,8 @@ check(
   const marked = await page.locator(".nib-tab-drop").count()
   const lifted = await page.locator(".nib-tab.is-dragging").count()
   await page.mouse.up()
-  await page.waitForTimeout(200)
+  // Then settled, so that a note the drop opened by mistake would show.
+  await arrived(async () => (await names())[0] === order[1])
 
   check(marked === 1 && lifted === 1, "a held tab is lifted and shows where it would land")
   const dragged = await names()
@@ -2273,7 +2315,8 @@ check(
   await page.mouse.click(victim.x + victim.width / 2, victim.y + victim.height / 2, {
     button: "middle",
   })
-  await page.waitForTimeout(300)
+  // Then settled: the paste would come after the release that closes the tab.
+  await arrived(async () => (await names()).length < openNow.length)
   check(
     (await names()).length === openNow.length - 1,
     "middle click closes the tab under it",
@@ -2335,7 +2378,7 @@ check(
   const strip = (await names()).length
   const was = await activeIndex()
   await page.keyboard.press("Alt+Shift+ArrowRight")
-  await page.waitForTimeout(150)
+  await until(async () => (await activeIndex()) === Math.min(strip - 1, was + 1))
   const right = await activeIndex()
   check(
     right === Math.min(strip - 1, was + 1),
@@ -2344,14 +2387,14 @@ check(
   )
 
   await page.keyboard.press("Alt+Shift+ArrowLeft")
-  await page.waitForTimeout(150)
+  await until(async () => (await activeIndex()) === Math.max(0, right - 1))
   const left = await activeIndex()
   check(left === Math.max(0, right - 1), "alt-shift-left moves it back", `${right} -> ${left}`)
 
   // The same on `Mod-Shift-PageDown` and `PageUp`, the pair macOS has for it,
   // rather than cycling to the next tab as they do unshifted.
   await page.keyboard.press("Control+Shift+PageDown")
-  await page.waitForTimeout(150)
+  await until(async () => (await activeIndex()) === Math.min(strip - 1, left + 1))
   const paged = await activeIndex()
   check(
     paged === Math.min(strip - 1, left + 1),
@@ -2364,7 +2407,7 @@ check(
     "with the same note in it",
   )
   await page.keyboard.press("Control+Shift+PageUp")
-  await page.waitForTimeout(150)
+  await until(async () => (await activeIndex()) === Math.max(0, paged - 1))
   const pagedBack = await activeIndex()
   check(pagedBack === Math.max(0, paged - 1), "ctrl-shift-pageup moves it back", `${paged} -> ${pagedBack}`)
 
@@ -2397,10 +2440,7 @@ check(
 )
 
 // Close down to one; the strip goes away with the choice.
-while ((await page.locator(".nib-tab").count()) > 0) {
-  await page.locator(".nib-tab.is-active .nib-tab-close").click()
-  await page.waitForTimeout(400)
-}
+await closeTabs()
 check((await page.locator(".nib-tab").count()) === 0, "closing tabs ends with the strip hidden")
 
 // Past eight tabs, opening one more closes the one looked at longest ago,
@@ -2415,14 +2455,13 @@ try {
   const openTree = async (tree: string) => {
     await openSwitcher()
     await page.keyboard.type(`cap/${tree}`)
-    await page.waitForTimeout(150)
+    await offered(`browser-check-cap/${tree}`)
     await page.keyboard.press("Control+Enter")
     await arrived(async () => (await textOf(".nib-tab.is-active .nib-tab-label")) === tree)
   }
   const tabMenu = async (name: string) => {
     await page.locator(".nib-tab", { has: page.locator(".nib-tab-label", { hasText: new RegExp(`^${name}$`) }) }).click({ button: "right" })
-    await page.waitForTimeout(250)
-    return page.locator(".nib-menu-item").allTextContents()
+    return menuItems()
   }
   const pinnedNames = () =>
     page.locator(".nib-tab.is-pinned .nib-tab-label").allTextContents()
@@ -2432,7 +2471,7 @@ try {
   const items = await tabMenu(startedWith)
   check(items.join(",") === "Pin tab", "a tab's menu offers to pin it", JSON.stringify(items))
   await page.locator(".nib-menu-item", { hasText: "Pin tab" }).click()
-  await page.waitForTimeout(200)
+  await until(async () => (await pinnedNames()).includes(startedWith))
   check(
     JSON.stringify(await pinnedNames()) === JSON.stringify([startedWith]) &&
       (await page.locator(".nib-tab.is-pinned .nib-pin").count()) === 1,
@@ -2445,7 +2484,7 @@ try {
 
   // Looked at again, Alder is no longer the oldest: Birch is.
   await page.locator(".nib-tab-label", { hasText: /^Alder$/ }).click()
-  await page.waitForTimeout(500)
+  await arrived(async () => (await textOf(".nib-tab.is-active .nib-tab-label")) === "Alder")
   await openTree("Hazel")
   const ninth = await labels()
   check(
@@ -2456,7 +2495,7 @@ try {
 
   check((await tabMenu(startedWith)).join(",") === "Unpin tab", "a pinned tab's menu offers to unpin it")
   await page.locator(".nib-menu-item", { hasText: "Unpin tab" }).click()
-  await page.waitForTimeout(200)
+  await until(async () => !(await pinnedNames()).includes(startedWith))
   await openTree("Ivy")
   const tenth = await labels()
   check(
@@ -2467,7 +2506,9 @@ try {
 
   await tabMenu("Cedar")
   await page.locator(".nib-menu-item", { hasText: "Pin tab" }).click()
-  await page.waitForTimeout(300)
+  await until(() =>
+    page.evaluate(() => (localStorage.getItem("md:notes:pinned") ?? "").includes("Cedar")),
+  )
   await page.reload({ waitUntil: "networkidle" })
   await page.waitForSelector(".cm-content")
   await arrived(async () => (await pinnedNames()).includes("Cedar"))
@@ -2477,10 +2518,7 @@ try {
     JSON.stringify(await pinnedNames()),
   )
 } finally {
-  while ((await page.locator(".nib-tab").count()) > 0) {
-    await page.locator(".nib-tab.is-active .nib-tab-close").click()
-    await page.waitForTimeout(400)
-  }
+  await closeTabs()
   check(
     (await page.evaluate(() => localStorage.getItem("md:notes:pinned"))) === "[]",
     "closing a pinned tab unpins it",
@@ -2498,15 +2536,14 @@ try {
   // make a folder when there is no folder to make it in.
   const pane = (await page.locator(".nib-tree-pane").boundingBox())!
   await page.mouse.click(pane.x + pane.width / 2, pane.y + pane.height - 8, { button: "right" })
-  await page.waitForTimeout(250)
+  const rootMenu = await menuItems()
   check(
-    (await page.locator(".nib-menu-item").allTextContents()).join(",") === "New note,New folder",
+    rootMenu.join(",") === "New note,New folder",
     "the tree's empty space offers a new note or folder, and nothing to delete",
-    JSON.stringify(await page.locator(".nib-menu-item").allTextContents()),
+    JSON.stringify(rootMenu),
   )
 
   await page.locator(".nib-menu-item", { hasText: "New folder" }).click()
-  await page.waitForTimeout(300)
   await page.locator(".nib-ask-field").fill(SHELF)
   await page.keyboard.press("Enter")
   await arrived(() => existsSync(shelfDir))
@@ -2522,22 +2559,21 @@ try {
   await openSwitcher()
   await page.keyboard.type(`${SHELF}/inside`)
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(400)
+  await noteOpen(`${SHELF}/inside.md`)
   await page.keyboard.type("in the shelf")
   await settled()
 
   await page.locator(".nib-tree-dir", { hasText: SHELF }).click({ button: "right" })
-  await page.waitForTimeout(250)
+  const shelfMenu = await menuItems()
   check(
-    (await page.locator(".nib-menu-item").allTextContents()).join(",") ===
-      "New note,New folder,Rename folder,Delete folder",
+    shelfMenu.join(",") === "New note,New folder,Rename folder,Delete folder",
     "a folder offers a new note, a new folder, renaming it and deleting it",
-    JSON.stringify(await page.locator(".nib-menu-item").allTextContents()),
+    JSON.stringify(shelfMenu),
   )
   // Shut, or it lies over the rows dragged below whenever the vault is too
   // small to push them out from under it.
   await page.keyboard.press("Escape")
-  await page.waitForTimeout(200)
+  await until(async () => (await page.locator(".nib-menu").count()) === 0)
 
   // Dragging a note onto a folder moves it, and the links naming it follow.
   const DRAGGED = "browser-check-dragged"
@@ -2545,14 +2581,14 @@ try {
   await openSwitcher()
   await page.keyboard.type(DRAGGED)
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(500)
+  await noteOpen(`${DRAGGED}.md`)
   await page.keyboard.type("moved about")
   await settled()
 
   await openSwitcher()
   await page.keyboard.type(POINTER)
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(500)
+  await noteOpen(`${POINTER}.md`)
   await page.keyboard.type(`points at [[${DRAGGED}]]`)
   await settled()
 
@@ -2605,23 +2641,20 @@ try {
   for (const f of [`${VAULT}/${DRAGGED}.md`, `${VAULT}/${POINTER}.md`]) {
     if (existsSync(f)) unlinkSync(f)
   }
-  await page.waitForTimeout(400)
+  await indexed(`${DRAGGED}.md`, true)
+  await indexed(`${POINTER}.md`, true)
 
   // The question names the folder a new one goes in, and clicking it picks
   // another in the palette; what was typed before is still there after.
   const NESTED = "browser-check-nested"
   const below = (await page.locator(".nib-tree-pane").boundingBox())!
   await page.mouse.click(below.x + below.width / 2, below.y + below.height - 8, { button: "right" })
-  await page.waitForTimeout(250)
   await page.locator(".nib-menu-item", { hasText: "New folder" }).click()
-  await page.waitForTimeout(300)
   const atRoot = await page.locator(".nib-ask .nib-confirm-text").textContent()
   check(atRoot === "New folder in /", "a new folder from the tree's empty space goes in the root", String(atRoot))
   await page.keyboard.type(NESTED)
   await page.locator(".nib-ask-where").click()
-  await page.waitForTimeout(300)
   await page.locator(".nib-switcher-item", { hasText: SHELF }).click()
-  await page.waitForTimeout(300)
   const atShelf = await page.locator(".nib-ask .nib-confirm-text").textContent()
   const keptName = await page.locator(".nib-ask-field").inputValue()
   check(
@@ -2637,9 +2670,7 @@ try {
   )
 
   await page.locator(".nib-tree-dir", { hasText: SHELF }).first().click({ button: "right" })
-  await page.waitForTimeout(250)
   await page.locator(".nib-menu-item", { hasText: "Delete folder" }).click()
-  await page.waitForTimeout(300)
   const asked = (await page.locator(".nib-confirm-text").textContent()) ?? ""
   check(asked.includes("1 note"), "deleting says how much goes with it", asked)
   await page.locator(".nib-confirm-go").click()
@@ -2676,7 +2707,7 @@ try {
   for (const note of [`${RACK}/deeper/rack-three`, `${RACK}/rack-one`]) {
     await openSwitcher()
     await page.keyboard.type(note)
-    await page.waitForTimeout(300)
+    await offered(note)
     await page.keyboard.press("Control+Enter")
     await arrived(async () => (await activeTitle()) === `${note}.md`)
   }
@@ -2684,9 +2715,7 @@ try {
   const deeperRow = page.locator(`.nib-tree-dir[data-path="${RACK}/deeper"]`)
   if ((await deeperRow.getAttribute("aria-expanded")) !== "true") await deeperRow.click()
   await page.locator(`.nib-tree-dir[data-path="${RACK}"]`).click({ button: "right" })
-  await page.waitForTimeout(250)
   await page.locator(".nib-menu-item", { hasText: "Rename folder" }).click()
-  await page.waitForTimeout(300)
   check(
     (await page.locator(".nib-ask-field").inputValue()) === RACK,
     "renaming a folder starts from its name",
@@ -2706,9 +2735,7 @@ try {
   )
 
   await page.locator(`.nib-tree-dir[data-path="${RACK}"]`).click({ button: "right" })
-  await page.waitForTimeout(250)
   await page.locator(".nib-menu-item", { hasText: "Rename folder" }).click()
-  await page.waitForTimeout(300)
   await page.locator(".nib-ask-field").fill(SHELVED)
   // Typed into the note showing and renamed at once, so its save is still
   // waiting to go out when the folder moves.
@@ -2839,10 +2866,7 @@ try {
     JSON.stringify(readdirSync(`${VAULT}/${TAKEN}`)),
   )
 } finally {
-  while ((await page.locator(".nib-tab").count()) > 0) {
-    await page.locator(".nib-tab.is-active .nib-tab-close").click()
-    await page.waitForTimeout(400)
-  }
+  await closeTabs()
   for (const dir of [RACK, SHELVED, SHELVED_CASE, TAKEN]) rmSync(`${VAULT}/${dir}`, { recursive: true, force: true })
   rmSync(RACK_POINTER, { force: true })
 }
@@ -2977,10 +3001,7 @@ try {
     JSON.stringify(await tabTitles()),
   )
 } finally {
-  while ((await page.locator(".nib-tab").count()) > 0) {
-    await page.locator(".nib-tab.is-active .nib-tab-close").click()
-    await page.waitForTimeout(400)
-  }
+  await closeTabs()
   for (const dir of [CARRIER, CARRIER_RENAMED, CARRIED_ASIDE])
     rmSync(`${VAULT}/${dir}`, { recursive: true, force: true })
   for (const note of [CARRIED, CARRIED_ASIDE]) rmSync(`${VAULT}/${note}.md`, { force: true })
