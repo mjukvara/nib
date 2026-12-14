@@ -3712,7 +3712,8 @@ await page.keyboard.press("Control+Shift+f")
 await page.waitForTimeout(300)
 check(await page.locator(".nib-search").isVisible(), "mod-shift-f opens search")
 await page.keyboard.type("ripgrep")
-await page.waitForTimeout(600)
+// Results come after a debounce, so a pause while typing can show a part of the word first.
+await arrived(async () => (await textOf(".nib-search-line mark"))?.toLowerCase() === "ripgrep")
 const hits = await page.locator(".nib-search-hit").count()
 check(hits > 0, "search finds matches", `${hits} hits`)
 check(
@@ -3740,13 +3741,18 @@ if (hits > 1) {
   )
 }
 const where = await page.locator(".nib-search-hit.is-active .nib-search-where").textContent()
+const caretLine = () =>
+  page.evaluate(() => {
+    const view = (window as any).__view
+    const line = view.state.doc.lineAt(view.state.selection.main.head)
+    return { number: line.number, text: line.text as string }
+  })
 await page.keyboard.press("Enter")
-await page.waitForTimeout(600)
-const landed = await page.evaluate(() => {
-  const view = (window as any).__view
-  const line = view.state.doc.lineAt(view.state.selection.main.head)
-  return { number: line.number, text: line.text }
+await arrived(async () => {
+  const line = await caretLine()
+  return !!where?.endsWith(`:${line.number}`) && line.text.toLowerCase().includes("ripgrep")
 })
+const landed = await caretLine()
 check(
   where?.endsWith(`:${landed.number}`) && landed.text.toLowerCase().includes("ripgrep"),
   "opening a hit lands on its line",
@@ -3785,7 +3791,7 @@ try {
   check(backlinkCursor === "pointer", "a backlink keeps the pointing hand", backlinkCursor)
 
   await page.locator(".nib-backlinks .nib-tree-file", { hasText: LINKER }).click()
-  await page.waitForTimeout(500)
+  await arrived(() => hashNow() === `${LINKER}.md`)
   check(
     decodeURIComponent(page.url().split("#")[1] ?? "") === `${LINKER}.md`,
     "clicking a backlink opens it",
@@ -3798,7 +3804,7 @@ try {
   await page.keyboard.press("Enter")
   await settled()
   await page.locator(".nib-backlinks .nib-tree-file", { hasText: LINKER }).click({ modifiers: ["Control"] })
-  await page.waitForTimeout(500)
+  await arrived(async () => (await activeTitle()) === `${LINKER}.md` && hashNow() === `${LINKER}.md`)
   check(
     JSON.stringify(await page.locator(".nib-tab-label").allTextContents()) === JSON.stringify(["TODO", LINKER]) &&
       decodeURIComponent(page.url().split("#")[1] ?? "") === `${LINKER}.md`,
@@ -3817,14 +3823,14 @@ writeFileSync(lastFile, "# last\n\nopened, and then deleted under the app\n")
 try {
   await page.goto(`${APP_URL}#${encodeURIComponent("Other ideas.md")}`, { waitUntil: "networkidle" })
   await page.waitForSelector(".cm-content")
-  await page.waitForTimeout(500)
+  await arrived(async () => (await page.locator("#note-title").inputValue()) === "Other ideas")
   await page.goto(`${APP_URL}#${LAST}.md`, { waitUntil: "networkidle" })
   await page.waitForSelector(".cm-content")
-  await page.waitForTimeout(500)
+  await arrived(async () => (await page.locator("#note-title").inputValue()) === LAST)
 
   await page.goto(APP_URL, { waitUntil: "networkidle" })
   await page.waitForSelector(".cm-content")
-  await page.waitForTimeout(700)
+  await arrived(() => hashNow() === `${LAST}.md`)
   check(
     decodeURIComponent(page.url().split("#")[1] ?? "") === `${LAST}.md`,
     "starting with no note named opens the last one worked in",
@@ -3837,7 +3843,7 @@ try {
   unlinkSync(lastFile)
   await page.goto(APP_URL, { waitUntil: "networkidle" })
   await page.waitForSelector(".cm-content")
-  await page.waitForTimeout(700)
+  await arrived(() => hashNow() === "Other ideas.md")
   check(
     decodeURIComponent(page.url().split("#")[1] ?? "") === "Other ideas.md",
     "and steps over one the vault no longer has",
@@ -3852,14 +3858,21 @@ try {
 // on what was opened before it.
 await page.goto(`${APP_URL}#TODO.md`, { waitUntil: "networkidle" })
 await page.waitForSelector(".cm-content")
-await page.waitForTimeout(600)
+await settled()
 const marker = await page.evaluate(() => {
   const view = (window as any).__view
   const pos = view.state.doc.toString().indexOf("## Rendering check")
   view.dispatch({ selection: { anchor: pos }, scrollIntoView: true })
   return pos
 })
-await page.waitForTimeout(600)
+// The scroll is applied in the editor's next measure.
+await until(() =>
+  page.evaluate(() => {
+    const view = (window as any).__view
+    const top = view.coordsAtPos(view.state.selection.main.head)?.top
+    return (window.scrollY || view.scrollDOM.scrollTop) > 0 && top != null && top >= 0 && top < innerHeight
+  }),
+)
 // What has to survive is where the caret sits on screen. Total document
 // height is not stable across a reload -- the editor measures lazily, so
 // regions it has not visited are estimated -- which makes a raw scroll
@@ -3904,12 +3917,12 @@ check(
 const SCROLLED = "browser-check-autoscroll"
 const scrolledFile = `${VAULT}/${SCROLLED}.md`
 writeFileSync(scrolledFile, Array.from({ length: 300 }, (_, i) => `line ${i + 1} of a long note\n`).join(""))
-await page.waitForTimeout(600)
+await indexed(`${SCROLLED}.md`)
 try {
   await openSwitcher()
   await page.keyboard.type(SCROLLED)
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(600)
+  await arrived(async () => (await page.title()) === `nib - ${SCROLLED}`)
   check((await page.title()) === `nib - ${SCROLLED}`, "a long note opens to autoscroll in", await page.title())
 
   const scrollY = () => page.evaluate(() => document.scrollingElement!.scrollTop)
@@ -4018,9 +4031,9 @@ try {
   await openSwitcher()
   await page.keyboard.type("TODO")
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(600)
+  await arrived(() => hashNow() === "TODO.md")
   if (existsSync(scrolledFile)) unlinkSync(scrolledFile)
-  await page.waitForTimeout(600)
+  await indexed(`${SCROLLED}.md`, true)
 }
 
 // Clicking where there is no editor to hit. The column is narrower than the
@@ -4985,7 +4998,9 @@ try {
       // Deliberately blocking: this is the thing being detected.
     }
   })
-  await page.waitForTimeout(600)
+  // Then for the save to land, so that a second record would show too.
+  await until(async () => (await page.evaluate(() => (window as any).__stalls().length)) > before)
+  await settled()
   const stalls = await page.evaluate(() => (window as any).__stalls())
   check(stalls.length === before + 1, "a blocked main thread is recorded once", `${stalls.length}`)
   const last = stalls.at(-1)
