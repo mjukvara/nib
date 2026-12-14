@@ -33,6 +33,29 @@ import {
   finish,
 } from "./setup.ts"
 
+/**
+ * Move what is being dragged to a place and wait until the page has heard that
+ * it is there, by the label that follows the pointer. Chromium sends one
+ * `dragover` at a time and keeps the latest back until the pointer moves
+ * again, as a real one goes on doing, so move it in place until it comes.
+ * The row under it is lit by the same event, or not.
+ */
+const dragTo = (x: number, y: number) =>
+  until(async () => {
+    await page.mouse.move(x, y)
+    return page.evaluate(
+      ([x, y]) => {
+        const label = document.querySelector<HTMLElement>(".nib-drag-label")
+        return (
+          !!label &&
+          Math.abs(parseFloat(label.style.left) - 12 - x) <= 1 &&
+          Math.abs(parseFloat(label.style.top) - 12 - y) <= 1
+        )
+      },
+      [x, y],
+    )
+  })
+
 // Right click a folder: a note in it, a folder in it, or the lot gone.
 const SHELF = "browser-check-shelf"
 const shelfDir = `${VAULT}/${SHELF}`
@@ -292,9 +315,7 @@ try {
 
   // A change of case alone is a rename too, as it is for a note.
   await page.locator(`.nib-tree-dir[data-path="${SHELVED}"]`).click({ button: "right" })
-  await page.waitForTimeout(250)
   await page.locator(".nib-menu-item", { hasText: "Rename folder" }).click()
-  await page.waitForTimeout(300)
   await page.locator(".nib-ask-field").fill(SHELVED_CASE)
   await page.keyboard.press("Enter")
   await settled()
@@ -316,8 +337,7 @@ try {
     await page.mouse.down()
     const to = (await over.boundingBox())!
     await page.mouse.move(to.x + 30, to.y + to.height / 2, { steps: 4 })
-    await page.mouse.move(to.x + 31, to.y + to.height / 2)
-    await page.waitForTimeout(100)
+    await dragTo(to.x + 31, to.y + to.height / 2)
     const marked = await page.locator(".is-drop-target").count()
     await page.mouse.up()
     await settled()
@@ -397,7 +417,7 @@ const openInTabs = async (notes: string[]) => {
   for (const note of notes) {
     await openSwitcher()
     await page.keyboard.type(note)
-    await page.waitForTimeout(300)
+    await offered(note)
     await page.keyboard.press("Control+Enter")
     await arrived(async () => (await activeTitle()) === `${note}.md`)
   }
@@ -415,7 +435,7 @@ const movedDuringReread = async (move: () => Promise<void>) => {
   await page.route("**/api/links", holdLinks)
   await move()
   const read = await reread
-  await page.waitForTimeout(1200)
+  await settled()
   await page.unroute("**/api/links", holdLinks)
   return read
 }
@@ -444,9 +464,7 @@ try {
     await openInTabs([`${CARRIER}/${CARRIED}`, CARRIED_ASIDE])
   const folderRead = await movedDuringReread(async () => {
     await page.locator(`.nib-tree-dir[data-path="${CARRIER}"]`).click({ button: "right" })
-    await page.waitForTimeout(250)
     await page.locator(".nib-menu-item", { hasText: "Rename folder" }).click()
-    await page.waitForTimeout(300)
     await page.locator(".nib-ask-field").fill(CARRIER_RENAMED)
     await page.keyboard.press("Enter")
   })
@@ -482,9 +500,7 @@ try {
   mkdirSync(`${VAULT}/${CARRIED_ASIDE}`)
   const held = await Promise.race([wasFetched, page.waitForTimeout(5000).then(() => false)])
   await page.locator(`.nib-tree-dir[data-path="${CARRIER_RENAMED}"]`).click({ button: "right" })
-  await page.waitForTimeout(250)
   await page.locator(".nib-menu-item", { hasText: "Rename folder" }).click()
-  await page.waitForTimeout(300)
   await page.locator(".nib-ask-field").fill(CARRIER)
   await page.keyboard.press("Enter")
   const followed = await tabNamed(`${CARRIER}/${CARRIED}.md`)
@@ -519,7 +535,7 @@ try {
   await openSwitcher()
   await page.keyboard.type(CLASH)
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(400)
+  await noteOpen(`${CLASH}.md`)
   await page.keyboard.type("typed here")
   await settled()
 
@@ -678,7 +694,7 @@ try {
   await openSwitcher()
   await page.keyboard.type(MENU)
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(400)
+  await noteOpen(`${MENU}.md`)
   await page.evaluate(() => {
     const view = (window as any).__view
     view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "original" } })
@@ -686,11 +702,11 @@ try {
   await settled()
 
   await page.locator(".nib-tree-file", { hasText: MENU }).first().click({ button: "right" })
-  await page.waitForTimeout(250)
+  const noteMenu = await menuItems()
   check(
-    (await page.locator(".nib-menu-item").allTextContents()).join(",") === "Duplicate,Rename,Move to…,Delete",
+    noteMenu.join(",") === "Duplicate,Rename,Move to…,Delete",
     "right click offers duplicate, rename, move and delete",
-    JSON.stringify(await page.locator(".nib-menu-item").allTextContents()),
+    JSON.stringify(noteMenu),
   )
   // Showing a note in a file manager is a desktop thing; a browser has none
   // and no business knowing where the vault is.
@@ -713,9 +729,8 @@ try {
 
   // Rename puts the cursor in the title, which is where a name is edited.
   await page.locator(".nib-tree-file", { hasText: MENU }).first().click({ button: "right" })
-  await page.waitForTimeout(250)
   await page.locator(".nib-menu-item", { hasText: "Rename" }).click()
-  await page.waitForTimeout(500)
+  await arrived(() => page.evaluate(() => document.activeElement?.id === "note-title"))
   check(
     await page.evaluate(() => document.activeElement?.id === "note-title"),
     "rename puts the cursor in the title",
@@ -724,18 +739,15 @@ try {
 
   // Delete asks first, and cancelling means cancelled.
   await page.locator(".nib-tree-file", { hasText: `${MENU} 2` }).first().click({ button: "right" })
-  await page.waitForTimeout(250)
   await page.locator(".nib-menu-item", { hasText: "Delete" }).click()
-  await page.waitForTimeout(300)
+  await until(() => page.locator(".nib-confirm").isVisible())
   check(await page.locator(".nib-confirm").isVisible(), "delete asks before deleting")
   await page.locator(".nib-confirm-cancel").click()
-  await page.waitForTimeout(500)
+  await arrived(async () => (await page.locator(".nib-confirm").count()) === 0)
   check(existsSync(copyFile), "cancelling leaves the note alone")
 
   await page.locator(".nib-tree-file", { hasText: `${MENU} 2` }).first().click({ button: "right" })
-  await page.waitForTimeout(250)
   await page.locator(".nib-menu-item", { hasText: "Delete" }).click()
-  await page.waitForTimeout(300)
   await page.locator(".nib-confirm-go").click()
   await settled()
   check(!existsSync(copyFile), "confirming deletes the note")
@@ -761,92 +773,105 @@ try {
   await settled()
   const pickRow = (i: number) => page.locator(`.nib-tree-pane .nib-tree-file:text-is("${PICK[i]}")`)
   const picked = async () => (await page.locator(".nib-tree-pane .nib-tree-file.is-selected").allTextContents()).sort()
+  /** Wait until the notes selected are `names`, whatever the order. */
+  const selectedAre = (...names: string[]) =>
+    until(async () => JSON.stringify(await picked()) === JSON.stringify([...names].sort()))
+  /** Open the first one, which drops the selection. */
+  const openFirst = async () => {
+    await pickRow(0).click()
+    await arrived(async () => (await picked()).length === 0)
+  }
 
   await pickRow(2).click({ modifiers: ["Alt"] })
-  await page.waitForTimeout(300)
+  await selectedAre(PICK[0], PICK[2])
   check(
     JSON.stringify(await picked()) === JSON.stringify([PICK[0], PICK[2]]),
     "alt-click selects a second note along with the one open",
     JSON.stringify(await picked()),
   )
   await pickRow(1).click({ modifiers: ["Shift"] })
-  await page.waitForTimeout(300)
+  await selectedAre(PICK[1], PICK[2])
   check(
     JSON.stringify(await picked()) === JSON.stringify([PICK[1], PICK[2]]),
     "shift-click selects from the last note alt-clicked to this one",
     JSON.stringify(await picked()),
   )
   await pickRow(2).click({ modifiers: ["Alt"] })
-  await page.waitForTimeout(300)
+  await selectedAre(PICK[1])
   check(
     JSON.stringify(await picked()) === JSON.stringify([PICK[1]]),
     "alt-click on a selected note takes it out",
     JSON.stringify(await picked()),
   )
   await pickRow(2).click({ modifiers: ["Alt"] })
-  await page.waitForTimeout(300)
+  await selectedAre(PICK[1], PICK[2])
 
   await pickRow(1).click({ button: "right" })
-  await page.waitForTimeout(250)
+  const pickMenu = await menuItems()
   check(
-    (await page.locator(".nib-menu-item").allTextContents()).join(",") === "Move 2 notes to…,Delete 2 notes",
+    pickMenu.join(",") === "Move 2 notes to…,Delete 2 notes",
     "right click on a selected note offers to move or delete them all",
-    JSON.stringify(await page.locator(".nib-menu-item").allTextContents()),
+    JSON.stringify(pickMenu),
   )
   await page.locator(".nib-menu-item", { hasText: "Delete" }).click()
-  await page.waitForTimeout(300)
   check(
     ((await page.locator(".nib-confirm-text").textContent()) ?? "").startsWith("Delete 2 notes?"),
     "and asks once for all of them",
     JSON.stringify(await page.locator(".nib-confirm-text").textContent()),
   )
   await page.locator(".nib-confirm-cancel").click()
-  await page.waitForTimeout(500)
+  await arrived(async () => (await page.locator(".nib-confirm").count()) === 0)
   check(pickFiles.every((f) => existsSync(f)), "cancelling leaves them all alone")
 
   // A menu on a note outside the selection is about that note alone.
   await pickRow(0).click({ button: "right" })
-  await page.waitForTimeout(250)
+  const aloneMenu = await menuItems()
   check(
-    (await page.locator(".nib-menu-item").allTextContents()).join(",") === "Duplicate,Rename,Move to…,Delete" &&
+    aloneMenu.join(",") === "Duplicate,Rename,Move to…,Delete" &&
       (await picked()).length === 0,
     "right click outside the selection is about that note, and drops the selection",
-    `${JSON.stringify(await page.locator(".nib-menu-item").allTextContents())} ${JSON.stringify(await picked())}`,
+    `${JSON.stringify(aloneMenu)} ${JSON.stringify(await picked())}`,
   )
   await page.keyboard.press("Escape")
-  await page.waitForTimeout(250)
+  await until(async () => (await page.locator(".nib-menu").count()) === 0)
 
   // Typing in the filter drops it too: a note it hides would go unseen.
   await pickRow(2).click({ modifiers: ["Alt"] })
-  await page.waitForTimeout(300)
+  await selectedAre(PICK[0], PICK[2])
   await page.locator(".nib-tree-tool[aria-pressed]").click()
   await page.locator(".nib-tree-filter").fill("pick")
-  await page.waitForTimeout(300)
+  await selectedAre()
   check((await picked()).length === 0, "typing in the filter drops the selection", JSON.stringify(await picked()))
   await page.locator(".nib-tree-filter").press("Escape")
   await page.locator(".nib-tree-filter").press("Escape")
-  await page.waitForTimeout(300)
+  await until(async () => (await page.locator(".nib-tree-tool[aria-pressed]").getAttribute("aria-pressed")) === "false")
 
   // A folder shut over a selected note hides it, and the menu leaves it be.
   const pickDirRow = page.locator(".nib-tree-pane .nib-tree-dir", { hasText: PICK_DIR })
-  await pickDirRow.click()
-  await page.waitForTimeout(300)
+  const dirIsOpen = async () => (await pickDirRow.getAttribute("aria-expanded")) === "true"
+  const openDir = async () => {
+    if (!(await dirIsOpen())) await pickDirRow.click()
+    await until(dirIsOpen)
+  }
+  const shutDir = async () => {
+    if (await dirIsOpen()) await pickDirRow.click()
+    await until(async () => !(await dirIsOpen()))
+  }
+  await openDir()
   await page.locator(`.nib-tree-pane .nib-tree-file:text-is("inside")`).click({ modifiers: ["Alt"] })
   await pickRow(2).click({ modifiers: ["Alt"] })
-  await page.waitForTimeout(300)
-  await pickDirRow.click()
-  await page.waitForTimeout(300)
+  await selectedAre(PICK[0], PICK[2], "inside")
+  await shutDir()
   await pickRow(2).click({ button: "right" })
-  await page.waitForTimeout(250)
+  const shutMenu = await menuItems()
   check(
-    (await page.locator(".nib-menu-item").allTextContents()).join(",") === "Move 2 notes to…,Delete 2 notes",
+    shutMenu.join(",") === "Move 2 notes to…,Delete 2 notes",
     "a selected note in a folder shut since is left out of the menu",
-    JSON.stringify(await page.locator(".nib-menu-item").allTextContents()),
+    JSON.stringify(shutMenu),
   )
   await page.keyboard.press("Escape")
-  await page.waitForTimeout(250)
-  await pickRow(0).click()
-  await page.waitForTimeout(300)
+  await until(async () => (await page.locator(".nib-menu").count()) === 0)
+  await openFirst()
 
   // Dragging a selected note onto a folder moves every selected note there,
   // the open one among them.
@@ -858,7 +883,7 @@ try {
     PICK.map((name, i) => (existsSync(inPickDir[i]) ? `${PICK_DIR}/${name}` : existsSync(pickFiles[i]) ? name : "?"))
   await pickRow(1).click({ modifiers: ["Alt"] })
   await pickRow(2).click({ modifiers: ["Alt"] })
-  await page.waitForTimeout(300)
+  await selectedAre(...PICK)
   // By hand rather than with `dragAndDrop`, to look at what follows the
   // pointer on the way: the desktop app on Linux draws nothing there itself.
   // It names how many notes go, the open one among them, and is never in the
@@ -878,16 +903,10 @@ try {
     await page.mouse.move(a.x + a.width / 2 + 10, a.y + a.height / 2 + 10, { steps: 4 })
     const pointer = { x: Math.round(b.x + 30), y: Math.round(b.y + b.height / 2) }
     await page.mouse.move(pointer.x, pointer.y, { steps: 8 })
-    // Chromium sends one `dragover` at a time and keeps the latest back until
-    // the pointer moves again, as a real one goes on doing; so rest it there.
-    for (let i = 0; i < 3; i++) {
-      await page.waitForTimeout(100)
-      await page.mouse.move(pointer.x, pointer.y)
-    }
-    await page.waitForTimeout(200)
+    await dragTo(pointer.x, pointer.y)
     const seen = { pointer, label: await labelSeen(), lit: await to.evaluate((row) => !!row.closest(".is-drop-target")) }
     await page.mouse.up()
-    await page.waitForTimeout(300)
+    await until(async () => (await label.count()) === 0)
     return { ...seen, after: await label.count() }
   }
   const handDrag = await dragByHand(pickRow(1), pickDirRow)
@@ -919,12 +938,9 @@ try {
 
   // A note outside the selection is dragged alone. The folder may already
   // be open, to show the note open in it.
-  if ((await pickDirRow.getAttribute("aria-expanded")) !== "true") {
-    await pickDirRow.click()
-    await page.waitForTimeout(300)
-  }
+  await openDir()
   await pickRow(1).click({ modifiers: ["Alt"] })
-  await page.waitForTimeout(300)
+  await selectedAre(PICK[0], PICK[1])
   const aloneDrag = await dragByHand(pickRow(2), page.locator(root))
   check(
     aloneDrag.label?.text === PICK[2],
@@ -948,9 +964,8 @@ try {
   // A selected note in a folder shut since stays where it is.
   await page.locator(`.nib-tree-pane .nib-tree-file:text-is("inside")`).click({ modifiers: ["Alt"] })
   await pickRow(2).click({ modifiers: ["Alt"] })
-  await page.waitForTimeout(300)
-  await pickDirRow.click()
-  await page.waitForTimeout(300)
+  await selectedAre(PICK[0], PICK[2], "inside")
+  await shutDir()
   await page.dragAndDrop(`.nib-tree-pane .nib-tree-file:text-is("${PICK[2]}")`, root)
   await settled()
   check(
@@ -969,7 +984,7 @@ try {
       new DragEvent("drop", { dataTransfer: data, bubbles: true, cancelable: true }),
     )
   }, ".nib-tree-pane")
-  await page.waitForTimeout(300)
+  await settled()
   check(
     pageErrors.length === errorsBefore,
     "a drop carrying something other than paths is ignored",
@@ -978,15 +993,14 @@ try {
   // Holding a drag near the tree's edge scrolls it, with the pointer at rest,
   // so a folder off screen can be reached. In a window too short for the tree,
   // with the note lifted at the tree's end and its folder up off screen.
-  await pickRow(0).click()
-  await page.waitForTimeout(300)
-  if ((await pickDirRow.getAttribute("aria-expanded")) !== "true") {
-    await pickDirRow.click()
-    await page.waitForTimeout(300)
-  }
+  await openFirst()
+  await openDir()
   const viewportWas = page.viewportSize()!
-  await page.setViewportSize({ width: viewportWas.width, height: 320 })
-  await page.waitForTimeout(300)
+  const resize = async (size: { width: number; height: number }) => {
+    await page.setViewportSize(size)
+    await until(() => page.evaluate((height) => innerHeight === height, size.height))
+  }
+  await resize({ width: viewportWas.width, height: 320 })
   const pane = page.locator(".nib-tree-pane")
   const paneScroll = () => pane.evaluate((el) => el.scrollTop)
   const paneBox = (await pane.boundingBox())!
@@ -994,12 +1008,9 @@ try {
   const nearTop = Math.round(paneBox.y + 26)
   const nearBottom = Math.round(paneBox.y + paneBox.height - 26)
   const middle = Math.round(paneBox.y + paneBox.height / 2)
-  // One more move at the place, for the `dragover` Chromium keeps back.
   const restAt = async (y: number) => {
     await page.mouse.move(paneX, y, { steps: 4 })
-    await page.waitForTimeout(60)
-    await page.mouse.move(paneX, y)
-    await page.waitForTimeout(60)
+    await dragTo(paneX, y)
   }
   await pickRow(2).scrollIntoViewIfNeeded()
   const liftBox = (await pickRow(2).boundingBox())!
@@ -1013,7 +1024,7 @@ try {
 
   await restAt(nearBottom)
   const downFrom = await paneScroll()
-  await page.waitForTimeout(300)
+  await until(async () => (await paneScroll()) > downFrom)
   const downTo = await paneScroll()
   check(downTo > downFrom, "a drag held near the bottom of the tree scrolls it", `${downFrom} to ${downTo}`)
   const reachedEnd = await page
@@ -1059,15 +1070,13 @@ try {
     "and a drop there moves the note into it",
     JSON.stringify(where()),
   )
-  await page.setViewportSize(viewportWas)
-  await page.waitForTimeout(300)
+  await resize(viewportWas)
   await page.dragAndDrop(`.nib-tree-pane .nib-tree-file:text-is("${PICK[2]}")`, root)
   await settled()
   check(existsSync(pickFiles[2]), "and it can be dragged back", JSON.stringify(where()))
 
   // With room to scroll for a while: how fast it goes, and what stops it.
-  await page.setViewportSize({ width: viewportWas.width, height: 320 })
-  await page.waitForTimeout(300)
+  await resize({ width: viewportWas.width, height: 320 })
   await pane.evaluate((el) => {
     const room = document.createElement("div")
     room.className = "browser-check-room"
@@ -1111,11 +1120,11 @@ try {
   await page.evaluate(() => document.dispatchEvent(new DragEvent("dragleave", { bubbles: true })))
   await page.waitForTimeout(100)
   const afterLeave = await paneScroll()
-  await page.waitForTimeout(300)
+  await until(async () => (await paneScroll()) > afterLeave)
   check((await paneScroll()) > afterLeave, "a dragleave between rows does not stop it", `${afterLeave} to ${await paneScroll()}`)
 
   await page.mouse.up()
-  await page.waitForTimeout(100)
+  await until(async () => (await label.count()) === 0)
   const droppedAt = await paneScroll()
   await page.waitForTimeout(300)
   check((await paneScroll()) === droppedAt, "a drop stops it", `${droppedAt} to ${await paneScroll()}`)
@@ -1123,21 +1132,18 @@ try {
     el.querySelector(".browser-check-room")?.remove()
     el.scrollTop = 0
   })
-  await page.setViewportSize(viewportWas)
-  await page.waitForTimeout(300)
+  await resize(viewportWas)
 
-  await pickRow(0).click()
-  await page.waitForTimeout(300)
+  await openFirst()
 
   // The menu moves the selection too, to a folder picked in the palette.
   const choices = () => page.locator(".nib-switcher-item").allTextContents()
   await pickRow(1).click({ modifiers: ["Alt"] })
   await pickRow(2).click({ modifiers: ["Alt"] })
-  await page.waitForTimeout(300)
+  await selectedAre(...PICK)
   await pickRow(2).click({ button: "right" })
-  await page.waitForTimeout(250)
   await page.locator(".nib-menu-item", { hasText: "Move 3 notes to" }).click()
-  await page.waitForTimeout(500)
+  await page.waitForSelector(".nib-switcher-input:focus")
   check(
     (await page.locator(".nib-switcher-input").getAttribute("placeholder")) === "Move 3 notes to…" &&
       (await choices()).includes(PICK_DIR) &&
@@ -1146,18 +1152,17 @@ try {
     JSON.stringify(await choices()),
   )
   await page.keyboard.type("zzzq")
-  await page.waitForTimeout(200)
+  await until(async () => (await choices()).length === 0)
   check((await choices()).length === 0, "and offers no new folder for a name nothing matches", JSON.stringify(await choices()))
   await page.keyboard.press("Escape")
-  await page.waitForTimeout(300)
+  await arrived(async () => (await page.locator(".nib-switcher").count()) === 0)
   check(pickFiles.every((f) => existsSync(f)), "escape in the palette moves nothing")
 
   await pickRow(2).click({ button: "right" })
-  await page.waitForTimeout(250)
   await page.locator(".nib-menu-item", { hasText: "Move 3 notes to" }).click()
-  await page.waitForTimeout(500)
+  await page.waitForSelector(".nib-switcher-input:focus")
   await page.keyboard.type(PICK_DIR)
-  await page.waitForTimeout(200)
+  await offered(PICK_DIR)
   await page.keyboard.press("Enter")
   await settled()
   check(
@@ -1172,14 +1177,10 @@ try {
   )
 
   // One note alone, back to the root, which comes first.
-  if ((await pickDirRow.getAttribute("aria-expanded")) !== "true") {
-    await pickDirRow.click()
-    await page.waitForTimeout(300)
-  }
+  await openDir()
   await pickRow(1).click({ button: "right" })
-  await page.waitForTimeout(250)
   await page.locator(".nib-menu-item", { hasText: "Move to…" }).click()
-  await page.waitForTimeout(500)
+  await page.waitForSelector(".nib-switcher-input:focus")
   check(
     (await page.locator(".nib-switcher-input").getAttribute("placeholder")) === `Move "${PICK[1]}" to…` &&
       (await choices())[0] === "/" &&
@@ -1199,18 +1200,17 @@ try {
   // one of them moves only the notes that are elsewhere.
   await pickRow(1).click({ modifiers: ["Alt"] })
   await pickRow(2).click({ modifiers: ["Alt"] })
-  await page.waitForTimeout(300)
+  await selectedAre(...PICK)
   await pickRow(2).click({ button: "right" })
-  await page.waitForTimeout(250)
   await page.locator(".nib-menu-item", { hasText: "Move 3 notes to" }).click()
-  await page.waitForTimeout(500)
+  await page.waitForSelector(".nib-switcher-input:focus")
   check(
     (await choices()).includes("/") && (await choices()).includes(PICK_DIR),
     "a selection spread over two folders is offered both",
     JSON.stringify(await choices()),
   )
   await page.keyboard.type(PICK_DIR)
-  await page.waitForTimeout(200)
+  await offered(PICK_DIR)
   await page.keyboard.press("Enter")
   await settled()
   check(
@@ -1218,41 +1218,36 @@ try {
     "and picking one moves the notes from the other into it",
     JSON.stringify(where()),
   )
-  await pickRow(0).click()
-  await page.waitForTimeout(300)
+  await openFirst()
 
   await pickRow(1).click({ modifiers: ["Alt"] })
   await pickRow(2).click({ modifiers: ["Alt"] })
-  await page.waitForTimeout(300)
+  await selectedAre(...PICK)
   await pickRow(2).click({ button: "right" })
-  await page.waitForTimeout(250)
   await page.locator(".nib-menu-item", { hasText: "Move 3 notes to" }).click()
-  await page.waitForTimeout(500)
+  await page.waitForSelector(".nib-switcher-input:focus")
   await page.keyboard.press("Enter")
   await settled()
   check(pickFiles.every((f) => existsSync(f)), "and they all move back to the root", JSON.stringify(where()))
-  await pickRow(0).click()
-  await page.waitForTimeout(300)
+  await openFirst()
 
   // Alt-click on the open note, with nothing else selected, selects it.
   await pickRow(0).click({ modifiers: ["Alt"] })
-  await page.waitForTimeout(300)
+  await selectedAre(PICK[0])
   check(
     JSON.stringify(await picked()) === JSON.stringify([PICK[0]]),
     "alt-click on the open note selects it",
     JSON.stringify(await picked()),
   )
   await pickRow(0).click({ modifiers: ["Alt"] })
-  await page.waitForTimeout(300)
+  await selectedAre()
 
   // All three, the open one among them.
   await pickRow(1).click({ modifiers: ["Alt"] })
   await pickRow(2).click({ modifiers: ["Alt"] })
-  await page.waitForTimeout(300)
+  await selectedAre(...PICK)
   await pickRow(2).click({ button: "right" })
-  await page.waitForTimeout(250)
   await page.locator(".nib-menu-item", { hasText: "Delete 3 notes" }).click()
-  await page.waitForTimeout(300)
   await page.locator(".nib-confirm-go").click()
   await settled()
   check(pickFiles.every((f) => !existsSync(f)), "confirming deletes every selected note")
