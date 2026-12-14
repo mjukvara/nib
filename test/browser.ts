@@ -148,8 +148,9 @@ const diskHolds = async (file: string, text: string, ms = 3000) => {
  * Wait until `test` holds, for up to `ms`, and say whether it did: for
  * something on its way from outside the page, such as the watcher's word of a
  * note written behind the app's back. A test that throws, as reading a file
- * not there yet does, has not held yet. A check that something does not
- * happen still needs a fixed wait.
+ * not there yet does, has not held yet. For a check that something does not
+ * happen, wait for what does happen and then for `settled()`, whose quiet
+ * moment would see a stray write or open.
  */
 const until = async (test: () => boolean | Promise<boolean>, ms = 5000) => {
   const end = Date.now() + ms
@@ -224,6 +225,16 @@ const indexed = async (path: string, gone = false, ms = 5000) => {
   if (!(await until(() => listed() !== gone, ms)))
     console.log(`indexed() gave up after ${ms} ms waiting for ${path} to be ${gone ? "gone" : "listed"}`)
   await settled(Math.max(end - Date.now(), 1000))
+}
+
+/**
+ * Wait until what a check tests holds, after a click or a key that opens or
+ * moves a note, and then until what that set off has landed, as for
+ * `settled()`. Gives up on the test after `ms`, so the check is what fails.
+ */
+const arrived = async (test: () => boolean | Promise<boolean>, ms = 5000) => {
+  await until(test, ms)
+  await settled()
 }
 
 /**
@@ -664,11 +675,11 @@ check(
 // The switcher opens, filters and navigates.
 await page.locator(".cm-content").click()
 await page.keyboard.press("Control+o")
-await page.waitForTimeout(300)
+await until(() => page.locator(".nib-switcher").isVisible())
 check(await page.locator(".nib-switcher").isVisible(), "mod-o opens the switcher")
 
 await page.keyboard.type("tod")
-await page.waitForTimeout(200)
+await until(async () => (await page.locator(".nib-switcher-item").first().textContent())?.startsWith("TODO") === true)
 const items = await page.locator(".nib-switcher-item").allTextContents()
 check(items[0]?.startsWith("TODO"), "the switcher filters and ranks", JSON.stringify(items))
 
@@ -676,7 +687,10 @@ check(items[0]?.startsWith("TODO"), "the switcher filters and ranks", JSON.strin
 const rows = page.locator(".nib-switcher-item")
 if ((await rows.count()) > 1) {
   await rows.nth(1).hover()
-  await page.waitForTimeout(150)
+  await until(
+    async () =>
+      (await page.locator(".nib-switcher-item.is-active").textContent()) === (await rows.nth(1).textContent()),
+  )
   const highlighted = await page.locator(".nib-switcher-item.is-active").allTextContents()
   check(
     highlighted.length === 1 && highlighted[0] === (await rows.nth(1).textContent()),
@@ -699,7 +713,10 @@ if ((await rows.count()) > 2) {
   )
   const box = (await rows.nth(0).boundingBox())!
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 2 })
-  await page.waitForTimeout(150)
+  await until(
+    async () =>
+      (await page.locator(".nib-switcher-item.is-active").textContent()) === (await rows.nth(0).textContent()),
+  )
   check(
     (await page.locator(".nib-switcher-item.is-active").textContent()) === (await rows.nth(0).textContent()),
     "moving the pointer onto a palette row highlights it",
@@ -708,7 +725,7 @@ if ((await rows.count()) > 2) {
 }
 
 await page.keyboard.press("Escape")
-await page.waitForTimeout(200)
+await until(async () => (await page.locator(".nib-switcher").count()) === 0)
 check((await page.locator(".nib-switcher").count()) === 0, "escape closes the switcher")
 
 // A folder is offered once something is typed, and picking it opens the
@@ -720,27 +737,32 @@ check(
   JSON.stringify(await page.locator(".nib-switcher-item").allTextContents()),
 )
 await page.keyboard.press("Escape")
-await page.waitForTimeout(200)
+await until(async () => (await page.locator(".nib-switcher").count()) === 0)
 // Put back afterwards, so the checks below find the tree as they left it.
 const testDir = page.locator(".nib-tree-dir", { hasText: "test" }).first()
 const treeWasShown = await page.locator("#sidebar").isVisible()
 // Read while shown: a hidden tree keeps its folders' state all the same.
 if (!treeWasShown) {
   await page.keyboard.press("Control+Shift+b")
-  await page.waitForTimeout(300)
+  await until(() => page.locator("#sidebar").isVisible())
 }
 const testWasOpen = (await testDir.getAttribute("aria-expanded")) === "true"
 await page.keyboard.press("Control+Shift+b")
-await page.waitForTimeout(300)
+await until(async () => !(await page.locator("#sidebar").isVisible()))
 await openSwitcher()
 await page.keyboard.type("test")
-await page.waitForTimeout(200)
+await until(async () => (await page.locator(".nib-switcher-item").allTextContents()).includes("test/"))
 const paletteRows = await page.locator(".nib-switcher-item").allTextContents()
 const folderAt = paletteRows.indexOf("test/")
 check(folderAt >= 0, "a typed query offers the folders it matches", JSON.stringify(paletteRows))
 for (let i = 0; i < folderAt; i++) await page.keyboard.press("ArrowDown")
 await page.keyboard.press("Enter")
-await page.waitForTimeout(400)
+// The mark lasts 1.4 s, so a fixed wait under load could read it gone.
+await until(
+  async () =>
+    (await page.locator("#sidebar").isVisible()) &&
+    (await page.locator(".nib-tree-dir.is-revealed").allTextContents()).some((row) => row.includes("test")),
+)
 check(await page.locator("#sidebar").isVisible(), "picking a folder in the palette shows the tree")
 check(
   (await page.locator(".nib-tree-dir.is-revealed").allTextContents()).some((row) => row.includes("test")),
@@ -754,21 +776,29 @@ check(
 )
 check(!(await page.locator(".nib-switcher-close").isVisible()), "with a mouse, the palette shows no ✕")
 await page.keyboard.press("Escape")
-await page.waitForTimeout(200)
+await until(async () => (await page.locator(".nib-switcher").count()) === 0)
 check((await page.locator(".nib-switcher").count()) === 0, "escape still closes it after a folder")
 if (!testWasOpen) await testDir.click()
 if (!treeWasShown) await page.keyboard.press("Control+Shift+b")
-await page.waitForTimeout(300)
+await until(
+  async () =>
+    ((await testDir.getAttribute("aria-expanded")) === "true") === testWasOpen &&
+    (await page.locator("#sidebar").isVisible()) === treeWasShown,
+)
 
 // A name that matches nothing offers to create it, and opening it does not
 // write a file until the note is edited.
 await openSwitcher()
 await page.keyboard.type(PROBE)
-await page.waitForTimeout(200)
+await until(async () => (await page.locator(".nib-switcher-item").last().textContent())?.includes("new") === true)
 const last = await page.locator(".nib-switcher-item").last().textContent()
 check(last?.includes("new") === true, "an unmatched name offers to create it", JSON.stringify(last))
 await page.keyboard.press("Enter")
-await page.waitForTimeout(500)
+await until(
+  async () =>
+    decodeURIComponent(page.url().split("#")[1] ?? "") === `${PROBE}.md` &&
+    (await page.locator(".nib-tree-file").allTextContents()).includes(PROBE),
+)
 const opened = decodeURIComponent(page.url().split("#")[1] ?? "")
 check(opened === `${PROBE}.md`, "creating opens the new note", opened)
 check(
@@ -783,7 +813,9 @@ const UNWRITTEN = "browser-check-never-written"
 await page.evaluate((name) => {
   location.hash = encodeURIComponent(`${name}.md`)
 }, UNWRITTEN)
-await page.waitForTimeout(700)
+// Then long enough for a write, had arriving made one, to have gone out.
+await until(async () => (await page.textContent("#status"))?.includes(`${UNWRITTEN}.md (new)`) === true)
+await settled()
 const listed = (await (await page.request.get(`${APP_URL}api/index`)).json()).notes
 check(
   !listed.includes(`${UNWRITTEN}.md`),
@@ -800,7 +832,8 @@ check(
 await page.evaluate((name) => {
   location.hash = encodeURIComponent(`${name}.md`)
 }, PROBE)
-await page.waitForTimeout(600)
+await until(async () => (await page.textContent("#status"))?.includes(`${PROBE}.md`) === true)
+await settled()
 if (existsSync(`${VAULT}/${UNWRITTEN}.md`)) unlinkSync(`${VAULT}/${UNWRITTEN}.md`)
 
 // A note created since the palette last opened has to show up in it, and a
@@ -1902,7 +1935,7 @@ await page.evaluate(() => {
 })
 await settled()
 await page.locator(".cm-md-wikilink").first().click({ modifiers: ["Control"] })
-await page.waitForTimeout(800)
+await arrived(async () => (await page.locator(".nib-tab.is-active .nib-tab-label").textContent()) === "TODO")
 const labels = await page.locator(".nib-tab-label").allTextContents()
 check(labels.length === 2 && labels[1] === "TODO", "ctrl-click opens a link in a new tab", JSON.stringify(labels))
 check(
@@ -1911,7 +1944,7 @@ check(
 )
 
 await page.locator(".nib-tab-label", { hasText: TAB_A }).click()
-await page.waitForTimeout(600)
+await arrived(() => decodeURIComponent(page.url().split("#")[1] ?? "") === `${TAB_A}.md`)
 check(
   decodeURIComponent(page.url().split("#")[1] ?? "") === `${TAB_A}.md`,
   "clicking a tab switches to it",
@@ -1924,7 +1957,7 @@ check(
 // pastes, so with TODO closed this passes on the old code too.
 const pastesBeforeLink = await pastes()
 await page.locator(".cm-md-wikilink").first().click({ button: "middle" })
-await page.waitForTimeout(800)
+await arrived(async () => (await page.locator(".nib-tab.is-active .nib-tab-label").textContent()) === "TODO")
 check(
   (await page.locator(".nib-tab.is-active .nib-tab-label").textContent()) === "TODO",
   "middle-clicking a link in the note opens it in a tab",
@@ -1936,7 +1969,7 @@ check(
   `${(await pastes()) - pastesBeforeLink} pastes`,
 )
 await page.locator(".nib-tab-label", { hasText: TAB_A }).click()
-await page.waitForTimeout(600)
+await arrived(() => decodeURIComponent(page.url().split("#")[1] ?? "") === `${TAB_A}.md`)
 
 // Ctrl-click in the tree opens a new tab, as it does on a link, since a
 // touchpad hardly has a middle click. Ctrl-Alt-click counts as Ctrl-click, so
@@ -1948,7 +1981,7 @@ for (const [keys, label] of [
 ] as const) {
   const tabsBeforeTreeTab = await page.locator(".nib-tab-label").allTextContents()
   await page.locator(".nib-tree-file").filter({ hasText: /^Abc$/ }).first().click({ modifiers: [...keys] })
-  await page.waitForTimeout(600)
+  await arrived(async () => (await page.locator(".nib-tab.is-active .nib-tab-label").textContent()) === "Abc")
   check(
     (await page.locator(".nib-tab-label").allTextContents()).length === tabsBeforeTreeTab.length + 1 &&
       (await page.locator(".nib-tab.is-active .nib-tab-label").textContent()) === "Abc",
@@ -1961,15 +1994,15 @@ for (const [keys, label] of [
     JSON.stringify(await page.locator(".nib-tree-file.is-selected").allTextContents()),
   )
   await page.locator(".nib-tab.is-active .nib-tab-close").click()
-  await page.waitForTimeout(400)
+  await arrived(async () => (await page.locator(".nib-tab-label").count()) === tabsBeforeTreeTab.length)
   await page.locator(".nib-tab-label", { hasText: TAB_A }).click()
-  await page.waitForTimeout(600)
+  await arrived(() => decodeURIComponent(page.url().split("#")[1] ?? "") === `${TAB_A}.md`)
 }
 
 // Alt-click in the tree selects, as in Obsidian, rather than opening.
 const tabsBeforePick = await page.locator(".nib-tab-label").allTextContents()
 await page.locator(".nib-tree-file").filter({ hasText: /^Abc$/ }).first().click({ modifiers: ["Alt"] })
-await page.waitForTimeout(600)
+await arrived(async () => (await page.locator(".nib-tree-file.is-selected").count()) === 2)
 check(
   JSON.stringify(await page.locator(".nib-tab-label").allTextContents()) === JSON.stringify(tabsBeforePick) &&
     decodeURIComponent(page.url().split("#")[1] ?? "") === `${TAB_A}.md`,
@@ -1984,7 +2017,7 @@ check(
 )
 
 await page.locator(".nib-tree-file", { hasText: "todo2" }).first().click()
-await page.waitForTimeout(600)
+await arrived(async () => (await page.locator(".nib-tab.is-active .nib-tab-label").textContent()) === "todo2")
 check(
   (await page.locator(".nib-tab-label").allTextContents()).includes("todo2") &&
     !(await page.locator(".nib-tab-label").allTextContents()).includes(TAB_A),
@@ -2001,7 +2034,7 @@ const beforeMiddle = (await page.locator(".nib-tab-label").allTextContents()).le
 const beforeMiddleHash = decodeURIComponent(page.url().split("#")[1] ?? "")
 const pastesBeforeTree = await pastes()
 await page.locator(".nib-tree-file", { hasText: "test2" }).first().click({ button: "middle" })
-await page.waitForTimeout(600)
+await arrived(async () => (await page.locator(".nib-tab-label").count()) === beforeMiddle + 1)
 check(
   (await page.locator(".nib-tab-label").allTextContents()).length === beforeMiddle + 1,
   "middle-clicking the tree opens a new tab",
@@ -2021,12 +2054,12 @@ const hashNow = () => decodeURIComponent(page.url().split("#")[1] ?? "")
 const beforeAlt = hashNow()
 await page.locator(".cm-content").click()
 await page.keyboard.press("Alt+ArrowLeft")
-await page.waitForTimeout(600)
+await arrived(() => hashNow() !== beforeAlt)
 const wentBack = hashNow()
 check(wentBack === beforeMiddleHash, "alt-left goes back one note", `${beforeAlt} -> ${wentBack}, expected ${beforeMiddleHash}`)
 
 await page.keyboard.press("Alt+ArrowRight")
-await page.waitForTimeout(600)
+await arrived(() => hashNow() === beforeAlt)
 check(hashNow() === beforeAlt, "alt-right comes forward again", `${hashNow()} vs ${beforeAlt}`)
 
 // The side buttons, pressed for real: Playwright's mouse has no such
@@ -2035,38 +2068,41 @@ check(hashNow() === beforeAlt, "alt-right comes forward again", `${hashNow()} vs
 const cdp = await page.context().newCDPSession(page)
 const sideBox = (await page.locator(".cm-content").boundingBox())!
 const sidePress = async (button: "back" | "forward") => {
+  const from = hashNow()
   const at = { x: sideBox.x + 40, y: sideBox.y + 40, button, clickCount: 1 }
   await cdp.send("Input.dispatchMouseEvent", { type: "mousePressed", ...at })
   await cdp.send("Input.dispatchMouseEvent", { type: "mouseReleased", ...at })
-  await page.waitForTimeout(600)
+  await arrived(() => hashNow() !== from)
+}
+/** A history key, and the note it moves to. */
+const historyKey = async (key: string) => {
+  const from = hashNow()
+  await page.keyboard.press(key)
+  await arrived(() => hashNow() !== from)
 }
 // Forward first, from two notes back, so that a second step would have
 // somewhere to go. Each press starts from where the keys put it.
-for (const _ of [1, 2]) {
-  await page.keyboard.press("Alt+ArrowLeft")
-  await page.waitForTimeout(600)
-}
+for (const _ of [1, 2]) await historyKey("Alt+ArrowLeft")
 await sidePress("forward")
 check(hashNow() === beforeMiddleHash, "the forward button comes forward one note", `${hashNow()} vs ${beforeMiddleHash}`)
-await page.keyboard.press("Alt+ArrowRight")
-await page.waitForTimeout(600)
+await historyKey("Alt+ArrowRight")
 await sidePress("back")
 check(hashNow() === beforeMiddleHash, "the back button goes back one note", `${beforeAlt} -> ${hashNow()}, expected ${beforeMiddleHash}`)
-await page.keyboard.press("Alt+ArrowRight")
-await page.waitForTimeout(600)
+await historyKey("Alt+ArrowRight")
 await cdp.detach()
 
 // Going back reuses the tab showing, or the one already holding the note.
 const beforeBack = await page.locator(".nib-tab-label").allTextContents()
+const beforeBackHash = hashNow()
 await page.goBack()
-await page.waitForTimeout(700)
+await arrived(() => hashNow() !== beforeBackHash)
 check(
   (await page.locator(".nib-tab-label").allTextContents()).length === beforeBack.length,
   "going back does not open another tab",
   `${JSON.stringify(beforeBack)} -> ${JSON.stringify(await page.locator(".nib-tab-label").allTextContents())}`,
 )
 await page.goForward()
-await page.waitForTimeout(700)
+await arrived(() => hashNow() === beforeBackHash)
 
 // Ctrl-Tab walks the strip.
 const strip = await page.locator(".nib-tab-label").allTextContents()
@@ -2074,7 +2110,7 @@ const activeLabel = () => page.locator(".nib-tab.is-active .nib-tab-label").text
 const startedAt = strip.indexOf((await activeLabel()) ?? "")
 
 await page.keyboard.press("Control+Tab")
-await page.waitForTimeout(400)
+await arrived(async () => (await activeLabel()) === strip[(startedAt + 1) % strip.length])
 check(
   (await activeLabel()) === strip[(startedAt + 1) % strip.length],
   "ctrl-tab moves to the next tab",
@@ -2082,7 +2118,7 @@ check(
 )
 
 await page.keyboard.press("Control+Shift+Tab")
-await page.waitForTimeout(400)
+await arrived(async () => (await activeLabel()) === strip[startedAt])
 check(
   (await activeLabel()) === strip[startedAt],
   "ctrl-shift-tab moves back",
@@ -2093,14 +2129,14 @@ check(
 // Note these arrive through CDP, so they say the wiring is right, not that
 // the keystroke survives the browser or the webview.
 await page.keyboard.press("Control+PageDown")
-await page.waitForTimeout(400)
+await arrived(async () => (await activeLabel()) === strip[(startedAt + 1) % strip.length])
 check(
   (await activeLabel()) === strip[(startedAt + 1) % strip.length],
   "ctrl-pagedown moves to the next tab",
   `${await activeLabel()}`,
 )
 await page.keyboard.press("Control+PageUp")
-await page.waitForTimeout(400)
+await arrived(async () => (await activeLabel()) === strip[startedAt])
 check(
   (await activeLabel()) === strip[startedAt],
   "ctrl-pageup moves back",
@@ -2112,7 +2148,7 @@ const tabsNow = await page.locator(".nib-tab-label").allTextContents()
 await openSwitcher()
 await page.keyboard.type("Other ideas")
 await page.keyboard.press("Control+Enter")
-await page.waitForTimeout(700)
+await arrived(async () => (await page.locator(".nib-tab-label").count()) === tabsNow.length + 1)
 check(
   (await page.locator(".nib-tab-label").allTextContents()).length === tabsNow.length + 1,
   "ctrl-enter in the palette opens a new tab",
@@ -2123,7 +2159,7 @@ const beforePlain = (await page.locator(".nib-tab-label").allTextContents()).len
 await openSwitcher()
 await page.keyboard.type("todo2")
 await page.keyboard.press("Enter")
-await page.waitForTimeout(700)
+await arrived(async () => (await activeLabel()) === "todo2")
 check(
   (await page.locator(".nib-tab-label").allTextContents()).length === beforePlain,
   "enter in the palette replaces the tab showing",
