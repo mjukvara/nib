@@ -3865,14 +3865,22 @@ const marker = await page.evaluate(() => {
   view.dispatch({ selection: { anchor: pos }, scrollIntoView: true })
   return pos
 })
-// The scroll is applied in the editor's next measure.
-await until(() =>
-  page.evaluate(() => {
+// The scroll is applied in the editor's next measure, and the caret may still
+// move while the editor measures what it scrolled past, so wait until it is on
+// screen in the same place twice running.
+let caretSeen = -1
+const scrolled = await until(async () => {
+  const top = await page.evaluate(() => {
     const view = (window as any).__view
     const top = view.coordsAtPos(view.state.selection.main.head)?.top
-    return (window.scrollY || view.scrollDOM.scrollTop) > 0 && top != null && top >= 0 && top < innerHeight
-  }),
-)
+    const on = (window.scrollY || view.scrollDOM.scrollTop) > 0 && top != null && top >= 0 && top < innerHeight
+    return on ? top : -1
+  })
+  const still = top >= 0 && Math.abs(top - caretSeen) < 1
+  caretSeen = top
+  return still
+})
+if (!scrolled) console.log("the wait for the scroll before the reload gave up after 5000 ms")
 // What has to survive is where the caret sits on screen. Total document
 // height is not stable across a reload -- the editor measures lazily, so
 // regions it has not visited are estimated -- which makes a raw scroll
