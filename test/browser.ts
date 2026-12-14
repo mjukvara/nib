@@ -22,7 +22,7 @@ import {
   writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
-import { chromium, type Locator, type Request, type Route } from "playwright"
+import { chromium, type Locator, type Page, type Request, type Route } from "playwright"
 import { createServer } from "vite"
 import { seed, vault } from "../server/vault.ts"
 import {
@@ -145,101 +145,154 @@ const diskHolds = async (file: string, text: string, ms = 3000) => {
 }
 
 /**
- * Wait until `test` holds, for up to `ms`, and say whether it did: for
- * something on its way from outside the page, such as the watcher's word of a
- * note written behind the app's back. A test that throws, as reading a file
- * not there yet does, has not held yet. For a check that something does not
- * happen, wait for what does happen and then for `settled()`, whose quiet
- * moment would see a stray write or open.
+ * The waits below, for the page `p`, which they watch from the moment this is
+ * called: call it before the page loads anything. `page`'s are the ones
+ * named at the top level; a page of its own, such as the phone's, gets its
+ * own with `const { settled, ... } = waitsOn(other)`.
  */
-const until = async (test: () => boolean | Promise<boolean>, ms = 5000) => {
-  const end = Date.now() + ms
-  for (;;) {
-    if (await Promise.resolve().then(test).catch(() => false)) return true
-    if (Date.now() >= end) return false
-    await page.waitForTimeout(50)
+const waitsOn = (p: Page) => {
+  /**
+   * Wait until `test` holds, for up to `ms`, and say whether it did: for
+   * something on its way from outside the page, such as the watcher's word of a
+   * note written behind the app's back. A test that throws, as reading a file
+   * not there yet does, has not held yet. For a check that something does not
+   * happen, wait for what does happen and then for `settled()`, whose quiet
+   * moment would see a stray write or open.
+   */
+  const until = async (test: () => boolean | Promise<boolean>, ms = 5000) => {
+    const end = Date.now() + ms
+    for (;;) {
+      if (await Promise.resolve().then(test).catch(() => false)) return true
+      if (Date.now() >= end) return false
+      await p.waitForTimeout(50)
+    }
   }
-}
 
-/**
- * Calls to the vault the page has open, and when the last one started or
- * ended. The watch's event stream stays open for good, so it is left out.
- */
-let vaultCalls = 0
-let vaultCalled = 0
-const isVaultCall = (request: Request) =>
-  request.url().startsWith(`${APP_URL}api/`) && !request.url().startsWith(`${APP_URL}api/watch`)
-page.on("request", (request) => {
-  if (isVaultCall(request)) vaultCalls++, (vaultCalled = Date.now())
-})
-for (const ended of ["requestfinished", "requestfailed"] as const)
-  page.on(ended, (request) => {
-    if (isVaultCall(request)) vaultCalls--, (vaultCalled = Date.now())
+  /**
+   * Calls to the vault the page has open, and when the last one started or
+   * ended. The watch's event stream stays open for good, so it is left out.
+   */
+  let vaultCalls = 0
+  let vaultCalled = 0
+  const isVaultCall = (request: Request) =>
+    request.url().startsWith(`${APP_URL}api/`) && !request.url().startsWith(`${APP_URL}api/watch`)
+  p.on("request", (request) => {
+    if (isVaultCall(request)) vaultCalls++, (vaultCalled = Date.now())
+  })
+  for (const ended of ["requestfinished", "requestfailed"] as const)
+    p.on(ended, (request) => {
+      if (isVaultCall(request)) vaultCalls--, (vaultCalled = Date.now())
+    })
+
+  /**
+   * Wait until what the page set off has landed: what was typed is written,
+   * and no call to the vault, such as a move and the reading of the tree after
+   * it, has been under way for a moment. The status line says "unsaved" from
+   * the first keystroke until the write after the debounce is done. Gives up
+   * after `ms`, so the check after it is the one that fails, and says so, so
+   * that a wait that has turned into a fixed one shows. Not for a read a check
+   * holds on purpose, which keeps a call open.
+   */
+  const settled = async (ms = 5000) => {
+    const end = Date.now() + ms
+    await p
+      .waitForFunction(() => document.querySelector("#status")?.getAttribute("data-state") !== "pending", null, {
+        timeout: ms,
+      })
+      .catch(() => {})
+    // Counted from now as well: what was just pressed may not have called yet.
+    const from = Date.now()
+    const quiet = await until(
+      () => vaultCalls === 0 && Date.now() - Math.max(vaultCalled, from) >= 150,
+      Math.max(end - Date.now(), 0),
+    )
+    if (!quiet) console.log(`settled() gave up after ${ms} ms with ${vaultCalls} vault calls under way`)
+  }
+
+  /**
+   * The notes and folders of the last index the page read of the vault, which
+   * it reads again when the watch tells it that something other than a note's
+   * text changed.
+   */
+  let lastIndex: { notes: string[]; folders: string[] } = { notes: [], folders: [] }
+  p.on("response", async (response) => {
+    if (new URL(response.url()).pathname !== "/api/index" || !response.ok()) return
+    lastIndex = await response.json().catch(() => lastIndex)
   })
 
-/**
- * Wait until what the page set off has landed: what was typed is written,
- * and no call to the vault, such as a move and the reading of the tree after
- * it, has been under way for a moment. The status line says "unsaved" from
- * the first keystroke until the write after the debounce is done. Gives up
- * after `ms`, so the check after it is the one that fails, and says so, so
- * that a wait that has turned into a fixed one shows. Not for a read a check
- * holds on purpose, which keeps a call open.
- */
-const settled = async (ms = 5000) => {
-  const end = Date.now() + ms
-  await page
-    .waitForFunction(() => document.querySelector("#status")?.getAttribute("data-state") !== "pending", null, {
-      timeout: ms,
+  /**
+   * Wait until the page has read an index of the vault that lists `path`, a
+   * note or a folder, or with `gone`, one that does not, and then until what it
+   * set off has landed: for a note or folder made or removed outside the app,
+   * which the page hears of from the watch. Gives up after `ms` and says so.
+   */
+  const indexed = async (path: string, gone = false, ms = 5000) => {
+    const end = Date.now() + ms
+    const listed = () => lastIndex.notes.includes(path) || lastIndex.folders.includes(path)
+    if (!(await until(() => listed() !== gone, ms)))
+      console.log(`indexed() gave up after ${ms} ms waiting for ${path} to be ${gone ? "gone" : "listed"}`)
+    await settled(Math.max(end - Date.now(), 1000))
+  }
+
+  /**
+   * Wait until what a check tests holds, after a click or a key that opens or
+   * moves a note, and then until what that set off has landed, as for
+   * `settled()`. Gives up on the test after `ms`, so the check is what fails,
+   * and says so.
+   */
+  const arrived = async (test: () => boolean | Promise<boolean>, ms = 5000) => {
+    if (!(await until(test, ms))) console.log(`arrived() gave up after ${ms} ms`)
+    await settled()
+  }
+
+  /**
+   * Wait until `sample` gives the same answer, not empty, three times running,
+   * over two of `until`'s polls, so that one late frame under load does not
+   * pass for a stop. Says so when it gives up after `ms`.
+   */
+  const still = async (name: string, sample: () => Promise<string>, ms = 5000) => {
+    const seen: string[] = []
+    const held = await until(async () => {
+      seen.push(await sample())
+      const last = seen.slice(-3)
+      return last.length === 3 && last[0] !== "" && last.every((s) => s === last[0])
+    }, ms)
+    if (!held) console.log(`${name}() gave up after ${ms} ms`)
+  }
+
+  /**
+   * Wait until the cursor is on screen and stays in the same place: CodeMirror
+   * scrolls to it in its next measure, not at once.
+   */
+  const caretStill = () =>
+    still("caretStill", () =>
+      p.evaluate(() => {
+        const view = (window as any).__view
+        const box = view.coordsAtPos(view.state.selection.main.head)
+        return box && box.bottom > 0 && box.top < innerHeight
+          ? `${Math.round(box.top)},${scrollY},${view.scrollDOM.scrollTop}`
+          : ""
+      }),
+    )
+
+  /** Wait until the list of completions `listBox` finds is up and stays in the same place. */
+  const listStill = (listBox: () => Promise<{ top: number; bottom: number } | null>) =>
+    still("listStill", async () => {
+      const box = await listBox()
+      return box ? JSON.stringify(box) : ""
     })
-    .catch(() => {})
-  // Counted from now as well: what was just pressed may not have called yet.
-  const from = Date.now()
-  const quiet = await until(
-    () => vaultCalls === 0 && Date.now() - Math.max(vaultCalled, from) >= 150,
-    Math.max(end - Date.now(), 0),
-  )
-  if (!quiet) console.log(`settled() gave up after ${ms} ms with ${vaultCalls} vault calls under way`)
+
+  return { until, settled, indexed, arrived, caretStill, listStill }
 }
+const { until, settled, indexed, arrived } = waitsOn(page)
 
-/**
- * The notes and folders of the last index the page read of the vault, which
- * it reads again when the watch tells it that something other than a note's
- * text changed.
- */
-let lastIndex: { notes: string[]; folders: string[] } = { notes: [], folders: [] }
-page.on("response", async (response) => {
-  if (new URL(response.url()).pathname !== "/api/index" || !response.ok()) return
-  lastIndex = await response.json().catch(() => lastIndex)
-})
-
-/**
- * Wait until the page has read an index of the vault that lists `path`, a
- * note or a folder, or with `gone`, one that does not, and then until what it
- * set off has landed: for a note or folder made or removed outside the app,
- * which the page hears of from the watch. Gives up after `ms` and says so.
- */
-const indexed = async (path: string, gone = false, ms = 5000) => {
-  const end = Date.now() + ms
-  const listed = () => lastIndex.notes.includes(path) || lastIndex.folders.includes(path)
-  if (!(await until(() => listed() !== gone, ms)))
-    console.log(`indexed() gave up after ${ms} ms waiting for ${path} to be ${gone ? "gone" : "listed"}`)
-  await settled(Math.max(end - Date.now(), 1000))
-}
-
-/**
- * Wait until what a check tests holds, after a click or a key that opens or
- * moves a note, and then until what that set off has landed, as for
- * `settled()`. Gives up on the test after `ms`, so the check is what fails,
- * and says so.
- */
-const arrived = async (test: () => boolean | Promise<boolean>, ms = 5000) => {
-  if (!(await until(test, ms))) console.log(`arrived() gave up after ${ms} ms`)
-  await settled()
-}
-
+/** The note the address of `p` names. */
+const hashOf = (p: Page) => decodeURIComponent(p.url().split("#")[1] ?? "")
 /** The note the address names. */
-const hashNow = () => decodeURIComponent(page.url().split("#")[1] ?? "")
+const hashNow = () => hashOf(page)
+/** Where the bar on the keyboard ends, in `p`. */
+const barBottom = (p: Page) =>
+  p.locator("#keybar").evaluate((el) => Math.round(el.getBoundingClientRect().bottom))
 /** The path of the note in the tab showing, when there are tabs. */
 const activeTitle = () =>
   page.evaluate(() => document.querySelector(".nib-tab.is-active .nib-tab-label")?.getAttribute("title"))
@@ -5496,10 +5549,11 @@ const composedAroundWidgets = async (device: Parameters<typeof browser.newContex
   const context = await browser.newContext(device)
   try {
     const p = await context.newPage()
+    const { settled } = waitsOn(p)
     p.on("pageerror", (e) => pageErrors.push(`${where}: ${e}`))
     await p.goto(`${APP_URL}#${encodeURIComponent(`${NAME}.md`)}`)
     await p.waitForSelector(".cm-content")
-    await p.waitForTimeout(900)
+    await settled()
     const TABLE = "| a | b |\n| - | - |\n| 1 | 2 |\n"
     const cases = [
       { label: "the words of a task item composed from an empty line", doc: "\n", at: 0, text: "- [ ] buy milk ", shown: "-  buy milk ", drawn: ".cm-md-checkbox" },
@@ -5578,10 +5632,11 @@ try {
       "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
   })
   const app = await phone.newPage()
+  const { until, settled, arrived, caretStill, listStill } = waitsOn(app)
   app.on("pageerror", (e) => pageErrors.push(`android: ${e}`))
   await app.goto(`${APP_URL}#${encodeURIComponent(`${FORMAT}.md`)}`)
   await app.waitForSelector(".cm-content")
-  await app.waitForTimeout(900)
+  await settled()
 
   const labels = (selector: string) =>
     app.locator(selector).evaluateAll((els) => els.map((el) => el.getAttribute("aria-label")).join(", "))
@@ -5643,10 +5698,11 @@ try {
         "Mozilla/5.0 (Linux; Android 15; Pixel Tablet) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
     })
     const wide = await own.newPage()
+    const wideWaits = waitsOn(wide)
     wide.on("pageerror", (e) => pageErrors.push(`android wide: ${e}`))
     await wide.goto(`${APP_URL}#${encodeURIComponent(`${FORMAT}.md`)}`)
     await wide.waitForSelector(".cm-content")
-    await wide.waitForTimeout(600)
+    await wideWaits.settled()
     await wide.evaluate(() => (window as any).__view.focus())
     await wide.locator("#keybar").waitFor({ timeout: 5000 }).catch(() => {})
     const layout = await wide.evaluate(() => {
@@ -5703,7 +5759,7 @@ try {
       userEvent: "input.type",
     })
   })
-  await app.waitForTimeout(400)
+  await caretStill()
   const caretBottom = await app.evaluate(() => {
     const view = (window as any).__view
     return Math.round(view.coordsAtPos(view.state.selection.main.head)?.bottom ?? -1)
@@ -5806,7 +5862,7 @@ try {
   await app.evaluate(() => (window as any).__view.dispatch({ selection: { anchor: 6 } }))
   await app.waitForTimeout(200)
   await app.locator("#keybar .is-link").tap()
-  await app.waitForTimeout(500)
+  await until(async () => (await firstLine()) === "plain [[]]words here" && (await completing()) === 1)
   check(
     (await firstLine()) === "plain [[]]words here" && (await cursorAt()) === 8 && (await editorFocused()),
     "the link button puts down brackets with the cursor inside, still in the note",
@@ -5821,7 +5877,11 @@ try {
   })
   await app.waitForTimeout(200)
   await app.locator("#keybar .is-link").tap()
-  await app.waitForTimeout(500)
+  await until(
+    async () =>
+      (await firstLine()) === "see [[browser-check]] here" &&
+      (await app.locator(".cm-tooltip-autocomplete li").count()) > 0,
+  )
   check(
     (await firstLine()) === "see [[browser-check]] here" && (await cursorAt()) === 19,
     "with a selection, the selection is the start of the name, the cursor at its end",
@@ -5855,13 +5915,13 @@ try {
       scrollIntoView: true,
     })
   })
-  await app.waitForTimeout(400)
+  await caretStill()
   for (const [how, start] of [
     ["typing two brackets", () => app.keyboard.type("[[")],
     ["the link button", () => app.locator("#keybar .is-link").tap()],
   ] as const) {
     await start()
-    await app.waitForTimeout(600)
+    await listStill(listBox)
     const list = await listBox()
     const top = (await keyBarBox()).top
     check(
@@ -5886,9 +5946,9 @@ try {
     view.scrollDOM.scrollTop = 0
     view.dispatch({ selection: { anchor: view.state.doc.line(42).to }, scrollIntoView: true })
   })
-  await app.waitForTimeout(400)
+  await caretStill()
   await app.keyboard.type("[[")
-  await app.waitForTimeout(600)
+  await listStill(listBox)
   {
     const list = await listBox()
     const top = (await keyBarBox()).top
@@ -6114,12 +6174,12 @@ try {
   check(await app.locator("#keybar").isHidden(), "the bar goes again when the note lets the cursor go")
 
   await app.locator('.nib-path-button[aria-label="Open a note"]').click()
-  await app.waitForTimeout(400)
+  await until(() => app.locator(".nib-switcher").isVisible())
   check(await app.locator(".nib-switcher").isVisible(), "the palette has a button")
   await app.keyboard.press("Escape")
   await app.waitForTimeout(300)
   await app.locator('.nib-path-button[aria-label="Search the vault"]').click()
-  await app.waitForTimeout(400)
+  await until(() => app.locator(".nib-search").isVisible())
   check(await app.locator(".nib-search").isVisible(), "and so does search")
   await app.keyboard.press("Escape")
   await app.waitForTimeout(300)
@@ -6129,7 +6189,7 @@ try {
   await app.locator("#sidebar-toggle").click()
   await app.waitForTimeout(400)
   await app.locator(".nib-tree-file", { hasText: "TODO" }).first().click()
-  await app.waitForTimeout(800)
+  await arrived(() => hashOf(app) === "TODO.md")
   // The tabs themselves are counted, not drawn: a strip on this width
   // holds three names, and the rest are behind a scroll.
   const counter = app.locator("#note-path .nib-tab-count")
@@ -6203,7 +6263,7 @@ try {
   await counter.tap()
   await app.locator(".nib-overview").waitFor()
   await app.locator(".nib-overview-tabs .nib-overview-tile", { hasText: FORMAT }).locator(".nib-overview-open").tap()
-  await app.waitForTimeout(600)
+  await arrived(async () => hashOf(app) === `${FORMAT}.md` && (await app.locator(".nib-overview").count()) === 0)
   check(
     decodeURIComponent(app.url().split("#")[1] ?? "") === `${FORMAT}.md` &&
       (await app.locator(".nib-overview").count()) === 0,
@@ -6221,11 +6281,11 @@ try {
   await app.locator("#sidebar-toggle").click()
   await app.waitForTimeout(400)
   await app.locator(".nib-tree-file", { hasText: "Abc" }).first().click()
-  await app.waitForTimeout(800)
+  await arrived(() => hashOf(app) === "Abc.md")
   await counter.tap()
   await app.locator(".nib-overview").waitFor()
   await app.locator(".nib-overview-tabs .nib-overview-tile", { hasText: "TODO" }).locator(".nib-overview-close").tap()
-  await app.waitForTimeout(600)
+  await arrived(async () => (await tiles()).length === 2)
   const afterOther = await tiles()
   check(
     (await app.locator(".nib-overview").count()) === 1 &&
@@ -6235,7 +6295,7 @@ try {
     `${JSON.stringify(afterOther.map((tile) => tile.title))}, count ${await counter.textContent()}`,
   )
   await app.locator(".nib-overview-tabs .nib-overview-tile", { hasText: "Abc" }).locator(".nib-overview-close").tap()
-  await app.waitForTimeout(600)
+  await arrived(async () => (await tiles()).length === 1 && hashOf(app) === `${FORMAT}.md`)
   const afterShowing = await tiles()
   check(
     (await app.locator(".nib-overview").count()) === 1 &&
@@ -6321,7 +6381,7 @@ try {
   await app
     .locator(".nib-overview-recent .nib-overview-tile")
     .filter({ has: app.locator(".nib-overview-title", { hasText: /^TODO$/ }) }).locator(".nib-overview-open").tap()
-  await app.waitForTimeout(600)
+  await arrived(async () => hashOf(app) === "TODO.md" && (await app.locator(".nib-overview").count()) === 0)
   check(
     decodeURIComponent(app.url().split("#")[1] ?? "") === "TODO.md" &&
       (await app.locator(".nib-overview").count()) === 0 &&
@@ -6340,7 +6400,7 @@ try {
     `${JSON.stringify(reopened)}, ${JSON.stringify(recentNow)}`,
   )
   await app.locator(".nib-overview-tabs .nib-overview-tile", { hasText: "TODO" }).locator(".nib-overview-close").tap()
-  await app.waitForTimeout(600)
+  await arrived(async () => (await counter.textContent()) === "1" && hashOf(app) === `${FORMAT}.md`)
   check(
     (await counter.textContent()) === "1" && decodeURIComponent(app.url().split("#")[1] ?? "") === `${FORMAT}.md`,
     "closing it again goes back to the formatting note",
@@ -6463,7 +6523,7 @@ try {
   await app.waitForTimeout(300)
   const undoBefore = !(await undoButton.isDisabled())
   await app.locator(`.nib-path-button[aria-label="Today's note"]`).click()
-  await app.waitForTimeout(900)
+  await arrived(() => hashOf(app) === `Daily/${TODAY}.md`)
   check(
     decodeURIComponent(app.url().split("#")[1] ?? "") === `Daily/${TODAY}.md`,
     "and today's note has a button beside the palette's",
@@ -6479,15 +6539,16 @@ try {
   // The app sends only a change of the keyboard's height, so a page loaded
   // afresh with the keyboard up asks the app instead.
   const reloaded = await phone.newPage()
+  const reloadedWaits = waitsOn(reloaded)
   reloaded.on("pageerror", (e) => pageErrors.push(`android, reloaded: ${e}`))
   await reloaded.addInitScript(() => {
     ;(window as any).nibAndroid = { takeShortcut: () => null, keyboard: () => 300 }
   })
   await reloaded.goto(`${APP_URL}#${encodeURIComponent(`${FORMAT}.md`)}`)
   await reloaded.waitForSelector(".cm-content")
-  await reloaded.waitForTimeout(900)
+  await reloadedWaits.settled()
   await reloaded.evaluate(() => (window as any).__view.focus())
-  await reloaded.waitForTimeout(300)
+  await reloadedWaits.until(() => reloaded.locator("#keybar").isVisible())
   const reloadedBox = await reloaded.locator("#keybar").evaluate((el) => Math.round(el.getBoundingClientRect().bottom))
   check(reloadedBox === 844 - 300, "a page loaded with the keyboard up puts the bar on it", `bottom ${reloadedBox}`)
   await reloaded.close()
@@ -6495,6 +6556,7 @@ try {
   // A phone's browser says nothing of the keyboard, but shrinks the visual
   // viewport for it.
   const browserTab = await phone.newPage()
+  const tabWaits = waitsOn(browserTab)
   browserTab.on("pageerror", (e) => pageErrors.push(`android, browser: ${e}`))
   await browserTab.addInitScript(() => {
     const viewport = Object.assign(new EventTarget(), { height: window.innerHeight, offsetTop: 0, scale: 1 })
@@ -6512,10 +6574,10 @@ try {
   })
   await browserTab.goto(`${APP_URL}#${encodeURIComponent(`${FORMAT}.md`)}`)
   await browserTab.waitForSelector(".cm-content")
-  await browserTab.waitForTimeout(900)
+  await tabWaits.settled()
   await browserTab.evaluate(() => (window as any).__view.focus())
   await browserTab.evaluate(() => (window as any).__keyboard(250))
-  await browserTab.waitForTimeout(300)
+  await tabWaits.until(async () => (await barBottom(browserTab)) === 844 - 250)
   const browserBox = await browserTab.locator("#keybar").evaluate((el) => Math.round(el.getBoundingClientRect().bottom))
   check(browserBox === 844 - 250, "in a phone's browser the bar sits on the keyboard too", `bottom ${browserBox}`)
 
@@ -6539,7 +6601,7 @@ try {
       userEvent: "input.type",
     })
   })
-  await browserTab.waitForTimeout(400)
+  await tabWaits.caretStill()
   const typed = await browserTab.evaluate(() => {
     const view = (window as any).__view
     const caret = view.coordsAtPos(view.state.selection.main.head)
@@ -6598,14 +6660,14 @@ try {
     dispatchEvent(new CustomEvent("nib-keyboard", { detail: 0 }))
   })
   await browserTab.evaluate(() => (window as any).__keyboard(0))
-  await browserTab.waitForTimeout(300)
+  await tabWaits.until(() => browserTab.locator("#keybar").isHidden())
   check(
     (await browserTab.locator("#keybar").isHidden()) &&
       (await browserTab.evaluate(() => (window as any).__view.hasFocus)),
     "and goes with the keyboard, though the note keeps the cursor",
   )
   await browserTab.evaluate(() => (window as any).__keyboard(250))
-  await browserTab.waitForTimeout(300)
+  await tabWaits.until(async () => (await barBottom(browserTab)) === 844 - 250)
   const browserBack = await browserTab.locator("#keybar").evaluate((el) => Math.round(el.getBoundingClientRect().bottom))
   check(browserBack === 844 - 250, "and comes back on it when it comes back", `bottom ${browserBack}`)
   await browserTab.close()
@@ -6613,10 +6675,11 @@ try {
   // As `check:android` scrolls a long note in the app too. A page of its
   // own, last, so nothing after it starts scrolled.
   const scrolling = await phone.newPage()
+  const scrollingWaits = waitsOn(scrolling)
   scrolling.on("pageerror", (e) => pageErrors.push(`android scrolling: ${e}`))
   await scrolling.goto(`${APP_URL}#TODO.md`)
   await scrolling.waitForSelector(".cm-content")
-  await scrolling.waitForTimeout(900)
+  await scrollingWaits.settled()
   await pathBarAwayOnScroll(scrolling, check, FORMAT, "on a phone")
   await scrolling.close()
   await phone.close()
@@ -6843,11 +6906,12 @@ try {
     Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel" })
   })
   const mac = await context.newPage()
+  const { until, settled, arrived } = waitsOn(mac)
   mac.on("pageerror", (e) => pageErrors.push(String(e)))
   await mac.goto(`${APP_URL}#todo2.md`, { waitUntil: "networkidle" })
   await mac.waitForSelector(".cm-content")
   await mac.goto(`${APP_URL}#TODO.md`, { waitUntil: "networkidle" })
-  await mac.waitForTimeout(600)
+  await settled()
   const macHash = () => decodeURIComponent(mac.url().split("#")[1] ?? "")
   // The start of a word with another after it, so that a move by word has
   // somewhere to stop short of the line's end.
@@ -6860,21 +6924,22 @@ try {
   })
   const head = () => mac.evaluate(() => (window as any).__view.state.selection.main.head)
   await mac.keyboard.press("Alt+ArrowRight")
-  await mac.waitForTimeout(600)
+  await until(async () => (await head()) === word.to)
   check((await head()) === word.to, "on macOS, option-right moves by word", `${word.from} -> ${await head()}, expected ${word.to}`)
   await mac.keyboard.press("Alt+ArrowLeft")
-  await mac.waitForTimeout(600)
+  await until(async () => (await head()) === word.from)
   check((await head()) === word.from, "and option-left back", `${await head()}, expected ${word.from}`)
-  await mac.keyboard.press("Alt+Shift+ArrowRight")
-  await mac.waitForTimeout(600)
   const selected = () => mac.evaluate(() => {
     const { from, to } = (window as any).__view.state.selection.main
     return { from, to }
   })
+  await mac.keyboard.press("Alt+Shift+ArrowRight")
+  await until(async () => (await selected()).to === word.to)
   const sel = await selected()
   check(sel.from === word.from && sel.to === word.to, "and option-shift-right selects the word", JSON.stringify(sel))
   await mac.keyboard.press("Alt+Shift+ArrowLeft")
-  await mac.waitForTimeout(600)
+  // Then a quiet moment, in which going back through the notes would read one.
+  await arrived(async () => (await selected()).to === word.from)
   check((await selected()).to === word.from, "and option-shift-left takes it back", JSON.stringify(await selected()))
   check(macHash() === "TODO.md", "and none of them goes back through the notes", macHash())
   // From an indented line, where CodeMirror's default keymap dedents or
@@ -6891,16 +6956,16 @@ try {
   const noteWas = await macDoc()
   await onIndentedLine()
   await mac.keyboard.press("Meta+BracketRight")
-  await mac.waitForTimeout(600)
+  await settled()
   check(macHash() === "TODO.md", "cmd-] with nothing ahead stays", macHash())
   check((await macDoc()) === noteWas, "and does not indent the line")
   await onIndentedLine()
   const noteBack = await macDoc()
   await mac.keyboard.press("Meta+BracketLeft")
-  await mac.waitForTimeout(600)
+  await arrived(() => macHash() === "todo2.md")
   check(macHash() === "todo2.md", "cmd-[ goes back there", macHash())
   await mac.keyboard.press("Meta+BracketRight")
-  await mac.waitForTimeout(600)
+  await arrived(() => macHash() === "TODO.md")
   check(macHash() === "TODO.md", "and cmd-] forward again", macHash())
   check((await macDoc()) === noteBack, "and cmd-[ does not dedent the line it was pressed on")
   // Tooltips name the key on a Mac's keyboard, Cmd, not `Mod`.
