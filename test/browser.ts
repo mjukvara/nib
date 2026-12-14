@@ -5734,13 +5734,13 @@ try {
       return { top: Math.round(box.top), bottom: Math.round(box.bottom) }
     })
   await app.evaluate(() => (window as any).__view.focus())
-  await app.waitForTimeout(300)
+  await until(() => app.locator("#keybar").isVisible())
   check(await app.locator("#keybar").isVisible(), "the bar comes out when the note takes the cursor")
   check((await keyBarBox()).bottom === 844, "at the bottom of the screen with no keyboard up", JSON.stringify(await keyBarBox()))
 
   // The app tells the page how much the keyboard covers; the bar sits on it.
   await app.evaluate(() => dispatchEvent(new CustomEvent("nib-keyboard", { detail: 300 })))
-  await app.waitForTimeout(200)
+  await until(async () => (await keyBarBox()).bottom === 844 - 300)
   check(
     (await keyBarBox()).bottom === 844 - 300,
     "and on top of the keyboard when the app says one is up",
@@ -5777,12 +5777,12 @@ try {
     // here has no place of its own to go to.
     window.scrollTo(0, 0)
   })
-  await app.waitForTimeout(200)
+  await caretStill()
   // Back puts the keyboard away and leaves the cursor in the note; the bar
   // goes with the keyboard, and comes back with it. Waydroid's app still
   // reports a sliver of keyboard once it has gone.
   await app.evaluate(() => dispatchEvent(new CustomEvent("nib-keyboard", { detail: 25 })))
-  await app.waitForTimeout(200)
+  await until(async () => (await app.locator("#keybar").isHidden()) && (await editorFocused()))
   check(
     (await app.locator("#keybar").isHidden()) && (await editorFocused()),
     "and goes with the keyboard when it goes, though the note keeps the cursor",
@@ -5805,7 +5805,7 @@ try {
     "and stays away when nib is left and come back to",
   )
   await app.evaluate(() => dispatchEvent(new CustomEvent("nib-keyboard", { detail: 300 })))
-  await app.waitForTimeout(200)
+  await until(async () => (await app.locator("#keybar").isVisible()) && (await keyBarBox()).bottom === 844 - 300)
   check(
     (await app.locator("#keybar").isVisible()) && (await keyBarBox()).bottom === 844 - 300,
     "and comes back on it when it comes back",
@@ -5813,9 +5813,11 @@ try {
   )
   await app.evaluate(() => dispatchEvent(new CustomEvent("nib-keyboard", { detail: 0 })))
   await app.evaluate(() => (window as any).__view.contentDOM.blur())
-  await app.waitForTimeout(200)
+  // Until CodeMirror has seen the blur: the bar went with the keyboard
+  // already, and a focus before then would never reach it.
+  await until(() => app.evaluate(() => !document.querySelector(".cm-editor")!.classList.contains("cm-focused")))
   await app.evaluate(() => (window as any).__view.focus())
-  await app.waitForTimeout(200)
+  await until(async () => (await app.locator("#keybar").isVisible()) && (await keyBarBox()).bottom === 844)
   check(
     (await app.locator("#keybar").isVisible()) && (await keyBarBox()).bottom === 844,
     "and the note taking the cursor again brings it out at the bottom, with no keyboard heard of",
@@ -5847,7 +5849,7 @@ try {
     view.dispatch({ selection: { anchor: 0 } })
     view.focus()
   })
-  await app.waitForTimeout(200)
+  await until(editorFocused)
 
   // As `check:android` types a link in the app too.
   await composedLinkLists(app, check, "TODO", "on a phone")
@@ -5860,7 +5862,7 @@ try {
   const cursorAt = () => app.evaluate(() => (window as any).__view.state.selection.main.head)
   const completing = () => app.locator(".cm-tooltip-autocomplete").count()
   await app.evaluate(() => (window as any).__view.dispatch({ selection: { anchor: 6 } }))
-  await app.waitForTimeout(200)
+  await until(async () => (await cursorAt()) === 6)
   await app.locator("#keybar .is-link").tap()
   await until(async () => (await firstLine()) === "plain [[]]words here" && (await completing()) === 1)
   check(
@@ -5870,12 +5872,12 @@ try {
   )
   check((await completing()) === 1, "and offers the notes to link to", `${await completing()} lists`)
   await app.keyboard.press("Escape")
-  await app.waitForTimeout(200)
+  await until(async () => (await completing()) === 0)
   await app.evaluate(() => {
     const view = (window as any).__view
     view.dispatch({ changes: { from: 0, to: view.state.doc.line(1).to, insert: "see browser-check here" }, selection: { anchor: 4, head: 17 } })
   })
-  await app.waitForTimeout(200)
+  await until(async () => (await firstLine()) === "see browser-check here")
   await app.locator("#keybar .is-link").tap()
   await until(
     async () =>
@@ -5894,7 +5896,7 @@ try {
     offered.slice(0, 5).join(", "),
   )
   await app.keyboard.press("Escape")
-  await app.waitForTimeout(200)
+  await until(async () => (await completing()) === 0)
 
   // Typing keeps the cursor just above the keyboard, which the page is
   // drawn under, so the list cannot go below the line as it does on a
@@ -5935,7 +5937,7 @@ try {
       const at = view.state.doc.toString().lastIndexOf("[[")
       view.dispatch({ changes: { from: at, to: view.state.doc.length }, selection: { anchor: at } })
     })
-    await app.waitForTimeout(200)
+    await until(async () => (await completing()) === 0)
   }
   // In the middle of the note the line is in sight anyway, so this is about
   // the room tooltips get: with the whole window, the list would go below
@@ -5967,26 +5969,26 @@ try {
     // The bar went with the keyboard; the note taking the cursor again brings it back.
     view.contentDOM.blur()
   })
-  await app.waitForTimeout(200)
+  await until(() => app.evaluate(() => !document.querySelector(".cm-editor")!.classList.contains("cm-focused")))
   await app.evaluate(() => (window as any).__view.focus())
-  await app.waitForTimeout(200)
+  await until(() => app.locator("#keybar").isVisible())
 
   // Indent and outdent do what Tab and Shift-Tab do, so a list item nests.
   await app.evaluate(() => {
     const view = (window as any).__view
     view.dispatch({ changes: { from: 0, to: view.state.doc.line(1).to, insert: "- one\n- two" }, selection: { anchor: 9 } })
   })
-  await app.waitForTimeout(200)
+  await until(async () => (await cursorAt()) === 9)
   const secondLine = () => app.evaluate(() => (window as any).__view.state.doc.line(2).text)
   await app.locator('#keybar .nib-path-button[aria-label="Indent"]').tap()
-  await app.waitForTimeout(300)
+  await until(async () => (await secondLine()) === "    - two")
   check(
     (await secondLine()) === "    - two" && (await editorFocused()),
     "the indent button nests the list item under the one above, the cursor still in the note",
     `${JSON.stringify(await secondLine())}, focused: ${await editorFocused()}`,
   )
   await app.locator('#keybar .nib-path-button[aria-label="Outdent"]').tap()
-  await app.waitForTimeout(300)
+  await until(async () => (await secondLine()) === "- two")
   check((await secondLine()) === "- two", "and the outdent button takes it back out", JSON.stringify(await secondLine()))
 
   // Heading, list and checkbox each toggle what a line starts with, over
@@ -5994,6 +5996,8 @@ try {
   // A tap scrolls the row to a button that is out of sight first.
   const press = (label: string) => app.locator(`#keybar [aria-label="${label}"]`).tap()
   const noteText = () => app.evaluate(() => (window as any).__view.state.doc.toString())
+  /** Wait until the note holds `text`, as a button tapped should have left it. */
+  const noteIs = (text: string) => until(async () => (await noteText()) === text)
   const setNote = (text: string, anchor: number, head = anchor) =>
     app.evaluate(
       ({ text, anchor, head }) => {
@@ -6003,20 +6007,21 @@ try {
       { text, anchor, head },
     )
   await setNote("Groceries\nbuy milk", 3)
+  const levels = ["# Groceries", "## Groceries", "### Groceries", "Groceries"]
   const headings: string[] = []
-  for (let i = 0; i < 4; i++) {
+  for (const level of levels) {
     await press("Heading")
-    await app.waitForTimeout(150)
+    await until(async () => (await noteText()).split("\n")[0] === level)
     headings.push((await noteText()).split("\n")[0])
   }
   check(
-    headings.join(" | ") === "# Groceries | ## Groceries | ### Groceries | Groceries" && (await editorFocused()),
+    headings.join(" | ") === levels.join(" | ") && (await editorFocused()),
     "the heading button steps the line through three levels and back to plain, the cursor still in the note",
     `${headings.join(" | ")}, focused: ${await editorFocused()}`,
   )
   await setNote("## Groceries\nbuy milk\n# Errands", 0, 31)
   await press("Heading")
-  await app.waitForTimeout(150)
+  await noteIs("### Groceries\n### buy milk\n### Errands")
   check(
     (await noteText()) === "### Groceries\n### buy milk\n### Errands",
     "over lines of mixed levels, every line takes the level after the first line's",
@@ -6024,29 +6029,29 @@ try {
   )
   await setNote("- [ ] buy milk", 8)
   await press("Heading")
-  await app.waitForTimeout(150)
+  await noteIs("# buy milk")
   check((await noteText()) === "# buy milk", "and a task or list item becomes a heading in place of its marker", JSON.stringify(await noteText()))
   await setNote("eggs\n\nflour\n", 0, 11)
   await press("List")
-  await app.waitForTimeout(200)
+  await noteIs("- eggs\n\n- flour\n")
   check((await noteText()) === "- eggs\n\n- flour\n", "the list button makes every selected line an item, leaving the blank one", JSON.stringify(await noteText()))
   await press("Checkbox")
-  await app.waitForTimeout(200)
+  await noteIs("- [ ] eggs\n\n- [ ] flour\n")
   check(
     (await noteText()) === "- [ ] eggs\n\n- [ ] flour\n",
     "the checkbox button gives each item a box, keeping its marker",
     JSON.stringify(await noteText()),
   )
   await press("Checkbox")
-  await app.waitForTimeout(200)
+  await noteIs("eggs\n\nflour\n")
   check((await noteText()) === "eggs\n\nflour\n", "and pressed again takes the lines back to plain text", JSON.stringify(await noteText()))
   await setNote("- [x] eggs\nflour", 0, 16)
   await press("Checkbox")
-  await app.waitForTimeout(200)
+  await noteIs("- [x] eggs\n- [ ] flour")
   check((await noteText()) === "- [x] eggs\n- [ ] flour", "a ticked box stays ticked while the rest gain one", JSON.stringify(await noteText()))
   await setNote("    1. one\n", 11)
   await press("Checkbox")
-  await app.waitForTimeout(200)
+  await noteIs("    1. one\n- [ ] ")
   check(
     (await noteText()) === "    1. one\n- [ ] " && (await cursorAt()) === 17,
     "on an empty line a box is put down with the cursor after it, and the line above is left as it was",
@@ -6054,21 +6059,21 @@ try {
   )
   await setNote("    1. one", 9)
   await press("Checkbox")
-  await app.waitForTimeout(200)
+  await noteIs("    1. [ ] one")
   check(
     (await noteText()) === "    1. [ ] one" && (await cursorAt()) === 13,
     "an indented numbered item keeps its indent and number under the box, the cursor with its text",
     `${JSON.stringify(await noteText())}, cursor at ${await cursorAt()}`,
   )
   await press("List")
-  await app.waitForTimeout(200)
+  await noteIs("    1. one")
   check((await noteText()) === "    1. one", "and the list button turns the task back into an item", JSON.stringify(await noteText()))
 
   // A link to an address: whatever is selected goes where it belongs, and
   // the cursor waits where the rest is to be typed.
   await setNote("read this", 5)
   await press("Link to an address")
-  await app.waitForTimeout(200)
+  await noteIs("read []()this")
   check(
     (await noteText()) === "read []()this" && (await cursorAt()) === 6 && (await editorFocused()),
     "the address link button puts down an empty link with the cursor in its text, still in the note",
@@ -6076,7 +6081,7 @@ try {
   )
   await setNote("read this", 5, 9)
   await press("Link to an address")
-  await app.waitForTimeout(200)
+  await noteIs("read [this]()")
   check(
     (await noteText()) === "read [this]()" && (await cursorAt()) === 12,
     "selected words become its text, with the cursor where the address goes",
@@ -6084,7 +6089,7 @@ try {
   )
   await setNote("see https://example.org/a?b=1 now", 4, 29)
   await press("Link to an address")
-  await app.waitForTimeout(200)
+  await noteIs("see [](https://example.org/a?b=1) now")
   check(
     (await noteText()) === "see [](https://example.org/a?b=1) now" && (await cursorAt()) === 5,
     "and a selected address becomes its address, with the cursor where the text goes",
@@ -6092,7 +6097,7 @@ try {
   )
   await setNote("see https://x.org now", 3, 18)
   await press("Link to an address")
-  await app.waitForTimeout(200)
+  await noteIs("see [](https://x.org) now")
   check(
     (await noteText()) === "see [](https://x.org) now" && (await cursorAt()) === 5,
     "spaces selected around an address stay outside the link",
@@ -6100,7 +6105,7 @@ try {
   )
   await setNote("do TODO:fix", 3, 11)
   await press("Link to an address")
-  await app.waitForTimeout(200)
+  await noteIs("do [TODO:fix]()")
   check(
     (await noteText()) === "do [TODO:fix]()",
     "a word with a colon and no // is text, not an address",
@@ -6108,7 +6113,7 @@ try {
   )
   await setNote("one\ntwo", 1, 6)
   await press("Link to an address")
-  await app.waitForTimeout(200)
+  await noteIs("one\ntw[]()o")
   check(
     (await noteText()) === "one\ntw[]()o" && (await cursorAt()) === 7,
     "a selection across lines, which no link can span, is left alone and an empty link put at the cursor",
@@ -6119,7 +6124,7 @@ try {
   await setNote("met at noon", 7, 11)
   const before = await app.evaluate(() => Date.now())
   await press("Date and time")
-  await app.waitForTimeout(200)
+  await until(async () => (await noteText()) !== "met at noon")
   const after = await app.evaluate(() => Date.now())
   const stamps = await app.evaluate(
     ({ before, after }) =>
@@ -6140,12 +6145,12 @@ try {
     const view = (window as any).__view
     view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "plain words here\n" }, selection: { anchor: 0 } })
   })
-  await app.waitForTimeout(200)
+  await noteIs("plain words here\n")
 
   // On a screen too narrow for every button, the typing keys scroll
   // sideways, and undo and redo stay where they are.
   await app.setViewportSize({ width: 340, height: 844 })
-  await app.waitForTimeout(300)
+  await until(() => app.evaluate(() => innerWidth === 340))
   const narrow = await app.evaluate(() => {
     const row = document.querySelector<HTMLElement>(".nib-keybar-marks")!
     const box = (label: string) => document.querySelector(`#keybar [aria-label="${label}"]`)!.getBoundingClientRect()
@@ -6167,27 +6172,27 @@ try {
     "and the row of keys is what scrolls",
   )
   await app.setViewportSize({ width: 390, height: 844 })
-  await app.waitForTimeout(300)
+  await until(() => app.evaluate(() => innerWidth === 390))
 
   await app.evaluate(() => (window as any).__view.contentDOM.blur())
-  await app.waitForTimeout(300)
+  await until(() => app.locator("#keybar").isHidden())
   check(await app.locator("#keybar").isHidden(), "the bar goes again when the note lets the cursor go")
 
   await app.locator('.nib-path-button[aria-label="Open a note"]').click()
   await until(() => app.locator(".nib-switcher").isVisible())
   check(await app.locator(".nib-switcher").isVisible(), "the palette has a button")
   await app.keyboard.press("Escape")
-  await app.waitForTimeout(300)
+  await until(() => app.locator(".nib-switcher").isHidden())
   await app.locator('.nib-path-button[aria-label="Search the vault"]').click()
   await until(() => app.locator(".nib-search").isVisible())
   check(await app.locator(".nib-search").isVisible(), "and so does search")
   await app.keyboard.press("Escape")
-  await app.waitForTimeout(300)
+  await until(() => app.locator(".nib-search").isHidden())
 
   // Opening a note keeps the one before it, since nothing here can ask for
   // a new tab and a phone would otherwise never have two.
   await app.locator("#sidebar-toggle").click()
-  await app.waitForTimeout(400)
+  await until(() => app.locator(".nib-tree-file", { hasText: "TODO" }).first().isVisible())
   await app.locator(".nib-tree-file", { hasText: "TODO" }).first().click()
   await arrived(() => hashOf(app) === "TODO.md")
   // The tabs themselves are counted, not drawn: a strip on this width
