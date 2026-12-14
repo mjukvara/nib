@@ -578,15 +578,15 @@ try {
   await openSwitcher()
   await page.keyboard.type(SETTLED)
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(400)
+  await noteOpen(`${SETTLED}.md`)
   await page.keyboard.type("saved once")
   check(await diskHolds(settledFile, "saved once"), "a note saves before its time moves")
 
   // Typing first, so the watcher's reread leaves the note alone and the next
   // save carries the stamp from before the time moved, as on the phone.
   await page.keyboard.type(", then again")
-  const settled = new Date(2024, 2, 7, 9, 30)
-  utimesSync(settledFile, settled, settled)
+  const moved = new Date(2024, 2, 7, 9, 30)
+  utimesSync(settledFile, moved, moved)
   const saved = await diskHolds(settledFile, "saved once, then again")
   check(
     !(await page.locator(".nib-choice").isVisible()),
@@ -597,6 +597,9 @@ try {
     "and the typing after it is written",
     JSON.stringify(readFileSync(settledFile, "utf8")),
   )
+  // The text is on disk before the page hears that it is. Taking the note away
+  // in between leaves a question about a clash over the checks after this.
+  await settled()
 } finally {
   if (await page.locator(".nib-choice").isVisible()) {
     await page.locator(".nib-choice-button", { hasText: "Keep mine" }).click()
@@ -617,7 +620,7 @@ try {
   await openSwitcher()
   await page.keyboard.type(RELOADED)
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(400)
+  await noteOpen(`${RELOADED}.md`)
   await page.keyboard.type("typed")
   await diskHolds(reloadedFile, "typed")
   const noteNow = () => page.evaluate(() => (window as any).__view.state.doc.toString())
@@ -1095,6 +1098,10 @@ try {
   const slowest = await speedAt(fromBottom(31))
   check(slowest > 0 && slowest < 40, "and slowly enough to stop on a row at the far side", `${slowest}`)
   const pastTop = Math.round(paneBox.y - 10)
+  // Far enough down that it cannot reach the top, where it stops, before it
+  // has been measured.
+  await restAt(middle)
+  await pane.evaluate((el) => { el.scrollTop = 2000 })
   const upward = pastTop >= 0 ? await speedAt(pastTop) : -1
   check(upward < 0, "and on past the edge, up here", `${upward} from y ${pastTop}`)
 

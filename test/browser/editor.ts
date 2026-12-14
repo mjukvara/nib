@@ -1596,7 +1596,7 @@ check((await page.locator(".nib-tab").count()) === 0, "one note open shows no ta
 await openSwitcher()
 await page.keyboard.type(TAB_A)
 await page.keyboard.press("Enter")
-await arrived(() => hashNow() === `${TAB_A}.md`)
+await noteOpen(`${TAB_A}.md`)
 check(
   (await page.locator(".nib-tab").count()) === 0,
   "opening a note replaces the one showing",
@@ -1609,6 +1609,7 @@ check(
   const MISSING_PREVIEW = "browser-check-no-such-note"
   const EMPTY_PREVIEW = "browser-check-empty-note"
   writeFileSync(`${VAULT}/${EMPTY_PREVIEW}.md`, "  \n")
+  await indexed(`${EMPTY_PREVIEW}.md`)
   await page.evaluate(
     ([missing, empty]) => {
       const view = (window as any).__view
@@ -1619,6 +1620,9 @@ check(
     [MISSING_PREVIEW, EMPTY_PREVIEW],
   )
   await page.locator(".cm-md-wikilink").first().waitFor()
+  // The links are drawn again once the note is saved and the vault read with
+  // it, and one drawn anew under a resting pointer is not hovered.
+  await settled()
   const hashBefore = page.url()
   const hover = async (index: number) => {
     const box = (await page.locator(".cm-md-wikilink").nth(index).boundingBox())!
