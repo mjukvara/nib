@@ -202,6 +202,31 @@ const settled = async (ms = 5000) => {
 }
 
 /**
+ * The notes and folders of the last index the page read of the vault, which
+ * it reads again when the watch tells it that something other than a note's
+ * text changed.
+ */
+let lastIndex: { notes: string[]; folders: string[] } = { notes: [], folders: [] }
+page.on("response", async (response) => {
+  if (new URL(response.url()).pathname !== "/api/index" || !response.ok()) return
+  lastIndex = await response.json().catch(() => lastIndex)
+})
+
+/**
+ * Wait until the page has read an index of the vault that lists `path`, a
+ * note or a folder, or with `gone`, one that does not, and then until what it
+ * set off has landed: for a note or folder made or removed outside the app,
+ * which the page hears of from the watch. Gives up after `ms` and says so.
+ */
+const indexed = async (path: string, gone = false, ms = 5000) => {
+  const end = Date.now() + ms
+  const listed = () => lastIndex.notes.includes(path) || lastIndex.folders.includes(path)
+  if (!(await until(() => listed() !== gone, ms)))
+    console.log(`indexed() gave up after ${ms} ms waiting for ${path} to be ${gone ? "gone" : "listed"}`)
+  await settled(Math.max(end - Date.now(), 1000))
+}
+
+/**
  * Pastes that reached the note since the page loaded. A headless browser has
  * no primary selection to paste, so a middle click that pastes changes no
  * text here; the paste event it sends the editor is what shows it happened.
@@ -1875,7 +1900,7 @@ await page.evaluate(() => {
   const view = (window as any).__view
   view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "see [[TODO]]" } })
 })
-await page.waitForTimeout(1200)
+await settled()
 await page.locator(".cm-md-wikilink").first().click({ modifiers: ["Control"] })
 await page.waitForTimeout(800)
 const labels = await page.locator(".nib-tab-label").allTextContents()
@@ -2298,7 +2323,7 @@ const TREES = ["Alder", "Birch", "Cedar", "Dogwood", "Elm", "Fir", "Gorse", "Haz
 try {
   mkdirSync(CAP_DIR, { recursive: true })
   for (const tree of TREES) writeFileSync(`${CAP_DIR}/${tree}.md`, `${tree} notes\n`)
-  await page.waitForTimeout(1200)
+  await indexed(`browser-check-cap/${TREES.at(-1)}.md`)
   const labels = () => page.locator(".nib-tab-label").allTextContents()
   const openTree = async (tree: string) => {
     await openSwitcher()
@@ -2558,7 +2583,7 @@ try {
     RACK_POINTER,
     `[[${RACK}/rack-one|the first]], [[${RACK.toUpperCase()}/deeper/rack-three.md]] and [[rack-two]]`,
   )
-  await page.waitForTimeout(1200)
+  await indexed("browser-check-rack-pointer.md")
 
   // Two of its notes open in tabs, and one of them part way through a save.
   for (const note of [`${RACK}/deeper/rack-three`, `${RACK}/rack-one`]) {
@@ -2605,7 +2630,7 @@ try {
     view.dispatch({ changes: { from: view.state.doc.length, insert: " typed" } })
     document.querySelector<HTMLButtonElement>(".nib-ask .nib-choice-button")!.click()
   })
-  await page.waitForTimeout(1500)
+  await settled()
 
   check(
     !existsSync(`${VAULT}/${RACK}`) &&
@@ -2782,7 +2807,7 @@ try {
   mkdirSync(`${VAULT}/${CARRIER}`)
   writeFileSync(`${VAULT}/${CARRIED}.md`, "carried")
   writeFileSync(`${VAULT}/${CARRIED_ASIDE}.md`, "showing")
-  await page.waitForTimeout(1200)
+  await indexed(`${CARRIED_ASIDE}.md`)
   // The second one shows, so the first is in a tab behind it.
   await openInTabs([CARRIED, CARRIED_ASIDE])
 
@@ -2820,7 +2845,7 @@ try {
   // Nothing is held for the tab after a reload, as after a restart.
   await page.reload()
   await page.waitForSelector(".cm-content")
-  await page.waitForTimeout(1500)
+  await settled()
   let fetched = () => {}
   const wasFetched = new Promise<boolean>((resolve) => (fetched = () => resolve(true)))
   let release = () => {}
@@ -4291,7 +4316,10 @@ try {
 
   // Edited somewhere else while this note is showing and saved.
   writeFileSync(watchedFile, "changed by something else\nand a second line\n")
-  await page.waitForTimeout(1500)
+  await until(async () =>
+    (await page.evaluate(() => (window as any).__view.state.doc.toString())).startsWith("changed by"),
+  )
+  await settled()
   check(
     (await page.evaluate(() => (window as any).__view.state.doc.toString())) ===
       "changed by something else\nand a second line\n",
@@ -4436,7 +4464,7 @@ try {
   if (fullHeld) await fullDone
   await page.unroute("**/api/links", holdFullRead)
   rmSync(heldDir, { recursive: true })
-  await page.waitForTimeout(1500)
+  await indexed(`${WATCHED}-held`, true)
   check(fullHeld, "a folder made outside has every note's links read")
   check(
     !(await page.locator(".nib-backlinks .nib-tree-file").allTextContents()).includes(WATCHED),
@@ -4446,7 +4474,7 @@ try {
   await openSwitcher()
   await page.keyboard.type(WATCHED)
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(900)
+  await settled()
 
   // A folder made outside, with a note in it.
   const walks: string[] = []
@@ -4459,7 +4487,7 @@ try {
   page.on("request", countWalks)
   mkdirSync(`${watchedDir}/inner`, { recursive: true })
   writeFileSync(`${watchedDir}/inner/dropped.md`, "# dropped in\n")
-  await page.waitForTimeout(1500)
+  await indexed(`${WATCHED}-dir/inner/dropped.md`)
   page.off("request", countWalks)
   const dirRow = page.locator(".nib-tree-dir", { hasText: `${WATCHED}-dir` }).first()
   check(await dirRow.isVisible(), "a folder made outside appears in the tree")
@@ -4489,7 +4517,7 @@ try {
   // Deleted outside: the text on screen is the only copy left, so it stays,
   // and typing writes it back rather than asking about a clash.
   unlinkSync(watchedFile)
-  await page.waitForTimeout(1500)
+  await indexed(`${WATCHED}.md`, true)
   check(
     (await page.evaluate(() => (window as any).__view.state.doc.toString())).startsWith("changed by"),
     "a note deleted outside keeps what is on screen",
@@ -4498,7 +4526,7 @@ try {
   await page.locator(".cm-content").click()
   await page.keyboard.press("Control+End")
   await page.keyboard.type("\nand typed again")
-  await page.waitForTimeout(1500)
+  await settled()
   check(existsSync(watchedFile), "and typing writes it back")
   check(
     !(await page.locator(".nib-choice").isVisible()),
@@ -4597,7 +4625,7 @@ try {
   await openSwitcher()
   await page.keyboard.type(RACE)
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(900)
+  await settled()
   await page.keyboard.type("one")
   await page.waitForTimeout(1300)
 
@@ -4685,11 +4713,11 @@ writeFileSync(leftFile, "left behind\n")
 writeFileSync(arrivedFile, "arrived at\n")
 let leftRead = { start: Promise.resolve(false), release: () => {} }
 try {
-  await page.waitForTimeout(1500)
+  await indexed(`${ARRIVED}.md`)
   await openSwitcher()
   await page.keyboard.type(LEFT)
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(900)
+  await settled()
 
   leftRead = holdNextRead(LEFT)
   writeFileSync(leftFile, "left behind, edited somewhere else\n")
@@ -4725,7 +4753,7 @@ try {
   utimesSync(`${crumbDir}/deeper/nested.md`, longAgo, longAgo)
   await page.goto(`${APP_URL}#${encodeURIComponent(`${CRUMB_DIR}/deeper/nested.md`)}`)
   await page.waitForSelector(".cm-content")
-  await page.waitForTimeout(900)
+  await settled()
 
   check(
     (await page.locator("#note-path .nib-crumb").allTextContents()).join("/") ===
@@ -4822,7 +4850,7 @@ try {
   // A note at the root has the vault to point at and nothing between.
   await page.goto(`${APP_URL}#TODO.md`)
   await page.waitForSelector(".cm-content")
-  await page.waitForTimeout(900)
+  await settled()
   check(
     (await page.locator("#note-path .nib-crumb").allTextContents()).join("/") === "notes/TODO",
     "a note at the root is the vault and its own name",
@@ -4936,7 +4964,7 @@ try {
     const view = (window as any).__view
     view.dispatch({ changes: { from: 0, to: 1 } })
   })
-  await page.waitForTimeout(900)
+  await settled()
 }
 
 // Find within the note, on the key every editor uses for it. The editor
