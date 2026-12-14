@@ -230,12 +230,21 @@ const indexed = async (path: string, gone = false, ms = 5000) => {
 /**
  * Wait until what a check tests holds, after a click or a key that opens or
  * moves a note, and then until what that set off has landed, as for
- * `settled()`. Gives up on the test after `ms`, so the check is what fails.
+ * `settled()`. Gives up on the test after `ms`, so the check is what fails,
+ * and says so.
  */
 const arrived = async (test: () => boolean | Promise<boolean>, ms = 5000) => {
-  await until(test, ms)
+  if (!(await until(test, ms))) console.log(`arrived() gave up after ${ms} ms`)
   await settled()
 }
+
+/** The note the address names. */
+const hashNow = () => decodeURIComponent(page.url().split("#")[1] ?? "")
+/** The path of the note in the tab showing, when there are tabs. */
+const activeTitle = () =>
+  page.evaluate(() => document.querySelector(".nib-tab.is-active .nib-tab-label")?.getAttribute("title"))
+/** The text of the first element `selector` finds, without waiting for one. */
+const textOf = (selector: string) => page.evaluate((s) => document.querySelector(s)?.textContent, selector)
 
 /**
  * Pastes that reached the note since the page loaded. A headless browser has
@@ -1200,7 +1209,7 @@ try {
   await openSwitcher()
   await page.keyboard.type("TODO")
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(600)
+  await arrived(() => hashNow() === "TODO.md")
 
   await page.keyboard.press("Control+o")
   await page.waitForTimeout(400)
@@ -1301,7 +1310,7 @@ try {
   await page.waitForTimeout(250)
   await page.reload({ waitUntil: "networkidle" })
   await page.waitForSelector(".cm-content")
-  await page.waitForTimeout(600)
+  await settled()
   check(
     !(await page.locator("#sidebar").isVisible()) && (await page.locator("#sidebar-toggle").isVisible()),
     "the sidebar stays hidden across a reload",
@@ -1332,7 +1341,7 @@ try {
   )
   // A second note in a tab of its own, so the strip is there to follow.
   await page.locator(".nib-tree-file").filter({ hasText: /^test2$/ }).first().click({ button: "middle" })
-  await page.waitForTimeout(600)
+  await arrived(async () => (await page.locator(".nib-tab-label").allTextContents()).includes("test2"))
   await dragEdge(100)
   const widened = await sidebarWidth()
   // A bar that is hidden has no position to check.
@@ -1365,7 +1374,7 @@ try {
   await page.waitForTimeout(400)
   await page.reload({ waitUntil: "networkidle" })
   await page.waitForSelector(".cm-content")
-  await page.waitForTimeout(600)
+  await settled()
   // Against a width that moved, or the default would pass for one kept.
   check(
     widened !== startWidth && (await sidebarWidth()) === widened,
@@ -1474,7 +1483,7 @@ try {
   await openSwitcher()
   await page.keyboard.type("nested note")
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(700)
+  await arrived(async () => (await textOf(".nib-tree-file.is-current")) === "nested note")
   check(
     (await page.locator(".nib-tree-file.is-current").textContent()) === "nested note",
     "opening a note expands the folders it is in",
@@ -1489,13 +1498,14 @@ try {
   await openSwitcher()
   await page.keyboard.type("TODO")
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(700)
-  const visible = await page.evaluate(() => {
-    const pane = document.querySelector(".nib-tree-pane")!.getBoundingClientRect()
-    const row = document.querySelector(".nib-tree-file.is-current")?.getBoundingClientRect()
-    return row ? row.top >= pane.top - 1 && row.bottom <= pane.bottom + 1 : false
-  })
-  check(visible, "the open note is scrolled into view")
+  const inView = () =>
+    page.evaluate(() => {
+      const pane = document.querySelector(".nib-tree-pane")!.getBoundingClientRect()
+      const row = document.querySelector(".nib-tree-file.is-current")?.getBoundingClientRect()
+      return row ? row.top >= pane.top - 1 && row.bottom <= pane.bottom + 1 : false
+    })
+  await arrived(async () => hashNow() === "TODO.md" && (await inView()))
+  check(await inView(), "the open note is scrolled into view")
   await page.addStyleTag({ content: ".nib-tree-pane { max-height: none !important }" })
   check(
     decodeURIComponent(page.url().split("#")[1] ?? "") === "TODO.md",
@@ -1642,7 +1652,7 @@ try {
   // A name already taken is refused, and the field goes back.
   await page.fill("#note-title", "TODO")
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(700)
+  await arrived(async () => (await page.inputValue("#note-title")) === RENAMED)
   check(existsSync(renamedFile), "a clashing rename leaves the note alone")
   check(
     (await page.inputValue("#note-title")) === RENAMED,
@@ -1764,7 +1774,7 @@ await page.keyboard.type("todo2")
 await page.waitForTimeout(200)
 const pastesBeforePalette = await pastes()
 await page.locator(".nib-switcher-item").first().click({ button: "middle" })
-await page.waitForTimeout(600)
+await arrived(() => hashNow() === "todo2.md")
 check(
   (await page.locator(".nib-switcher").count()) === 0 &&
     decodeURIComponent(page.url().split("#")[1] ?? "") === "todo2.md",
@@ -1828,13 +1838,13 @@ const tabFileA = `${VAULT}/${TAB_A}.md`
 await page.evaluate(() => localStorage.removeItem("md:notes:tabs"))
 await page.goto(APP_URL, { waitUntil: "networkidle" })
 await page.waitForSelector(".cm-content")
-await page.waitForTimeout(700)
+await settled()
 check((await page.locator(".nib-tab").count()) === 0, "one note open shows no tab strip")
 
 await openSwitcher()
 await page.keyboard.type(TAB_A)
 await page.keyboard.press("Enter")
-await page.waitForTimeout(700)
+await arrived(() => hashNow() === `${TAB_A}.md`)
 check(
   (await page.locator(".nib-tab").count()) === 0,
   "opening a note replaces the one showing",
@@ -2050,7 +2060,6 @@ check(
 
 // Alt-Left and Alt-Right walk the notes that have been opened, one step at
 // a time.
-const hashNow = () => decodeURIComponent(page.url().split("#")[1] ?? "")
 const beforeAlt = hashNow()
 await page.locator(".cm-content").click()
 await page.keyboard.press("Alt+ArrowLeft")
@@ -2337,7 +2346,7 @@ check(
 const beforeClose = await page.locator(".nib-tab-label").allTextContents()
 const closing = await page.locator(".nib-tab.is-active .nib-tab-label").textContent()
 await page.keyboard.press("Control+w")
-await page.waitForTimeout(600)
+await arrived(async () => (await page.locator(".nib-tab-label").count()) === beforeClose.length - 1)
 const afterClose = await page.locator(".nib-tab-label").allTextContents()
 check(
   afterClose.length === beforeClose.length - 1 && !afterClose.includes(closing ?? ""),
@@ -2366,7 +2375,7 @@ try {
     await page.keyboard.type(`cap/${tree}`)
     await page.waitForTimeout(150)
     await page.keyboard.press("Control+Enter")
-    await page.waitForTimeout(600)
+    await arrived(async () => (await textOf(".nib-tab.is-active .nib-tab-label")) === tree)
   }
   const tabMenu = async (name: string) => {
     await page.locator(".nib-tab", { has: page.locator(".nib-tab-label", { hasText: new RegExp(`^${name}$`) }) }).click({ button: "right" })
@@ -2419,7 +2428,7 @@ try {
   await page.waitForTimeout(300)
   await page.reload({ waitUntil: "networkidle" })
   await page.waitForSelector(".cm-content")
-  await page.waitForTimeout(700)
+  await arrived(async () => (await pinnedNames()).includes("Cedar"))
   check(
     JSON.stringify(await pinnedNames()) === JSON.stringify(["Cedar"]),
     "a pin is kept across a restart",
@@ -2458,9 +2467,9 @@ try {
   await page.waitForTimeout(300)
   await page.locator(".nib-ask-field").fill(SHELF)
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(600)
+  await arrived(() => existsSync(shelfDir))
   check(existsSync(shelfDir), "a folder is made at the vault root")
-  await page.waitForTimeout(500)
+  await until(async () => (await page.locator(".nib-tree-dir").allTextContents()).some((d) => d.includes(SHELF)))
   check(
     (await page.locator(".nib-tree-dir").allTextContents()).some((d) => d.includes(SHELF)),
     "an empty folder shows in the tree",
@@ -2579,7 +2588,7 @@ try {
     `${atShelf}: ${keptName}`,
   )
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(600)
+  await arrived(() => existsSync(`${shelfDir}/${NESTED}`))
   check(
     existsSync(`${shelfDir}/${NESTED}`) && !existsSync(`${VAULT}/${NESTED}`),
     "and makes the folder in the one picked",
@@ -2627,7 +2636,7 @@ try {
     await page.keyboard.type(note)
     await page.waitForTimeout(300)
     await page.keyboard.press("Control+Enter")
-    await page.waitForTimeout(600)
+    await arrived(async () => (await activeTitle()) === `${note}.md`)
   }
   // Opened, so its folders in the tree are open too.
   const deeperRow = page.locator(`.nib-tree-dir[data-path="${RACK}/deeper"]`)
@@ -2643,7 +2652,7 @@ try {
   )
   await page.locator(".nib-ask-field").fill(TAKEN)
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(600)
+  await arrived(async () => ((await page.textContent("#status")) ?? "").includes("already a folder"))
   check(
     existsSync(`${VAULT}/${RACK}/rack-one.md`) && readdirSync(`${VAULT}/${TAKEN}`).length === 0,
     "a name another folder has is refused",
@@ -2737,7 +2746,7 @@ try {
     await page.waitForTimeout(100)
     const marked = await page.locator(".is-drop-target").count()
     await page.mouse.up()
-    await page.waitForTimeout(800)
+    await settled()
     return marked
   }
   const ontoItself = await lit(page.locator(caseRow))
@@ -2819,7 +2828,7 @@ const openInTabs = async (notes: string[]) => {
     await page.keyboard.type(note)
     await page.waitForTimeout(300)
     await page.keyboard.press("Control+Enter")
-    await page.waitForTimeout(600)
+    await arrived(async () => (await activeTitle()) === `${note}.md`)
   }
 }
 /** Do `move` with its look for links held until the vault was read again. */
@@ -2910,7 +2919,7 @@ try {
   const followed = await tabNamed(`${CARRIER}/${CARRIED}.md`)
   release()
   if (held) await wasAnswered
-  await page.waitForTimeout(800)
+  await settled()
   await page.unroute("**/api/index", holdIndex)
   check(
     held && followed && (await tabTitles()).includes(`${CARRIER}/${CARRIED}.md`),
@@ -2965,7 +2974,7 @@ try {
   )
 
   await page.locator(".nib-choice-button", { hasText: "Load theirs" }).click()
-  await page.waitForTimeout(700)
+  await arrived(() => page.evaluate(() => (window as any).__view.state.doc.toString() === "written on disk, at a different length"))
   check(
     (await page.evaluate(() => (window as any).__view.state.doc.toString())) ===
       "written on disk, at a different length",
@@ -3178,7 +3187,7 @@ writeFileSync(`${pickDir}/inside.md`, "picked\n")
 try {
   await page.goto(`${APP_URL}#${encodeURIComponent(`${PICK[0]}.md`)}`, { waitUntil: "networkidle" })
   await page.waitForSelector(".cm-content")
-  await page.waitForTimeout(700)
+  await settled()
   const pickRow = (i: number) => page.locator(`.nib-tree-pane .nib-tree-file:text-is("${PICK[i]}")`)
   const picked = async () => (await page.locator(".nib-tree-pane .nib-tree-file.is-selected").allTextContents()).sort()
 
