@@ -42,6 +42,7 @@ import {
   pickedInPaletteIsRead,
   panelsCloseByTouch,
   panelsCloseOnBack,
+  SAVE_LIMIT,
   searchHitIsRead,
   tappedLinkIsRead,
   tappedMissingLinkIsWritten,
@@ -352,6 +353,9 @@ removeTestNotes()
 // over the app with nib still counted as resumed.
 adb("shell", "cmd", "statusbar", "collapse")
 adb("logcat", "-b", "crash", "-c")
+// Android's own time, for what its log says from here on: a session left
+// running still has the lines of the check before.
+const startedAt = adb("shell", "date", "+%s.000").trim()
 const launch = adb("shell", "am", "start", "-W", "-n", ACTIVITY)
 check(/Status: ok/.test(launch), "the activity starts", launch.trim().split("\n").join("; "))
 
@@ -435,10 +439,10 @@ check(own.length === 3, "and each opens this app, not a released nib", own.join(
 
 const noteThere = () => Bun.spawnSync([ADB, "-s", DEVICE, "shell", "ls", NOTE]).exitCode === 0
 const appears = (what: string) =>
-  waitFor(what, 20, noteThere).then(() => true, () => false)
+  waitFor(what, SAVE_LIMIT / 1000, noteThere).then(() => true, () => false)
 /** Whether `what` comes to show in nib's page, which may not have been had. */
 const shows = async (page: Page | void | undefined, what: (page: Page) => Locator) =>
-  !!page && what(page).waitFor({ timeout: 20_000 }).then(() => true, () => false)
+  !!page && what(page).waitFor({ timeout: SAVE_LIMIT }).then(() => true, () => false)
 /** Search, open with nothing typed; and the question that names a new note. */
 const emptySearch = (page: Page) => page.locator(".nib-switcher", { hasText: "Type to search" })
 const newNoteAsked = (page: Page) => page.locator(".nib-ask .nib-choice-button", { hasText: "Create" })
@@ -512,7 +516,7 @@ await shows(reopened, (page) => page.locator(".cm-line", { hasText: "SHOWN BEFOR
 const openTyped = async (gone = -1) => {
   adb(...pinned(`${TYPED}.md`))
   const page = await nibsPage(gone)
-  await page.locator(".cm-line", { hasText: "first line" }).waitFor({ timeout: 20_000 })
+  await page.locator(".cm-line", { hasText: "first line" }).waitFor({ timeout: SAVE_LIMIT })
   return { page }
 }
 /** Whether Android's own keyboard is up. */
@@ -781,7 +785,7 @@ const refusedImages = (page: Page) =>
     return refused
   })
 const fileHolds = (text: string) =>
-  waitFor(`the note to hold ${JSON.stringify(text)}`, 10, () =>
+  waitFor(`the note to hold ${JSON.stringify(text)}`, SAVE_LIMIT / 1000, () =>
     Bun.spawnSync([ADB, "-s", DEVICE, "shell", "cat", `"${TYPED_FILE}"`]).stdout.toString() === text,
   ).then(() => true, () => false)
 /**
@@ -894,7 +898,7 @@ try {
       // the cursor in it; on a phone a note opened to be read has none.
       await again.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
       adb(...pinned(`${TAGGED}.md`))
-      await again.page.locator(".cm-line", { hasText: "tagged" }).waitFor({ timeout: 20_000 }).catch(() => {})
+      await again.page.locator(".cm-line", { hasText: "tagged" }).waitFor({ timeout: SAVE_LIMIT }).catch(() => {})
       await tappedTagLists(again.page, check, TAGGED, "in the app")
       await again.page.keyboard.press("Escape")
       await pickedInPaletteIsRead(again.page, check, BEFORE, "in the app")
@@ -910,7 +914,7 @@ try {
       check(inFront(), "and nib is still in front after it", androidInput())
       // Opened here, not left by the search hit, so a failure there is not two.
       adb(...pinned(`${BEFORE}.md`))
-      await again.page.locator(".cm-line", { hasText: "SHOWN BEFORE" }).waitFor({ timeout: 20_000 }).catch(() => {})
+      await again.page.locator(".cm-line", { hasText: "SHOWN BEFORE" }).waitFor({ timeout: SAVE_LIMIT }).catch(() => {})
       await tappedMissingLinkIsWritten(again.page, check, MISSING, "in the app")
       await newFromTreeIsWritten(again.page, check, NEW, "in the app")
       await madeInPaletteIsWritten(again.page, check, MADE, "in the app")
@@ -947,17 +951,23 @@ try {
         androidKeyboard(true)
       }
       adb(...pinned(`${LONG}.md`))
-      await again.page.locator(".cm-line", { hasText: "long line 1" }).first().waitFor({ timeout: 20_000 })
+      await again.page.locator(".cm-line", { hasText: "long line 1" }).first().waitFor({ timeout: SAVE_LIMIT })
       await pathBarAwayOnScroll(again.page, check, BEFORE, "in the app")
       adb(...pinned(`${LONG}.md`))
-      await again.page.locator(".cm-line", { hasText: "long line 1" }).first().waitFor({ timeout: 20_000 })
+      await again.page.locator(".cm-line", { hasText: "long line 1" }).first().waitFor({ timeout: SAVE_LIMIT })
       await findBelowStatusBar(again.page, check, "in the app")
       adb(...pinned(`${LONG}.md`))
-      await again.page.locator(".cm-line", { hasText: "long line 1" }).first().waitFor({ timeout: 20_000 })
+      await again.page.locator(".cm-line", { hasText: "long line 1" }).first().waitFor({ timeout: SAVE_LIMIT })
       await typedLineInSight(again.page)
     }
   }
 } finally {
+  // nib's shell says on stderr, which Android keeps in its log, when a vault
+  // operation was slow. A wait on one over a second long is most likely the
+  // disk's doing, so it is worth knowing whatever the checks said.
+  const log = Bun.spawnSync([ADB, "-s", DEVICE, "logcat", "-d", "-T", startedAt, "-v", "time", "-s", "RustStdoutStderr"], { timeout: 10_000 })
+  const slow = log.stdout.toString().split("\n").filter((line) => / took \d{4,}ms/.test(line))
+  if (slow.length) console.log(`\nvault operations that took over a second:\n${slow.join("\n")}`)
   await disconnect()
   removeTestNotes()
 }

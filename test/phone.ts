@@ -192,20 +192,36 @@ export const pageStill = async (page: Page) => {
 }
 
 /**
+ * How long a save may take. nib flushes each one to the disk, and on a machine
+ * whose disk is busy with something else that has taken over 30 seconds, which
+ * says nothing about nib. Opening a note can wait as long: a note just made is
+ * written first, and so is what was typed in the one before.
+ */
+export const SAVE_LIMIT = 60_000
+
+/**
  * Waits until `path` is the note shown. The status names it as the last thing
  * `showNote` does, after it has or has not focused the editor, so this is the
- * moment to look.
+ * moment to look. Says so when it was slow, and when it never came, with what
+ * nib said it was doing; the check after it is the one that fails.
  */
-export const shown = (page: Page, path: string) =>
-  page
+export const shown = async (page: Page, path: string) => {
+  const from = Date.now()
+  const came = await page
     .waitForFunction(
       (p) =>
         decodeURIComponent(location.hash.slice(1)) === p &&
         (document.querySelector("#status")?.textContent ?? "").startsWith(p),
       path,
-      { timeout: 10_000 },
+      { timeout: SAVE_LIMIT },
     )
-    .catch(() => {})
+    .then(() => true, () => false)
+  const took = Date.now() - from
+  if (came && took < 5000) return
+  const status = await page.evaluate(() => document.querySelector("#status")?.textContent)
+  const freezes = await page.evaluate(() => JSON.stringify((window as any).__stalls?.().slice(-3) ?? []))
+  console.log(`      ${path} ${came ? "was shown" : "had not been shown"} after ${took} ms, status: ${status}, freezes: ${freezes}`)
+}
 
 /**
  * A note picked in the palette is opened to be read, so the keyboard goes
@@ -579,20 +595,27 @@ export const movedByTouch = async (page: Page, check: Check, name: string, folde
   const row = (path: string) => page.locator(`.nib-tree-pane .nib-tree-file[data-path=${JSON.stringify(path)}]`)
   const item = page.locator(".nib-switcher-item", { hasText: new RegExp(`^${folder.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`) })
   const closed = await page.evaluate(() => document.querySelector<HTMLElement>("#sidebar")?.hidden ?? true)
-  const hold = async (target: Locator) => {
-    const box = (await target.count()) ? await target.boundingBox() : null
-    if (!box) throw new Error(`nothing to press: ${target}`)
-    const at = { pointerType: "touch", isPrimary: true, clientX: Math.round(box.x + 20), clientY: Math.round(box.y + box.height / 2) }
-    await target.dispatchEvent("pointerdown", at)
+  // Found, scrolled to and pressed in one go: the tree is drawn again when the
+  // vault has been read, which takes away a row found a moment before.
+  const hold = async (path: string) => {
+    const at = await page.evaluate((path) => {
+      const target = document.querySelector(`.nib-tree-pane .nib-tree-file[data-path=${JSON.stringify(path)}]`)
+      if (!target) return null
+      target.scrollIntoView({ block: "nearest" })
+      const box = target.getBoundingClientRect()
+      const at = { pointerType: "touch", isPrimary: true, clientX: Math.round(box.x + 20), clientY: Math.round(box.y + box.height / 2) }
+      target.dispatchEvent(new PointerEvent("pointerdown", { ...at, bubbles: true, cancelable: true, composed: true }))
+      return at
+    }, path)
+    if (!at) throw new Error(`nothing to press: ${path}`)
     await page.locator(".nib-menu-item").first().waitFor({ timeout: 5_000 })
-    await target.dispatchEvent("pointerup", at)
+    await row(path).dispatchEvent("pointerup", at, { timeout: 5_000 })
   }
   let offered = ""
   // Failing here fails the check, not the suite, and says where it stopped.
   const moved = await (closed ? tap(page, page.locator("#sidebar-toggle")) : Promise.resolve())
     .then(() => row(`${name}.md`).waitFor({ timeout: 10_000 }))
-    .then(() => row(`${name}.md`).scrollIntoViewIfNeeded())
-    .then(() => hold(row(`${name}.md`)))
+    .then(() => hold(`${name}.md`))
     .then(async () => {
       offered = (await page.locator(".nib-menu-item").allTextContents()).join(",")
     })
@@ -1225,7 +1248,7 @@ export const composedTagLists = async (page: Page, check: Check, tag: string, no
   // What an empty answer was: no list at all, or one with nothing in it; and
   // whether the note was saved by then.
   let last = ""
-  for (const until = Date.now() + 15_000; Date.now() < until; ) {
+  for (const until = Date.now() + SAVE_LIMIT; Date.now() < until; ) {
     await page
       .waitForFunction(() => document.querySelector("#status")?.textContent?.startsWith("saved"), null, { timeout: 5000 })
       .catch(() => {})
