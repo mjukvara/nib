@@ -287,6 +287,54 @@ adb("shell", "pm", "clear", PACKAGE)
 // Android's settings for it, and that, not nib, is what is in front.
 adb("shell", "appops", "set", PACKAGE, "MANAGE_EXTERNAL_STORAGE", "allow")
 adb("shell", "am", "force-stop", PACKAGE)
+/**
+ * The notes the checks write, removed on the way out however that comes, an
+ * interrupt included: Waydroid's /sdcard outlasts `pm clear`, and notes an
+ * interrupted run left there failed the next run's today's-note and new-note
+ * checks. Before `stop`, which may end the session adb reaches them through.
+ * And removed before nib starts: a run killed along with its Waydroid could
+ * not, and nib opens a note that is there already to be read, not written.
+ */
+const testNotes = new Set<string>()
+const testNote = (name: string) => {
+  const path = `/sdcard/nib/notes/${name}.md`
+  testNotes.add(path)
+  return path
+}
+const removeTestNotes = () => {
+  if (!testNotes.size) return
+  const paths = [...testNotes].map((path) => `"${path}"`).join(" ")
+  // The Daily folder too, if nothing else is in it.
+  const script = `'rm -f ${paths}; rmdir /sdcard/nib/notes/Daily 2>/dev/null; true'`
+  Bun.spawnSync([ADB, "-s", DEVICE, "shell", "sh", "-c", script], { timeout: 10_000 })
+}
+process.prependListener("exit", removeTestNotes)
+
+const DAY = adb("shell", "date", "+%F").trim()
+const NOTE = testNote(`Daily/${DAY}`)
+const PINNED = "pinned check"
+const PINNED_FILE = testNote(PINNED)
+const TYPED = "typed check"
+const TYPED_FILE = testNote(TYPED)
+const TYPING = "typed on Android"
+const BEFORE = "shown before"
+const BEFORE_FILE = testNote(BEFORE)
+const TAGGED = "tagged check"
+const TAGGED_FILE = testNote(TAGGED)
+const MISSING = "missing check"
+const MISSING_FILE = testNote(MISSING)
+const NEW = "new check"
+const NEW_FILE = testNote(NEW)
+const MADE = "palette check"
+const MADE_FILE = testNote(MADE)
+const PLACED = "placed check"
+const PLACED_FILE = testNote(`Daily/${PLACED}`)
+// Where the move by touch puts the palette's note.
+testNote(`Daily/${MADE}`)
+const LONG = "long check"
+const LONG_FILE = testNote(LONG)
+removeTestNotes()
+
 // The notification shade can be down from an earlier session, and it sits
 // over the app with nib still counted as resumed.
 adb("shell", "cmd", "statusbar", "collapse")
@@ -336,30 +384,6 @@ const own = ["today", "new", "search"].filter((word) =>
 )
 check(own.length === 3, "and each opens this app, not a released nib", own.join(", "))
 
-/**
- * The notes the checks write, removed on the way out however that comes, an
- * interrupt included: Waydroid's /sdcard outlasts `pm clear`, and notes an
- * interrupted run left there failed the next run's today's-note and new-note
- * checks. Before `stop`, which may end the session adb reaches them through.
- */
-const testNotes = new Set<string>()
-const testNote = (name: string) => {
-  const path = `/sdcard/nib/notes/${name}.md`
-  testNotes.add(path)
-  return path
-}
-const removeTestNotes = () => {
-  if (!testNotes.size) return
-  const paths = [...testNotes].map((path) => `"${path}"`).join(" ")
-  // The Daily folder too, if nothing else is in it.
-  const script = `'rm -f ${paths}; rmdir /sdcard/nib/notes/Daily 2>/dev/null; true'`
-  Bun.spawnSync([ADB, "-s", DEVICE, "shell", "sh", "-c", script], { timeout: 10_000 })
-  testNotes.clear()
-}
-process.prependListener("exit", removeTestNotes)
-
-const DAY = adb("shell", "date", "+%F").trim()
-const NOTE = testNote(`Daily/${DAY}`)
 const noteThere = () => Bun.spawnSync([ADB, "-s", DEVICE, "shell", "ls", NOTE]).exitCode === 0
 const appears = (what: string) =>
   waitFor(what, 20, noteThere).then(() => true, () => false)
@@ -386,8 +410,6 @@ check(!onScreen().includes("Type to search"), "in place of the search that was o
 
 // A note pinned to the home screen: its intent names the note by its path.
 // The launcher's own question, which pins it, is not driven here.
-const PINNED = "pinned check"
-const PINNED_FILE = testNote(PINNED)
 adb("shell", "sh", "-c", `'echo pinned > "${PINNED_FILE}"'`)
 const pinned = (path: string) => [...SHORTCUT("note"), "--es", `${NAMESPACE}.note`, `'${path}'`]
 await sleep(1500)
@@ -418,25 +440,6 @@ check(!onScreen().includes("Create"), "reopening from Recents does not act on th
 // Android's storage, and see nib read it back after a cold start. Another
 // note shows first, so the typed one replaces it in the editor: Android's
 // keyboard once edited the note before, through a stale copy of its text.
-const TYPED = "typed check"
-const TYPED_FILE = testNote(TYPED)
-const TYPING = "typed on Android"
-const BEFORE = "shown before"
-const BEFORE_FILE = testNote(BEFORE)
-const TAGGED = "tagged check"
-const TAGGED_FILE = testNote(TAGGED)
-const MISSING = "missing check"
-const MISSING_FILE = testNote(MISSING)
-const NEW = "new check"
-const NEW_FILE = testNote(NEW)
-const MADE = "palette check"
-const MADE_FILE = testNote(MADE)
-const PLACED = "placed check"
-const PLACED_FILE = testNote(`Daily/${PLACED}`)
-// Where the move by touch puts the palette's note.
-testNote(`Daily/${MADE}`)
-const LONG = "long check"
-const LONG_FILE = testNote(LONG)
 adb("shell", "sh", "-c", `'echo first line > "${TYPED_FILE}"'`)
 adb("shell", "sh", "-c", `'echo "SHOWN BEFORE THE TYPED NOTE, see [[${TYPED}]] and [[${MISSING}]]" > "${BEFORE_FILE}"'`)
 adb("shell", "sh", "-c", `'echo "tagged #android-check-tag" > "${TAGGED_FILE}"'`)
