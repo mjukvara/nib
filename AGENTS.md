@@ -82,9 +82,14 @@ check's APK also turns WebView debugging on itself: `NIB_WEBVIEW_DEBUG=1` sets
 the `WEBVIEW_DEBUG` build-config field, which the phone's APK never has. A
 Waydroid session it started is stopped again; one already running is left
 running, though the check presses back in it and clears its crash log. It
-takes about a minute and a half when the Rust is already built and three to
-four minutes when it is not, so background it. `NIB_APK=<signed apk>` skips
-the build.
+keeps the last three APKs it built in `src-tauri/target/check-android`, each
+named by a hash of what the app is built from, and takes one of those when
+nothing in that has changed, such as when only `test/` has; delete them to
+build again. A build takes about three minutes in a new worktree that
+starts with a copy of `src-tauri/target`, once Gradle's build cache in
+`~/.gradle` has what it needs, and several more without either. The checks
+take four to five minutes more, about one of which is Android's boot. So
+background it. `NIB_APK=<signed apk>` takes that APK instead.
 
 So an Android change is answered in four parts, in this order:
 

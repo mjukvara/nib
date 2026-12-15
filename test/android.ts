@@ -7,7 +7,7 @@
  * not for the phone: it answers "starts on Android", and what the app feels
  * like on a phone is still the phone's to answer.
  *
- *   bun run check:android              # NIB_APK=<signed apk> skips the build
+ *   bun run check:android              # NIB_APK=<signed apk> takes that one
  *
  * Needs `waydroid` initialised and `weston`; no root. A Waydroid session this
  * starts is stopped again at the end. One already running is left running,
@@ -15,7 +15,11 @@
  * front, and clears its crash log.
  * The screenshot it leaves is named at the end of the run.
  */
-import { mkdtempSync, writeFileSync } from "node:fs"
+import { createHash } from "node:crypto"
+import {
+  copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync,
+  writeFileSync,
+} from "node:fs"
 import { createConnection } from "node:net"
 import { tmpdir } from "node:os"
 import { _android, type AndroidDevice, type Page } from "playwright"
@@ -117,16 +121,27 @@ process.on("exit", stop)
 for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const)
   process.on(signal, () => process.exit(code))
 
+const BUILD = ["bun", "run", "tauri", "android", "build", "--apk", "--target", "x86_64"]
 /**
- * The release build, for x86_64, aligned and signed with the debug keystore.
- * Unlike the phone's, it turns WebView debugging on, so the page can be driven
- * on a system that is not debuggable. Waydroid's `userdebug` image does not
- * need it.
+ * What the build is told. WebView debugging is on, unlike in the phone's
+ * build, so the page can be driven on a system that is not debuggable;
+ * Waydroid's `userdebug` image does not need it. Gradle keeps what its tasks
+ * make in `~/.gradle`, by their inputs, so a new worktree does not shrink and
+ * lint the same Kotlin again. Only here: a release is built from nothing.
+ * And its daemon ends with the build, rather than hold gigabytes of memory
+ * for hours, with Waydroid about to want them.
  */
+const BUILD_ENV = {
+  RUSTFLAGS: "-C strip=symbols",
+  NIB_WEBVIEW_DEBUG: "1",
+  GRADLE_OPTS: `${process.env.GRADLE_OPTS ?? ""} -Dorg.gradle.caching=true -Dorg.gradle.daemon=false`.trim(),
+}
+
+/** The release build, for x86_64, aligned and signed with the debug keystore. */
 const build = () => {
-  console.log("building for x86_64, three to four minutes")
-  const tauri = Bun.spawnSync(["bun", "run", "tauri", "android", "build", "--apk", "--target", "x86_64"], {
-    env: { ...process.env, RUSTFLAGS: "-C strip=symbols", NIB_WEBVIEW_DEBUG: "1" },
+  console.log("building for x86_64, a minute to a few")
+  const tauri = Bun.spawnSync(BUILD, {
+    env: { ...process.env, ...BUILD_ENV },
     stdout: "inherit",
     stderr: "inherit",
   })
@@ -143,6 +158,59 @@ const build = () => {
     "--out", signed, aligned,
   ])
   return signed
+}
+
+/** Where built APKs are kept, each named after what it was built from. */
+const BUILT = "src-tauri/target/check-android"
+/** How many are kept: the change's, its base's and one more. */
+const KEPT = 3
+/**
+ * What the app is built from, as one hash: the tools, and every file git
+ * tracks or would but for those named here, which no build reads. Not every
+ * note at the root is one: the app shows `CHANGELOG.md`. A file this does not
+ * know about counts, so at worst it builds once too often. Of the packages, it
+ * is the installed ones that count: the lockfile can be ahead of them.
+ */
+const NOT_BUILT = /^((test|docs|\.github)\/|(README|AGENTS|CLAUDE)\.md$)/
+const builtFrom = () => {
+  const hash = createHash("sha256")
+  const tools = [run(["rustc", "-V"]), process.env.JAVA_HOME, process.env.NDK_HOME, BUILD_TOOLS, process.env.NIB_RELEASE_ID]
+  hash.update(JSON.stringify([BUILD, BUILD_ENV, tools]))
+  const installed = [...new Bun.Glob("node_modules/**/package.json").scanSync()]
+  const files = run(["git", "ls-files", "-z", "--cached", "--others", "--exclude-standard"]).split("\0").concat(installed)
+  for (const file of [...new Set(files)].sort()) {
+    // A file deleted but still in the index has no part in the build.
+    if (!file || NOT_BUILT.test(file) || !existsSync(file)) continue
+    const bytes = readFileSync(file)
+    hash.update(`\0${file}\0${bytes.length}\0`).update(bytes)
+  }
+  return hash.digest("hex").slice(0, 16)
+}
+
+/**
+ * The APK of the app as it is now: the one an earlier check built, when
+ * nothing the app is built from has changed since, or a new one.
+ */
+const builtApk = () => {
+  const key = builtFrom()
+  const kept = `${BUILT}/${key}.apk`
+  if (existsSync(kept)) {
+    console.log(`the app has not changed since ${kept} was built, so using that`)
+    // The oldest go first, by when they were last of use.
+    utimesSync(kept, new Date(), new Date())
+    return kept
+  }
+  const apk = build()
+  // An edit made meanwhile may or may not be in it.
+  if (builtFrom() !== key) return apk
+  mkdirSync(BUILT, { recursive: true })
+  // Under its name only once it is whole.
+  copyFileSync(apk, `${kept}.new`)
+  renameSync(`${kept}.new`, kept)
+  const age = (name: string) => statSync(`${BUILT}/${name}`).mtimeMs
+  const old = readdirSync(BUILT).filter((name) => name.endsWith(".apk")).sort((a, b) => age(b) - age(a)).slice(KEPT)
+  for (const name of old) rmSync(`${BUILT}/${name}`)
+  return kept
 }
 
 /**
@@ -194,7 +262,7 @@ const startWaydroid = async () => {
   adb("shell", "input", "keyevent", "KEYCODE_BACK")
 }
 
-const apk = process.env.NIB_APK ?? build()
+const apk = process.env.NIB_APK ?? builtApk()
 await startWaydroid()
 
 adb("install", "-r", apk)
