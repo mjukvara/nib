@@ -1132,6 +1132,158 @@ try {
   if (existsSync(slowFile)) unlinkSync(slowFile)
 }
 
+// A note slow to be read leaves the one before it in the editor meanwhile.
+// What is typed there is that note's, and a note opened after the slow one is
+// the one to show, whichever read is answered first.
+const STAYED = "browser-check-stayed"
+const AWAITED = "browser-check-awaited"
+const LATER = "browser-check-later"
+const MOVED = "browser-check-moved-on"
+const openingFiles = [STAYED, AWAITED, LATER, MOVED].map((name) => `${VAULT}/${name}.md`)
+const [stayedFile, awaitedFile, laterFile, movedFile] = openingFiles
+writeFileSync(stayedFile, "stayed\n")
+writeFileSync(awaitedFile, "awaited\n")
+writeFileSync(laterFile, "later\n")
+const goTo = (name: string) => page.evaluate((n) => void (location.hash = encodeURIComponent(`${n}.md`)), name)
+let awaitedRead = { start: Promise.resolve(false), release: () => {} }
+try {
+  await indexed(`${LATER}.md`)
+  // The answer comes before the save is due, half a second after the typing.
+  await goTo(LATER)
+  await until(async () => (await docNow()) === "later\n")
+  await settled()
+  await page.locator(".cm-content").focus()
+  await page.keyboard.press("Control+Home")
+  awaitedRead = holdNextRead(AWAITED)
+  await goTo(AWAITED)
+  await awaitedRead.start
+  await page.keyboard.type("still ")
+  awaitedRead.release()
+  const stillSaved = await diskHolds(laterFile, "still later\n")
+  await until(async () => (await docNow()) === "awaited\n")
+  await settled()
+  check(
+    readFileSync(awaitedFile, "utf8") === "awaited\n",
+    "typing on as the next note opens does not write over that note",
+    JSON.stringify(readFileSync(awaitedFile, "utf8")),
+  )
+  check(stillSaved, "and is saved to the note it was typed in", JSON.stringify(readFileSync(laterFile, "utf8")))
+
+  await goTo(STAYED)
+  await until(async () => (await docNow()) === "stayed\n")
+  await settled()
+  await page.locator(".cm-content").focus()
+  await page.keyboard.press("Control+Home")
+
+  awaitedRead = holdNextRead(AWAITED)
+  await goTo(AWAITED)
+  check(await awaitedRead.start, "opening a note reads it")
+  await page.keyboard.type("typed ")
+  check(
+    await diskHolds(stayedFile, "typed stayed\n"),
+    "what is typed while the next note is read is saved to the note it was typed in",
+    JSON.stringify(readFileSync(stayedFile, "utf8")),
+  )
+  // Not saved yet when the answer comes: the debounce is half a second.
+  await page.keyboard.type("twice ")
+  awaitedRead.release()
+  await until(async () => (await docNow()) === "awaited\n")
+  await settled()
+  check((await docNow()) === "awaited\n", "and the next note shows as it is on disk", JSON.stringify(await docNow()))
+  check(
+    await diskHolds(stayedFile, "typed twice stayed\n"),
+    "and what was typed just before it showed is saved too",
+    JSON.stringify(readFileSync(stayedFile, "utf8")),
+  )
+  check(
+    readFileSync(awaitedFile, "utf8") === "awaited\n",
+    "and the next note is not written over",
+    JSON.stringify(readFileSync(awaitedFile, "utf8")),
+  )
+  await goTo(STAYED)
+  await until(async () => (await docNow()) === "typed twice stayed\n")
+  check((await docNow()) === "typed twice stayed\n", "and it is there on going back", JSON.stringify(await docNow()))
+
+  // Going back took over the slow note's tab, so opening it reads it again.
+  await settled()
+  awaitedRead = holdNextRead(AWAITED)
+  await goTo(AWAITED)
+  check(await awaitedRead.start, "a note whose tab was taken over is read again")
+  await goTo(LATER)
+  await until(async () => (await docNow()) === "still later\n")
+  awaitedRead.release()
+  await settled()
+  await frames()
+  check(
+    (await docNow()) === "still later\n" && (await hashNow()) === `${LATER}.md`,
+    "a note read slowly does not show over one opened after it",
+    `${JSON.stringify(await docNow())} at ${await hashNow()}`,
+  )
+
+  // Closing a note still being read goes back to the one in the editor as it
+  // is there, not as it was when its tab was last left.
+  const inNewTab = (name: string) =>
+    page.locator(".nib-tree-file", { hasText: name }).first().click({ button: "middle" })
+  await inNewTab(STAYED)
+  await until(async () => (await docNow()) === "typed twice stayed\n")
+  await goTo(LATER)
+  await until(async () => (await docNow()) === "still later\n")
+  await settled()
+  await page.locator(".cm-content").focus()
+  await page.keyboard.press("Control+Home")
+  await page.keyboard.type("worked on ")
+  check(await diskHolds(laterFile, "worked on still later\n"), "a note gone back to is saved")
+  awaitedRead = holdNextRead(AWAITED)
+  await inNewTab(AWAITED)
+  check(await awaitedRead.start, "a note opened in a new tab is read")
+  await page.keyboard.press("Control+w")
+  await until(async () => (await hashNow()) === `${LATER}.md`)
+  awaitedRead.release()
+  await settled()
+  await frames()
+  check(
+    (await docNow()) === "worked on still later\n",
+    "closing a note still being read shows the one before it as it was",
+    JSON.stringify(await docNow()),
+  )
+  await page.locator(".cm-content").focus()
+  await page.keyboard.press("Control+Home")
+  await page.keyboard.type("and ")
+  check(
+    await diskHolds(laterFile, "and worked on still later\n"),
+    "and typing on there keeps what was saved before",
+    JSON.stringify(readFileSync(laterFile, "utf8")),
+  )
+  // The tab opened above, so the strip is as it was.
+  await goTo(STAYED)
+  await until(async () => (await docNow()) === "typed twice stayed\n")
+  await page.keyboard.press("Control+w")
+  await until(async () => (await docNow()) === "and worked on still later\n")
+  await settled()
+
+  // Moved while it is read: it shows, and is saved, under its new name only.
+  awaitedRead = holdNextRead(AWAITED)
+  await goTo(AWAITED)
+  check(await awaitedRead.start, "a note about to be moved is read")
+  await page.locator("#note-title").fill(MOVED)
+  await page.keyboard.press("Enter")
+  await until(async () => (await hashNow()) === `${MOVED}.md`)
+  awaitedRead.release()
+  await until(async () => (await docNow()) === "awaited\n")
+  await settled()
+  await page.locator(".cm-content").focus()
+  await page.keyboard.press("Control+Home")
+  await page.keyboard.type("moved ")
+  check(
+    (await diskHolds(movedFile, "moved awaited\n")) && !existsSync(awaitedFile),
+    "a note moved while it is read is saved under its new name",
+    `${JSON.stringify(await docNow())}, old name ${existsSync(awaitedFile) ? "there again" : "gone"}`,
+  )
+} finally {
+  awaitedRead.release()
+  for (const file of openingFiles) if (existsSync(file)) unlinkSync(file)
+}
+
 // An outside edit read while switching notes belongs to the note it was read
 // for, not to whichever note is showing when the answer arrives.
 const LEFT = "browser-check-left"

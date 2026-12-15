@@ -7,6 +7,13 @@ line along.
 
 ## 2026-12-15
 
+- Typing on while another note opens no longer loses text. What you typed
+  could be lost, and the note being opened could be written over with the text
+  of the one before it. It is now saved to the note you typed it in.
+
+- When you open two notes in quick succession, the last one is the one that
+  shows, also when the first takes longer to read.
+
 - On Android, an Enter is no longer lost when nib updates the editor at that
   moment, as it does just after a save.
 
