@@ -462,7 +462,7 @@ const openTyped = async (device: AndroidDevice, gone = -1) => {
   const webView = ours()!
   const page = await webView.page()
   await page.locator(".cm-line", { hasText: "first line" }).waitFor({ timeout: 20_000 })
-  return { page, pid: webView.pid() }
+  return { page }
 }
 /**
  * Typing at the end of a long note with Android's own keyboard up keeps the
@@ -822,8 +822,12 @@ try {
         Bun.spawnSync([ADB, "-s", DEVICE, "shell", "cat", `"${TYPED_FILE}"`]).stdout.toString().trim().split("\n").join(" / "),
       )
     }
+    // Asked of Android, not taken from `opened`, which is missing when the
+    // first attach failed: the page of the process stopped here would then
+    // pass for the new one, and fail this check for the wrong reason.
+    const stopped = Number(pid())
     adb("shell", "am", "force-stop", PACKAGE)
-    const again = await openTyped(device, opened?.pid).catch(failed)
+    const again = await openTyped(device, stopped).catch(failed)
     const lines = (await again?.page.locator(".cm-line").allInnerTexts()) ?? []
     check(lines.join("\n") === `first line\n${TYPING}`, "and is in the note when nib starts again", again ? lines.join(" / ") : why)
     if (again) {
