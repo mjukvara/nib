@@ -8,6 +8,7 @@ import { EditorView, keymap, tooltips } from "@codemirror/view"
 import { autoscrollFromMargins } from "./autoscroll"
 import { takeBack } from "./back"
 import { oneCutPerPress } from "./cut"
+import { updateKeepingEnter } from "./enter"
 import { followLink, openNoteHandler, openTagHandler, openUrlHandler } from "./follow"
 import { MARKS, insertText, startLink, startWikiLink, toggleBold, toggleItalic, toggleMark, type MarkName } from "./format"
 import { codeHighlighting } from "./highlight"
@@ -1636,7 +1637,7 @@ async function main() {
   // Before the view exists: the editor's width depends on it.
   applySidebarLayout()
   const page = document.querySelector<HTMLElement>("#app")!
-  view = new EditorView({ state: buildState(""), parent: page })
+  view = new EditorView({ state: buildState(""), parent: page, dispatchTransactions: updateKeepingEnter })
   clickPlacesCursor(view, page)
   pasteOnlyWhereClicked()
   // After it: the press that ends a scroll refuses its paste once that has reset.

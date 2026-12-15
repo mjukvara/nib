@@ -1220,6 +1220,29 @@ try {
 
   // As `check:android` opens it in the app too.
   await todaysNoteIsWritten(app, check, "on a phone")
+
+  // On Android CodeMirror holds an Enter until the next frame, and an update
+  // of the editor before then made it let go of the key. Updated twice here,
+  // in the step after the browser's own event for the Enter, and then left for
+  // as long as a second line break would take to come.
+  const entered = await app.evaluate(async () => {
+    const view = (window as any).__view
+    view.dispatch({ selection: { anchor: view.state.doc.length } })
+    return view.state.doc.lines as number
+  })
+  await app.evaluate(() => {
+    const view = (window as any).__view
+    const update = () => queueMicrotask(() => (view.dispatch({}), view.dispatch({})))
+    addEventListener("beforeinput", update, { once: true })
+  })
+  await app.keyboard.press("Enter")
+  await app.waitForTimeout(200)
+  const linesAfter = await app.evaluate(() => (window as any).__view.state.doc.lines as number)
+  check(
+    linesAfter === entered + 1,
+    "an Enter is kept when the editor is updated just after it, and makes one line",
+    `${entered} lines, then ${linesAfter}`,
+  )
   await phone.close()
 
   // With a mouse there is no keyboard to raise, however narrow the window.

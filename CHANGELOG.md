@@ -7,6 +7,9 @@ line along.
 
 ## 2026-12-15
 
+- On Android, an Enter is no longer lost when nib updates the editor at that
+  moment, as it does just after a save.
+
 - Typing on while a save is slow to finish, as on a phone's storage, no
   longer asks whether to keep your change or the one on disk when both are
   yours. One save waits for the one before it.
