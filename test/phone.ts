@@ -79,6 +79,118 @@ export const focusedOn = (page: Page) =>
         : (document.activeElement?.className ?? ""),
   )
 
+/** The text of the note, as drawn. */
+const noteText = async (page: Page) => (await page.locator(".cm-line").allInnerTexts()).join("\n")
+
+/** The text of the line the cursor is in, as drawn. */
+const cursorLine = (page: Page) =>
+  page.evaluate(() => {
+    const node = getSelection()?.focusNode
+    const element = node instanceof Element ? node : node?.parentElement
+    return (element?.closest(".cm-line") as HTMLElement | null)?.innerText ?? ""
+  })
+
+/** Waits for `n` frames to be drawn. */
+const frames = (page: Page, n = 3) =>
+  page.evaluate(
+    (n) =>
+      new Promise<void>((done) => {
+        const next = (left: number) => (left ? requestAnimationFrame(() => next(left - 1)) : done())
+        next(n)
+      }),
+    n,
+  )
+
+/**
+ * Frames in which a word the keyboard composed would show up twice, or over
+ * what is there, if it does: about 200 ms.
+ */
+const COMPOSED = 12
+
+/**
+ * Waits until `test` holds, and then for `after` frames: on Android CodeMirror
+ * acts on Enter and Backspace, and reads what was typed, a frame later, so a
+ * key pressed at once could meet the note as it was. Gives up after 5 seconds
+ * and says so, and the check after it is the one that fails.
+ */
+const comesTo = async (page: Page, what: string, test: () => Promise<boolean>, after = 3) => {
+  for (const end = Date.now() + 5000; !(await test().catch(() => false)); await page.waitForTimeout(30))
+    if (Date.now() >= end) {
+      console.log(`comesTo() gave up after 5000 ms waiting for ${what}`)
+      break
+    }
+  await frames(page, after)
+}
+
+/** Whether CodeMirror has heard that the note has the cursor. */
+const hasCursor = (page: Page) =>
+  page.evaluate(() => document.querySelector(".cm-editor")?.classList.contains("cm-focused") === true)
+
+/**
+ * Takes the cursor out of the note, and waits until CodeMirror has heard of
+ * it: a tap that puts it back before then never brings the bar back.
+ */
+const leaveNote = async (page: Page) => {
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  await comesTo(page, "the note to lose the cursor", async () => !(await hasCursor(page)))
+}
+
+/** Taps the line that holds `words`, and waits until the cursor is in it. */
+const tapLine = async (page: Page, words: string, across = 0.5) => {
+  await tap(page, page.locator(".cm-line", { hasText: words }), across)
+  await comesTo(
+    page,
+    `the cursor in the line with ${JSON.stringify(words)}`,
+    async () => (await hasCursor(page)) && (await cursorLine(page)).includes(words),
+  )
+}
+
+/** Closes the tree if it is open, and waits until it is. */
+const closeTree = async (page: Page) => {
+  const closed = () => page.evaluate(() => document.querySelector<HTMLElement>("#sidebar")?.hidden !== false)
+  if (await closed()) return
+  await tap(page, page.locator("#sidebar-toggle"))
+  await comesTo(page, "the tree to close", closed)
+}
+
+/** Puts an empty line after the cursor's, with the cursor in it, as Enter at the end of the line does. */
+const newLine = async (page: Page) => {
+  const before = await page.locator(".cm-line").count()
+  await page.keyboard.press("End")
+  await page.keyboard.press("Enter")
+  await comesTo(
+    page,
+    "a new line",
+    async () => (await page.locator(".cm-line").count()) > before && (await cursorLine(page)).trim() === "",
+  )
+}
+
+/**
+ * Waits until the page has not scrolled, nor the path bar moved, for 12
+ * frames, about 200 ms: longer than the bar takes to slide, so that one on
+ * its way out is seen going.
+ */
+const pageStill = async (page: Page) => {
+  const still = await page.evaluate(
+    () =>
+      new Promise<boolean>((done) => {
+        const end = performance.now() + 5000
+        let last = ""
+        let same = 0
+        const look = () => {
+          const now = `${scrollY},${document.querySelector("#note-path")?.getBoundingClientRect().bottom}`
+          same = now === last ? same + 1 : 0
+          last = now
+          if (same >= 12) done(true)
+          else if (performance.now() > end) done(false)
+          else requestAnimationFrame(look)
+        }
+        look()
+      }),
+  )
+  if (!still) console.log("pageStill() gave up after 5000 ms")
+}
+
 /**
  * Waits until `path` is the note shown. The status names it as the last thing
  * `showNote` does, after it has or has not focused the editor, so this is the
@@ -568,8 +680,7 @@ export const keyBarUndoesTyping = async (page: Page, check: Check, where: string
   const bar = page.locator("#keybar")
   const undo = bar.locator('.nib-path-button[aria-label="Undo"]')
   const redo = bar.locator('.nib-path-button[aria-label="Redo"]')
-  const text = async () => (await page.locator(".cm-line").allInnerTexts()).join("\n")
-  const settle = () => page.waitForTimeout(300)
+  const text = () => noteText(page)
   const failed = (e: Error) => e.message.split("\n")[0]
   // Failing here fails the check, not the suite, and says where it stopped.
   const typed = await (async () => {
@@ -578,7 +689,7 @@ export const keyBarUndoesTyping = async (page: Page, check: Check, where: string
     const before = await text()
     await page.keyboard.press("End")
     await page.keyboard.insertText(" and more")
-    await settle()
+    await comesTo(page, "the typing", async () => (await text()) !== before && !(await undo.isDisabled()))
     return before
   })().then(
     (before) => ({ before, error: "" }),
@@ -589,19 +700,23 @@ export const keyBarUndoesTyping = async (page: Page, check: Check, where: string
   const after = await text()
   check(after !== typed.before && !(await undo.isDisabled()), label, after)
 
-  const undone = await tap(page, undo).then(settle).then(() => "", failed)
+  const press = (button: Locator, want: string) =>
+    tap(page, button)
+      .then(() => comesTo(page, JSON.stringify(want), async () => (await text()) === want))
+      .then(() => "", failed)
+  const undone = await press(undo, typed.before)
   check(
     !undone && (await text()) === typed.before && (await focusedOn(page)) === "the note",
     `${where}, the bar's undo takes the typing back and leaves the cursor in the note`,
     undone || `${await text()}, focused: ${await focusedOn(page)}`,
   )
-  const redone = await tap(page, redo).then(settle).then(() => "", failed)
+  const redone = await press(redo, after)
   check(
     !redone && (await text()) === after && (await focusedOn(page)) === "the note",
     `${where}, the bar's redo puts it back, the cursor still in the note`,
     redone || `${await text()}, focused: ${await focusedOn(page)}`,
   )
-  const restored = await tap(page, undo).then(settle).then(() => "", failed)
+  const restored = await press(undo, typed.before)
   check(
     !restored && (await text()) === typed.before,
     `${where}, a last undo on the bar leaves the note as it was found`,
@@ -624,38 +739,27 @@ export const keyBarUndoesTyping = async (page: Page, check: Check, where: string
  */
 export const keyBarMarksSelection = async (page: Page, check: Check, where: string) => {
   const bar = page.locator("#keybar")
-  const text = async () => (await page.locator(".cm-line").allInnerTexts()).join("\n")
-  const line = () =>
-    page.evaluate(() => {
-      const node = getSelection()?.focusNode
-      const element = node instanceof Element ? node : node?.parentElement
-      return (element?.closest(".cm-line") as HTMLElement | null)?.innerText ?? ""
-    })
-  const settle = () => page.waitForTimeout(300)
+  const text = () => noteText(page)
+  const line = () => cursorLine(page)
   const failed = (e: Error) => e.message.split("\n")[0]
-  const press = (label: string) =>
+  const lineIs = (want: string, after?: number) =>
+    comesTo(page, JSON.stringify(want), async () => (await line()) === want, after)
+  const press = (label: string, want: string) =>
     tap(page, bar.locator(`[aria-label="${label}"]`))
-      .then(settle)
+      .then(() => lineIs(want))
       .then(() => "", failed)
   const state = async () => `${await line()}, focused: ${await focusedOn(page)}`
   // Failing here fails the check, not the suite, and says where it stopped.
   const typed = await (async () => {
-    if (!(await page.evaluate(() => document.querySelector<HTMLElement>("#sidebar")?.hidden ?? true))) {
-      await tap(page, page.locator("#sidebar-toggle"))
-      await settle()
-    }
+    await closeTree(page)
     if ((await focusedOn(page)) !== "the note") await tap(page, page.locator(".cm-line").first())
     await bar.waitFor({ timeout: 10_000 })
     const before = await text()
-    await page.keyboard.press("End")
-    await page.keyboard.press("Enter")
-    await settle()
+    await newLine(page)
     await page.keyboard.insertText("words")
-    // CodeMirror on Android reads typing off the page a moment later, and a
-    // key pressed before then is applied to the text as it was.
-    await settle()
+    await lineIs("words")
     for (let i = 0; i < "words".length; i++) await page.keyboard.press("Shift+ArrowLeft")
-    await settle()
+    await comesTo(page, "the word selected", () => page.evaluate(() => getSelection()?.toString() === "words"))
     return before
   })().then(
     (before) => ({ before, error: "" }),
@@ -664,22 +768,22 @@ export const keyBarMarksSelection = async (page: Page, check: Check, where: stri
   const label = `${where}, the bar's bold marks the selection, the cursor still in the note`
   if (typed.error) return check(false, label, typed.error)
 
-  const bolded = await press("Bold")
+  const bolded = await press("Bold", "**words**")
   check(
     !bolded && (await line()) === "**words**" && (await focusedOn(page)) === "the note",
     label,
     bolded || (await state()),
   )
-  const unbolded = await press("Bold")
+  const unbolded = await press("Bold", "words")
   check(
     !unbolded && (await line()) === "words" && (await focusedOn(page)) === "the note",
     `${where}, and takes the mark off again`,
     unbolded || (await state()),
   )
   await page.keyboard.press("End")
-  const italic = await press("Italic")
+  const italic = await press("Italic", "words**")
   await page.keyboard.insertText("so")
-  await settle()
+  await lineIs("words*so*")
   check(
     !italic && (await line()) === "words*so*" && (await focusedOn(page)) === "the note",
     `${where}, and a mark with nothing selected is typed into`,
@@ -691,7 +795,7 @@ export const keyBarMarksSelection = async (page: Page, check: Check, where: stri
   const typedLine = (await line()).length
   for (let i = 0; i <= typedLine; i++) await page.keyboard.press("Shift+ArrowLeft")
   await page.keyboard.press("Backspace")
-  await settle()
+  await comesTo(page, "the note as it was", async () => (await text()) === typed.before)
   check((await text()) === typed.before, `${where}, and the note is left as it was found`, await text())
 }
 
@@ -717,7 +821,7 @@ export const findInNote = async (page: Page, check: Check, needle: string, where
         () => false,
       )
   const findCount = async () => (await page.locator(".nib-find-count").textContent().catch(() => "")) ?? ""
-  const text = async () => (await page.locator(".cm-line").allInnerTexts()).join("\n")
+  const text = () => noteText(page)
   const failed = (e: Error) => e.message.split("\n")[0]
   // The panel is inside the editor, so `focusedOn` would say the note.
   const focused = () => page.evaluate(() => document.activeElement?.className ?? "")
@@ -935,14 +1039,8 @@ export const composedLinkLists = async (
   name: string,
   where: string,
 ) => {
-  const text = async () => (await page.locator(".cm-line").allInnerTexts()).join("\n")
-  const line = () =>
-    page.evaluate(() => {
-      const node = getSelection()?.focusNode
-      const element = node instanceof Element ? node : node?.parentElement
-      return (element?.closest(".cm-line") as HTMLElement | null)?.innerText ?? ""
-    })
-  const settle = () => page.waitForTimeout(300)
+  const text = () => noteText(page)
+  const line = () => cursorLine(page)
   const failed = (e: Error) => e.message.split("\n")[0]
   const option = page.locator(".cm-tooltip-autocomplete li", {
     hasText: new RegExp(`^${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`),
@@ -951,9 +1049,7 @@ export const composedLinkLists = async (
   const typed = await (async () => {
     if ((await focusedOn(page)) !== "the note") await tap(page, page.locator(".cm-line").first())
     const before = await text()
-    await page.keyboard.press("End")
-    await page.keyboard.press("Enter")
-    await settle()
+    await newLine(page)
     await composeText(page, `see [[${name.slice(0, 3)}`)
     await narrowedTo(page, name.slice(0, 3))
     return before
@@ -970,7 +1066,7 @@ export const composedLinkLists = async (
   if (typed.error) return
   const ended = await compositionEnds(page)
   const picked = await tap(page, option)
-    .then(settle)
+    .then(() => comesTo(page, "the pick", async () => (await line()) === `see [[${name}`))
     .then(() => "", failed)
   check(
     !picked && (await line()) === `see [[${name}` && (await focusedOn(page)) === "the note",
@@ -980,10 +1076,13 @@ export const composedLinkLists = async (
   // The pick changed the word the keyboard was composing, and a keyboard
   // still composing over its first letters would replace them with the
   // next word it commits.
+  if (!picked) await comesTo(page, "the composition to end", ended)
   const over = !picked && (await ended())
   check(over, `${where}, and the pick ends what the keyboard was composing`, picked || (over ? "" : "it is still composing"))
-  if (!picked) await composeText(page, " ")
-  await settle()
+  if (!picked) {
+    await composeText(page, " ")
+    await comesTo(page, "the space", async () => (await line()) === `see [[${name} `, COMPOSED)
+  }
   check(
     !picked && (await line()) === `see [[${name} `,
     `${where}, and a space typed after the pick keeps the link`,
@@ -992,16 +1091,13 @@ export const composedLinkLists = async (
 
   // Then the line typed, and the line break before it, with the cursor put
   // back by leaving the note, as it is left when a check fails midway.
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-  await settle()
-  const cleared = await tap(page, page.locator(".cm-line", { hasText: `see [[${name.slice(0, 3)}` }))
-    .then(settle)
-    .then(() => "", failed)
+  await leaveNote(page)
+  const cleared = await tapLine(page, `see [[${name.slice(0, 3)}`).then(() => "", failed)
   await page.keyboard.press("End")
   const typedLine = (await line()).length
   for (let i = 0; i <= typedLine; i++) await page.keyboard.press("Shift+ArrowLeft")
   await page.keyboard.press("Backspace")
-  await settle()
+  await comesTo(page, "the note as it was", async () => (await text()) === typed.before)
   check(!cleared && (await text()) === typed.before, `${where}, and the note is left as it was found`, cleared || (await text()))
 }
 
@@ -1019,14 +1115,8 @@ export const composedTagSuggests = async (
   tag: string,
   where: string,
 ) => {
-  const text = async () => (await page.locator(".cm-line").allInnerTexts()).join("\n")
-  const line = () =>
-    page.evaluate(() => {
-      const node = getSelection()?.focusNode
-      const element = node instanceof Element ? node : node?.parentElement
-      return (element?.closest(".cm-line") as HTMLElement | null)?.innerText ?? ""
-    })
-  const settle = () => page.waitForTimeout(300)
+  const text = () => noteText(page)
+  const line = () => cursorLine(page)
   const failed = (e: Error) => e.message.split("\n")[0]
   const start = tag.slice(0, 4)
   const option = page.locator(".cm-tooltip-autocomplete li .cm-completionLabel", {
@@ -1036,9 +1126,7 @@ export const composedTagSuggests = async (
   const typed = await (async () => {
     if ((await focusedOn(page)) !== "the note") await tap(page, page.locator(".cm-line").first())
     const before = await text()
-    await page.keyboard.press("End")
-    await page.keyboard.press("Enter")
-    await settle()
+    await newLine(page)
     await composeText(page, `see #${start}`)
     await narrowedTo(page, start)
     return before
@@ -1055,7 +1143,7 @@ export const composedTagSuggests = async (
   if (typed.error) return
   const ended = await compositionEnds(page)
   const picked = await tap(page, option)
-    .then(settle)
+    .then(() => comesTo(page, "the pick", async () => (await line()) === `see #${tag}`))
     .then(() => "", failed)
   check(
     !picked && (await line()) === `see #${tag}` && (await focusedOn(page)) === "the note",
@@ -1063,10 +1151,13 @@ export const composedTagSuggests = async (
     picked || `${await line()}, focused: ${await focusedOn(page)}`,
   )
   // As in `composedLinkLists`.
+  if (!picked) await comesTo(page, "the composition to end", ended)
   const over = !picked && (await ended())
   check(over, `${where}, and the pick ends what the keyboard was composing`, picked || (over ? "" : "it is still composing"))
-  if (!picked) await composeText(page, " ")
-  await settle()
+  if (!picked) {
+    await composeText(page, " ")
+    await comesTo(page, "the space", async () => (await line()) === `see #${tag} `, COMPOSED)
+  }
   check(
     !picked && (await line()) === `see #${tag} `,
     `${where}, and a space typed after the pick keeps the tag`,
@@ -1075,17 +1166,14 @@ export const composedTagSuggests = async (
 
   // As in `composedLinkLists`: the note is left, then the line typed goes,
   // and the line break before it.
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-  await settle()
-  const cleared = await tap(page, page.locator(".cm-line", { hasText: `see #${start}` }), 0.95)
-    .then(settle)
-    .then(() => "", failed)
+  await leaveNote(page)
+  const cleared = await tapLine(page, `see #${start}`, 0.95).then(() => "", failed)
   if (await page.locator(".nib-switcher").count()) await page.keyboard.press("Escape")
   await page.keyboard.press("End")
   const typedLine = (await line()).length
   for (let i = 0; i <= typedLine; i++) await page.keyboard.press("Shift+ArrowLeft")
   await page.keyboard.press("Backspace")
-  await settle()
+  await comesTo(page, "the note as it was", async () => (await text()) === typed.before)
   const open = (await page.locator(".nib-switcher").count()) > 0
   check(
     !cleared && !open && (await text()) === typed.before,
@@ -1105,8 +1193,7 @@ export const composedTagSuggests = async (
  * one line of the screen.
  */
 export const composedTagLists = async (page: Page, check: Check, tag: string, note: string, where: string) => {
-  const text = async () => (await page.locator(".cm-line").allInnerTexts()).join("\n")
-  const settle = () => page.waitForTimeout(300)
+  const text = () => noteText(page)
   const failed = (e: Error) => e.message.split("\n")[0]
   const typedTag = page.locator(".cm-md-tag", { hasText: new RegExp(`^#${tag}$`) })
   const items = () => page.locator(".nib-switcher-item").allTextContents()
@@ -1114,9 +1201,7 @@ export const composedTagLists = async (page: Page, check: Check, tag: string, no
   const typed = await (async () => {
     if ((await focusedOn(page)) !== "the note") await tap(page, page.locator(".cm-line").first())
     const before = await text()
-    await page.keyboard.press("End")
-    await page.keyboard.press("Enter")
-    await settle()
+    await newLine(page)
     // The space after the name commits it, as the phone's keyboard does.
     await composeText(page, `filed #${tag} `)
     await typedTag.waitFor({ timeout: 5000 }).catch(() => {})
@@ -1142,13 +1227,14 @@ export const composedTagLists = async (page: Page, check: Check, tag: string, no
       .waitForFunction(() => document.querySelector("#status")?.textContent?.startsWith("saved"), null, { timeout: 5000 })
       .catch(() => {})
     tapped = await tap(page, typedTag).then(() => "", failed)
-    await page
-      .waitForFunction((n) => document.querySelector(".nib-switcher-item")?.textContent === n, note, { timeout: 3000 })
-      .catch(() => {})
+    // The list is what it was when it opened, so a wrong one stays wrong.
+    await page.locator(".nib-switcher").waitFor({ timeout: 3000 }).catch(() => {})
+    await frames(page)
     listed = await items()
     if (JSON.stringify(listed) === JSON.stringify([note])) break
     if (await page.locator(".nib-switcher").count()) await page.keyboard.press("Escape")
-    await page.waitForTimeout(1000)
+    // Long enough that the next tap is not the second of a double tap.
+    await page.waitForTimeout(400)
   }
   check(
     !tapped && JSON.stringify(listed) === JSON.stringify([note]),
@@ -1159,15 +1245,13 @@ export const composedTagLists = async (page: Page, check: Check, tag: string, no
   // The line typed, and the line break before it. The line is tapped near
   // its right end, past the tag, which a tap would follow again.
   if (await page.locator(".nib-switcher").count()) await page.keyboard.press("Escape")
-  await settle()
-  const cleared = await tap(page, page.locator(".cm-line", { hasText: `filed #${tag}` }), 0.95)
-    .then(settle)
-    .then(() => "", failed)
+  await comesTo(page, "the palette to close", async () => (await page.locator(".nib-switcher").count()) === 0)
+  const cleared = await tapLine(page, `filed #${tag}`, 0.95).then(() => "", failed)
   await page.keyboard.press("End")
   const typedLine = `filed #${tag} `.length
   for (let i = 0; i <= typedLine; i++) await page.keyboard.press("Shift+ArrowLeft")
   await page.keyboard.press("Backspace")
-  await settle()
+  await comesTo(page, "the note as it was", async () => (await text()) === typed.before)
   const open = (await page.locator(".nib-switcher").count()) > 0
   check(
     !cleared && !open && (await text()) === typed.before,
@@ -1192,23 +1276,18 @@ export const composedTagLists = async (page: Page, check: Check, tag: string, no
  */
 export const composedKeyBar = async (page: Page, check: Check, name: string, where: string) => {
   const bar = page.locator("#keybar")
-  const text = async () => (await page.locator(".cm-line").allInnerTexts()).join("\n")
-  const line = () =>
-    page.evaluate(() => {
-      const node = getSelection()?.focusNode
-      const element = node instanceof Element ? node : node?.parentElement
-      return (element?.closest(".cm-line") as HTMLElement | null)?.innerText ?? ""
-    })
-  const settle = () => page.waitForTimeout(300)
+  const text = () => noteText(page)
+  const line = () => cursorLine(page)
   const failed = (e: Error) => e.message.split("\n")[0]
-  const press = (label: string) =>
-    tap(page, bar.locator(`[aria-label="${label}"]`))
-      .then(settle)
-      .then(() => "", failed)
   const state = async () => `${await line()}, focused: ${await focusedOn(page)}`
   // An empty line is drawn with a line break in it.
   const inNote = async (want: string) =>
     (await line()).replace(/\n$/, "") === want && (await focusedOn(page)) === "the note"
+  const noteIs = (want: string, after?: number) => comesTo(page, JSON.stringify(want), () => inNote(want), after)
+  const press = (label: string, want: string) =>
+    tap(page, bar.locator(`[aria-label="${label}"]`))
+      .then(() => noteIs(want))
+      .then(() => "", failed)
   // Ends a word left composing as leaving the note ends it, which keeps the
   // text, and puts the cursor back at the end of the line typed. The line is
   // found by its first words, since the marks are drawn only while the
@@ -1220,26 +1299,21 @@ export const composedKeyBar = async (page: Page, check: Check, name: string, whe
   let lost = ""
   const endComposing = async () => {
     if (lost) return
-    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-    await settle()
-    lost = await tap(page, page.locator(".cm-line", { hasText: "more words" }), 0.95).then(
+    await leaveNote(page)
+    lost = await tapLine(page, "more words", 0.95).then(
       () => "",
       (e: Error) => `the cursor was not put back: ${failed(e)}`,
     )
     if (lost) {
       await tap(page, page.locator(".cm-line").first()).catch(() => {})
-      return await settle()
+      return await comesTo(page, "the cursor in the note", () => hasCursor(page))
     }
-    await settle()
     await page.keyboard.press("End")
-    await settle()
+    await frames(page)
   }
   // Failing here fails the check, not the suite, and says where it stopped.
   const typed = await (async () => {
-    if (!(await page.evaluate(() => document.querySelector<HTMLElement>("#sidebar")?.hidden ?? true))) {
-      await tap(page, page.locator("#sidebar-toggle"))
-      await settle()
-    }
+    await closeTree(page)
     if ((await focusedOn(page)) !== "the note") await tap(page, page.locator(".cm-line").first())
     await bar.waitFor({ timeout: 10_000 })
     const before = await text()
@@ -1249,7 +1323,7 @@ export const composedKeyBar = async (page: Page, check: Check, name: string, whe
     // line break is a step of its own and the undo takes only the words.
     await page.waitForTimeout(700)
     await composeText(page, "more words ")
-    await settle()
+    await noteIs("more words ", COMPOSED)
     return before
   })().then(
     (before) => ({ before, error: "" }),
@@ -1258,18 +1332,20 @@ export const composedKeyBar = async (page: Page, check: Check, name: string, whe
   const label = `${where}, words the phone's keyboard committed reach the note, the bar's undo enabled`
   if (typed.error) return check(false, label, typed.error)
   check((await line()) === "more words " && !(await bar.locator('[aria-label="Undo"]').isDisabled()), label, await state())
-  const undone = await press("Undo")
+  const undone = await press("Undo", "")
   check(!undone && (await inNote("")), `${where}, and the bar's undo takes them back, the cursor still in the note`, undone || (await state()))
-  const redone = await press("Redo")
+  const redone = await press("Redo", "more words ")
   check(
     !redone && (await inNote("more words ")),
     `${where}, and its redo puts them back, the cursor still in the note`,
     redone || (await state()),
   )
 
-  const italic = await press("Italic")
-  if (!italic) await composeText(page, "so far")
-  await settle()
+  const italic = await press("Italic", "more words **")
+  if (!italic) {
+    await composeText(page, "so far")
+    await noteIs("more words *so far*", COMPOSED)
+  }
   check(
     !italic && (await inNote("more words *so far*")),
     `${where}, a mark with nothing selected takes the words composed after it`,
@@ -1280,9 +1356,11 @@ export const composedKeyBar = async (page: Page, check: Check, name: string, whe
   // The keyboard is still composing `w` when the bar puts the marks down
   // after it, and would replace it with the next word it commits. The
   // italic's marks are not drawn now that the cursor has left them.
-  const bold = lost || (await composeText(page, " w").then(() => press("Bold"), failed))
-  if (!bold) await composeText(page, "x ")
-  await settle()
+  const bold = lost || (await composeText(page, " w").then(() => press("Bold", "more words so far w****"), failed))
+  if (!bold) {
+    await composeText(page, "x ")
+    await noteIs("more words so far w**x **", COMPOSED)
+  }
   check(
     !bold && (await inNote("more words so far w**x **")),
     `${where}, and a mark put down while a word is composing keeps the word`,
@@ -1294,9 +1372,11 @@ export const composedKeyBar = async (page: Page, check: Check, name: string, whe
   // their own after the wait, and the keyboard would put the next word it
   // commits over where `y` was.
   await page.waitForTimeout(700)
-  const undo = lost || (await composeText(page, " y").then(() => press("Undo"), failed))
-  if (!undo) await composeText(page, "z ")
-  await settle()
+  const undo = lost || (await composeText(page, " y").then(() => press("Undo", "more words so far w**x **"), failed))
+  if (!undo) {
+    await composeText(page, "z ")
+    await noteIs("more words so far w**x **z ", COMPOSED)
+  }
   check(
     !undo && (await inNote("more words so far w**x **z ")),
     `${where}, and the bar's undo while a word is composing leaves the next word whole`,
@@ -1310,7 +1390,7 @@ export const composedKeyBar = async (page: Page, check: Check, name: string, whe
   // the source while composing; `composedLinkLists` does.
   const start = name.slice(0, 3).toLowerCase()
   const narrowed = (names: string[]) => names.length > 0 && names.every((n) => n.toLowerCase().includes(start))
-  const linked = lost || (await press("Link to a note"))
+  const linked = lost || (await press("Link to a note", "more words so far w**x **z [[]]"))
   if (!linked) {
     await composeText(page, name.slice(0, 3))
     await narrowedTo(page, start)
@@ -1330,7 +1410,7 @@ export const composedKeyBar = async (page: Page, check: Check, name: string, whe
     await page.keyboard.press("Shift+Home")
     await page.keyboard.press("Shift+ArrowLeft")
     await page.keyboard.press("Backspace")
-    await settle()
+    await comesTo(page, "the note as it was", async () => (await text()) === typed.before)
   }
   const open = (await page.locator(".cm-tooltip-autocomplete").count()) > 0
   check(
@@ -1367,7 +1447,7 @@ const swipe = async (page: Page, down: number) => {
     await cdp.detach()
   }
   // The bar's slide, and the scroll's last events.
-  await page.waitForTimeout(500)
+  await pageStill(page)
 }
 
 /**
@@ -1401,7 +1481,7 @@ export const pathBarAwayOnScroll = async (page: Page, check: Check, other: strin
     ;(document.activeElement as HTMLElement | null)?.blur()
     scrollTo(0, 0)
   })
-  await page.waitForTimeout(300)
+  await pageStill(page)
   const top = await bars()
   middle = top.middle
   check(
@@ -1412,10 +1492,10 @@ export const pathBarAwayOnScroll = async (page: Page, check: Check, other: strin
 
   // As nib does to put a note back where it was left.
   await page.evaluate(() => scrollTo(0, 600))
-  await page.waitForTimeout(500)
+  await pageStill(page)
   const put = await bars()
   await page.evaluate(() => scrollTo(0, 0))
-  await page.waitForTimeout(300)
+  await pageStill(page)
   check(
     put.y > 300 && showing(put),
     `${where}, and stays when the page is moved there by nib rather than a finger`,
@@ -1430,10 +1510,10 @@ export const pathBarAwayOnScroll = async (page: Page, check: Check, other: strin
     bar.dispatchEvent(new Event("touchend", { bubbles: true }))
     scrollTo(0, 600)
   })
-  await page.waitForTimeout(500)
+  await pageStill(page)
   const tapped = await bars()
   await page.evaluate(() => scrollTo(0, 0))
-  await page.waitForTimeout(300)
+  await pageStill(page)
   check(
     tapped.y > 300 && showing(tapped),
     `${where}, and stays when nib moves the page just after a tap on a button`,
@@ -1460,7 +1540,7 @@ export const pathBarAwayOnScroll = async (page: Page, check: Check, other: strin
   const again = await bars()
   await page.evaluate((path) => (location.hash = encodeURIComponent(`${path}.md`)), other)
   await shown(page, `${other}.md`)
-  await page.waitForTimeout(500)
+  await pageStill(page)
   const opened = await bars()
   check(
     gone(again) && showing(opened),
