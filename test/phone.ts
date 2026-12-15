@@ -904,6 +904,24 @@ const compositionEnds = async (page: Page) => {
 }
 
 /**
+ * Waits until the list of completions offers only what has `start` in it. A
+ * list that opened before `start` was typed offers everything at first, what
+ * is looked for included, and is drawn again as it narrows: a tap on a row of
+ * it then finds no row, or another one.
+ */
+const narrowedTo = (page: Page, start: string) =>
+  page
+    .waitForFunction(
+      (s) => {
+        const names = [...document.querySelectorAll(".cm-tooltip-autocomplete li")].map((li) => li.textContent ?? "")
+        return names.length > 0 && names.every((n) => n.toLowerCase().includes(s))
+      },
+      start.toLowerCase(),
+      { timeout: 5000 },
+    )
+    .catch(() => {})
+
+/**
  * Two brackets and the start of a name, typed as the phone's keyboard types
  * them, offer the notes to link to while the name is still being composed,
  * and a tap on one picks it. `name` is a note in the vault whose first three
@@ -937,7 +955,7 @@ export const composedLinkLists = async (
     await page.keyboard.press("Enter")
     await settle()
     await composeText(page, `see [[${name.slice(0, 3)}`)
-    await option.waitFor({ timeout: 5000 }).catch(() => {})
+    await narrowedTo(page, name.slice(0, 3))
     return before
   })().then(
     (before) => ({ before, error: "" }),
@@ -1022,7 +1040,7 @@ export const composedTagSuggests = async (
     await page.keyboard.press("Enter")
     await settle()
     await composeText(page, `see #${start}`)
-    await option.waitFor({ timeout: 5000 }).catch(() => {})
+    await narrowedTo(page, start)
     return before
   })().then(
     (before) => ({ before, error: "" }),
@@ -1295,16 +1313,7 @@ export const composedKeyBar = async (page: Page, check: Check, name: string, whe
   const linked = lost || (await press("Link to a note"))
   if (!linked) {
     await composeText(page, name.slice(0, 3))
-    await page
-      .waitForFunction(
-        (s) => {
-          const names = [...document.querySelectorAll(".cm-tooltip-autocomplete li")].map((li) => li.textContent ?? "")
-          return names.length > 0 && names.every((n) => n.toLowerCase().includes(s))
-        },
-        start,
-        { timeout: 5000 },
-      )
-      .catch(() => {})
+    await narrowedTo(page, start)
   }
   const names = await page.locator(".cm-tooltip-autocomplete li").allTextContents()
   check(
