@@ -623,6 +623,85 @@ try {
   if (existsSync(settledFile)) unlinkSync(settledFile)
 }
 
+// Typing on through a save that is slow to answer, as on a phone's storage.
+// The next save is due before the last one's stamp is back, and sent with the
+// old one it would find this window's own change on disk and ask about it.
+const SLOW = "browser-check-slow-save"
+const slowFile = `${VAULT}/${SLOW}.md`
+/** Holds writes, before or after the server has made them, until `letGo`. */
+const holdWrites = async (when: "before" | "after") => {
+  let letGo = () => {}
+  let held = 0
+  const gate = new Promise<void>((done) => (letGo = done))
+  const hold = async (route: Route) => {
+    if (route.request().method() !== "PUT") return route.continue()
+    held++
+    const response = when === "after" ? await route.fetch() : null
+    await gate
+    await (response ? route.fulfill({ response }) : route.continue())
+  }
+  await page.route("**/api/file?*", hold)
+  return { letGo, held: () => held, done: () => page.unroute("**/api/file?*", hold) }
+}
+/** Past the save's debounce, counted on the page's own clock. */
+const debounced = () => page.evaluate(() => new Promise<void>((done) => setTimeout(done, 700)))
+const asking = () => page.locator(".nib-choice").isVisible()
+try {
+  await openSwitcher()
+  await page.keyboard.type(SLOW)
+  await page.keyboard.press("Enter")
+  await noteOpen(`${SLOW}.md`)
+  await settled()
+
+  const own = await holdWrites("after")
+  try {
+    await page.keyboard.type("one")
+    check(await diskHolds(slowFile, "one"), "a save is on disk before the page hears of it")
+    await page.keyboard.type(" two")
+    await debounced()
+    await page.keyboard.type(" three")
+    await debounced()
+    check(own.held() === 1, "a save waits for the one under way", `${own.held()} sent`)
+    own.letGo()
+    const saved = await diskHolds(slowFile, "one two three")
+    await settled()
+    check(!(await asking()), "typing on through a slow save does not ask about a clash with itself")
+    check(saved, "and all of it is written", JSON.stringify(readFileSync(slowFile, "utf8")))
+  } finally {
+    own.letGo()
+    await own.done()
+  }
+
+  // A real clash, with more typed while the write that meets it is under way.
+  const clash = await holdWrites("before")
+  try {
+    await page.keyboard.type(" four")
+    await until(() => clash.held() === 1)
+    writeFileSync(slowFile, "theirs")
+    await page.keyboard.type(" five")
+    await debounced()
+    clash.letGo()
+    check(await until(asking), "a clash met by a slow save still asks")
+    await page.locator(".nib-choice-button", { hasText: "Load theirs" }).click()
+    await until(() => page.evaluate(() => (window as any).__view.state.doc.toString() === "theirs"))
+    await debounced()
+    await settled()
+    const shown = await page.evaluate(() => (window as any).__view.state.doc.toString())
+    const onDisk = readFileSync(slowFile, "utf8")
+    check(
+      shown === "theirs" && onDisk === "theirs" && !(await asking()),
+      "and loading theirs gives up what was typed during it too",
+      JSON.stringify({ shown, onDisk }),
+    )
+  } finally {
+    clash.letGo()
+    await clash.done()
+  }
+} finally {
+  if (await asking()) await page.locator(".nib-choice-button", { hasText: "Keep mine" }).click()
+  if (existsSync(slowFile)) unlinkSync(slowFile)
+}
+
 // A reload drops nothing typed within the save debounce. By the keys, the
 // write comes first: it is held here, so a reload that did not wait for it
 // arrives to a file without the last word.

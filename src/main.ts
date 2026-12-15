@@ -118,21 +118,28 @@ let pending: { note: string; text: string } | null = null
  */
 let saving: string | null = null
 /**
- * Every write handed over so far, settled once all of them and any conflict
- * they raised are done. The debounce does not wait for a write under way, so
- * two can be in flight, and the older one can be the one that clashes.
+ * Every write asked for so far, settled once all of them and any conflict
+ * they raised are done.
+ *
+ * One at a time: a write says what the note looked like when last written, so
+ * one sent before the last had answered would find this window's own change
+ * on disk and ask whose to keep. The debounce does not wait, so typing on
+ * through a slow save does ask for the next one early.
  */
 let writing: Promise<void> = Promise.resolve()
 
 function flushSave(): Promise<void> {
   clearTimeout(saveTimer)
   saveTimer = undefined
-  const job = pending
-  if (!job) return Promise.resolve()
-  pending = null
-  const done = write(job)
-  writing = Promise.all([writing, done]).then(() => {})
-  return done
+  if (!pending) return Promise.resolve()
+  // Taken when its turn comes, not now: what is typed meanwhile goes with it,
+  // and until then `pending` says that the note has text disk does not.
+  writing = writing.then(() => {
+    const job = pending
+    pending = null
+    return job ? write(job) : undefined
+  })
+  return writing
 }
 
 async function write(job: { note: string; text: string }) {
@@ -182,6 +189,9 @@ async function resolveConflict(note: string, text: string) {
     const fresh = await loadNote(note)
     stamps.set(note, fresh.stamp)
     showEdited()
+    // Typed while the write that clashed was under way: part of what was just
+    // given up, and no longer stopped by the stamp.
+    if (pending?.note === note) pending = null
     if (note === currentNote) {
       states.delete(note)
       loadedNote = null

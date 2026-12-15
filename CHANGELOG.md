@@ -5,6 +5,12 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-12-15
+
+- Typing on while a save is slow to finish, as on a phone's storage, no
+  longer asks whether to keep your change or the one on disk when both are
+  yours. One save waits for the one before it.
+
 ## 2026-12-14
 
 - On Android, the bar with bold and the rest goes with the keyboard: back
