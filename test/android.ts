@@ -296,6 +296,10 @@ const startWaydroid = async () => {
   adb("shell", "input", "keyevent", "KEYCODE_BACK")
 }
 
+/** Which of the home-screen shortcuts `dumpsys shortcut` lists as opening this app, not a released nib beside it. */
+const ownShortcuts = (published: string) =>
+  ["today", "new", "search"].filter((word) => published.includes(`act=${NAMESPACE}.shortcut.${word} cmp=${ACTIVITY} `))
+
 const apk = process.env.NIB_APK ?? builtApk()
 await startWaydroid()
 
@@ -304,6 +308,18 @@ run([ADB, "-s", DEVICE, "install", "-r", apk], 600_000)
 // What an earlier run left in the app's data is not the change under test:
 // the app asks for storage once ever and remembers having asked, for one.
 adb("shell", "pm", "clear", PACKAGE)
+// Android takes the app's shortcuts away only once its other parts hear of
+// the clearing, which on a busy disk was seconds after `pm clear` was done:
+// a nib started by then lost the ones it had just published. So this waits
+// until that news is out and the old shortcuts, if any, are gone.
+// Neither wait ends the check: only the shortcut checks need them.
+const goOn = (error: Error) => console.log(`      ${error.message}`)
+try {
+  adb("shell", "am", "wait-for-broadcast-idle")
+} catch (error) {
+  goOn(error as Error)
+}
+await waitFor("the last run's shortcuts to go", 60, () => !ownShortcuts(adb("shell", "dumpsys", "shortcut")).length).catch(goOn)
 // Granted up front, as on the owner's phone: without it the app opens
 // Android's settings for it, and that, not nib, is what is in front.
 adb("shell", "appops", "set", PACKAGE, "MANAGE_EXTERNAL_STORAGE", "allow")
@@ -448,9 +464,7 @@ const offered = ["today", "new", "search"].filter((word) =>
 )
 check(offered.length === 3, "the launcher is offered three shortcuts", offered.join(", "))
 // A released nib can be installed beside this one, with shortcuts of its own.
-const own = ["today", "new", "search"].filter((word) =>
-  published.includes(`act=${NAMESPACE}.shortcut.${word} cmp=${ACTIVITY} `),
-)
+const own = ownShortcuts(published)
 check(own.length === 3, "and each opens this app, not a released nib", own.join(", "))
 
 const noteThere = () => Bun.spawnSync([ADB, "-s", DEVICE, "shell", "ls", NOTE]).exitCode === 0
