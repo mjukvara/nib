@@ -66,7 +66,7 @@ try {
       "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
   })
   const app = await phone.newPage()
-  const { until, settled, arrived, caretStill, listStill } = waitsOn(app)
+  const { until, settled, arrived, caretStill, listStill, frames } = waitsOn(app)
   app.on("pageerror", (e) => pageErrors.push(`android: ${e}`))
   await app.goto(`${APP_URL}#${encodeURIComponent(`${FORMAT}.md`)}`)
   await app.waitForSelector(".cm-content")
@@ -162,6 +162,15 @@ try {
 
   const firstLine = () => app.evaluate(() => (window as any).__view.state.doc.line(1).text)
   const editorFocused = () => app.evaluate(() => (window as any).__view.hasFocus)
+  /**
+   * Wait until CodeMirror has seen the note lose the cursor, or take it, which
+   * is when the bar hears of it. A focus before it has seen the blur never
+   * reaches the bar.
+   */
+  const focusSeen = (focused: boolean) =>
+    until(() =>
+      app.evaluate((want) => document.querySelector(".cm-editor")!.classList.contains("cm-focused") === want, focused),
+    )
   const keyBarBox = () =>
     app.locator("#keybar").evaluate((el) => {
       const box = el.getBoundingClientRect()
@@ -228,12 +237,13 @@ try {
     document.hasFocus = () => false
     ;(window as any).__view.contentDOM.dispatchEvent(new FocusEvent("blur"))
   })
-  await app.waitForTimeout(200)
+  await focusSeen(false)
   await app.evaluate(() => {
     delete (document as any).hasFocus
     ;(window as any).__view.contentDOM.dispatchEvent(new FocusEvent("focus"))
   })
-  await app.waitForTimeout(200)
+  await focusSeen(true)
+  await frames()
   check(
     (await app.locator("#keybar").isHidden()) && (await editorFocused()),
     "and stays away when nib is left and come back to",
@@ -247,9 +257,8 @@ try {
   )
   await app.evaluate(() => dispatchEvent(new CustomEvent("nib-keyboard", { detail: 0 })))
   await app.evaluate(() => (window as any).__view.contentDOM.blur())
-  // Until CodeMirror has seen the blur: the bar went with the keyboard
-  // already, and a focus before then would never reach it.
-  await until(() => app.evaluate(() => !document.querySelector(".cm-editor")!.classList.contains("cm-focused")))
+  // The bar went with the keyboard already, so it does not show the blur.
+  await focusSeen(false)
   await app.evaluate(() => (window as any).__view.focus())
   await until(async () => (await app.locator("#keybar").isVisible()) && (await keyBarBox()).bottom === 844)
   check(
@@ -403,7 +412,7 @@ try {
     // The bar went with the keyboard; the note taking the cursor again brings it back.
     view.contentDOM.blur()
   })
-  await until(() => app.evaluate(() => !document.querySelector(".cm-editor")!.classList.contains("cm-focused")))
+  await focusSeen(false)
   await app.evaluate(() => (window as any).__view.focus())
   await until(() => app.locator("#keybar").isVisible())
 
@@ -692,7 +701,7 @@ try {
     JSON.stringify(tileClose),
   )
   await app.locator(".nib-overview-done").tap()
-  await app.waitForTimeout(200)
+  await arrived(async () => (await app.locator(".nib-overview").count()) === 0)
   check((await app.locator(".nib-overview").count()) === 0, "Done puts it away")
   check(
     decodeURIComponent(app.url().split("#")[1] ?? "") === "TODO.md",
@@ -712,13 +721,12 @@ try {
   await counter.tap()
   await app.locator(".nib-overview").waitFor()
   await app.keyboard.press("Escape")
-  await app.waitForTimeout(200)
+  await until(async () => (await app.locator(".nib-overview").count()) === 0)
   check((await app.locator(".nib-overview").count()) === 0, "and Escape puts it away too")
 
   // Closing from the overview keeps it up, for the next one to close, as a
   // phone browser's does; closing the note showing included.
   await app.locator("#sidebar-toggle").click()
-  await app.waitForTimeout(400)
   await app.locator(".nib-tree-file", { hasText: "Abc" }).first().click()
   await arrived(() => hashOf(app) === "Abc.md")
   await counter.tap()
@@ -830,7 +838,6 @@ try {
   )
   await counter.tap()
   await app.locator(".nib-overview").waitFor()
-  await app.waitForTimeout(200)
   const reopened = (await tiles()).map((tile) => tile.title)
   const recentNow = (await recentTiles()).map((tile) => tile.title)
   check(
@@ -852,11 +859,11 @@ try {
     const box = (await tile.boundingBox())!
     const at = { pointerType: "touch", clientX: Math.round(box.x + 30), clientY: Math.round(box.y + 30), isPrimary: true }
     await tile.dispatchEvent("pointerdown", at)
-    await app.waitForTimeout(620)
+    await until(async () => (await app.locator(".nib-menu-item").count()) > 0)
     await tile.dispatchEvent("pointerup", at)
     // The tap the finger ends on, which is not a pick.
     await tile.locator(".nib-overview-open").dispatchEvent("click", { detail: 1 })
-    await app.waitForTimeout(200)
+    await frames()
   }
   await longPress()
   check(
@@ -866,7 +873,7 @@ try {
     JSON.stringify(await app.locator(".nib-menu-item").allTextContents()),
   )
   await app.locator(".nib-menu-item", { hasText: "Pin tab" }).tap()
-  await app.waitForTimeout(300)
+  await until(async () => (await app.locator(".nib-overview-tile.is-pinned").count()) === 1)
   check(
     (await app.locator(".nib-overview-tabs .nib-overview-tile.is-pinned .nib-pin").count()) === 1 &&
       (await app.locator(".nib-overview").count()) === 1,
@@ -875,10 +882,10 @@ try {
   await longPress()
   check((await app.locator(".nib-menu-item").allTextContents()).join(",") === "Unpin tab", "a pinned tile offers to unpin it")
   await app.locator(".nib-menu-item", { hasText: "Unpin tab" }).tap()
-  await app.waitForTimeout(300)
+  await until(async () => (await app.locator(".nib-overview-tile.is-pinned").count()) === 0)
   check((await app.locator(".nib-overview-tile.is-pinned").count()) === 0, "and unpinning takes the mark away")
   await app.locator(".nib-overview-done").tap()
-  await app.waitForTimeout(200)
+  await until(async () => (await app.locator(".nib-overview").count()) === 0)
 
   // A finger, not a pointer: every button along the top, on the keyboard
   // and in the tree is big enough to hit, and its icon big enough to see,
@@ -889,7 +896,7 @@ try {
     view.dispatch({ selection: { anchor: 0, head: 4 } })
     view.focus()
   })
-  await app.waitForTimeout(300)
+  await until(() => app.locator("#keybar").isVisible())
   const sizes = (selector: string) =>
     app.locator(selector).evaluateAll((els) =>
       els
@@ -940,13 +947,12 @@ try {
   check(below.title >= below.path, "and the note starts below the taller bars", JSON.stringify(below))
   await app.evaluate(() => (window as any).__view.contentDOM.blur())
   await app.locator("#sidebar-toggle").click()
-  await app.waitForTimeout(400)
+  await until(() => app.locator(".nib-tree-tool").first().isVisible())
   const tools = await sizes(".nib-tree-tool")
   check(tools.length === 3 && thumbSized(tools), "the tree's own buttons are too", show(tools))
   await app.locator("#sidebar-toggle").click()
-  await app.waitForTimeout(400)
+  await until(() => app.locator(".nib-tree-tool").first().isHidden())
   await app.evaluate(() => (window as any).__view.dispatch({ selection: { anchor: 0 } }))
-  await app.waitForTimeout(300)
   // Today's note is the third thing here that is a key everywhere else.
   // The note is the one showing already, since the overview's checks.
   check(
@@ -959,7 +965,7 @@ try {
     view.dispatch({ changes: { from: 0, insert: "x" }, userEvent: "input.type" })
     view.contentDOM.blur()
   })
-  await app.waitForTimeout(300)
+  await until(async () => !(await undoButton.isDisabled()))
   const undoBefore = !(await undoButton.isDisabled())
   await app.locator(`.nib-path-button[aria-label="Today's note"]`).click()
   await arrived(() => hashOf(app) === `Daily/${TODAY}.md`)
@@ -1279,6 +1285,7 @@ try {
     }
   })
   const app = await phone.newPage()
+  const { frames } = waitsOn(app)
   app.on("pageerror", (e) => pageErrors.push(`shortcuts: ${e}`))
   const picked = (word: string) =>
     app.evaluate((w) => {
@@ -1325,7 +1332,7 @@ try {
     "a shortcut closes the panel that was open",
   )
   await picked("new")
-  await app.waitForTimeout(200)
+  await frames()
   check((await app.locator(".nib-ask").count()) === 1, "and picking a new note twice asks once")
   await app.keyboard.press("Escape")
   await app.locator(".nib-ask").waitFor({ state: "detached", timeout: 3000 }).catch(() => {})
@@ -1337,7 +1344,7 @@ try {
     document.body.append(question)
   })
   await picked("search")
-  await app.waitForTimeout(200)
+  await frames()
   check((await app.locator(".nib-search").count()) === 0, "but a question that must be answered stays in front")
   await app.evaluate(() => document.querySelector(".nib-switcher-backdrop")?.remove())
 
@@ -1414,7 +1421,7 @@ try {
 
   await picked("no-such-shortcut")
   await app.evaluate(() => window.dispatchEvent(new Event("nib-shortcut")))
-  await app.waitForTimeout(200)
+  await frames()
   check(
     (await app.locator(".nib-switcher-backdrop").count()) === 0,
     "and a word it does not know, or nothing waiting, does nothing",
