@@ -22,7 +22,7 @@ import {
 } from "node:fs"
 import { createConnection } from "node:net"
 import { tmpdir } from "node:os"
-import { _android, type AndroidDevice, type Locator, type Page } from "playwright"
+import { _android, type AndroidDevice, type AndroidWebView, type Locator, type Page } from "playwright"
 import {
   composedKeyBar,
   pathBarAwayOnScroll,
@@ -109,6 +109,14 @@ const waitFor = async (what: string, seconds: number, ready: () => boolean | Pro
     if (await ready()) return
   throw new Error(`gave up waiting for ${what} after ${seconds}s`)
 }
+/** What `work` comes to, or an error once it has taken too long. */
+const within = <T>(what: string, seconds: number, work: Promise<T>) =>
+  Promise.race([
+    work,
+    sleep(seconds * 1000).then((): never => {
+      throw new Error(`gave up waiting for ${what} after ${seconds}s`)
+    }),
+  ])
 
 /** What this started, to be stopped on the way out, however that comes. */
 const started: { weston?: Bun.Subprocess; ui?: Bun.Subprocess; session?: boolean } = {}
@@ -347,16 +355,41 @@ adb("logcat", "-b", "crash", "-c")
 const launch = adb("shell", "am", "start", "-W", "-n", ACTIVITY)
 check(/Status: ok/.test(launch), "the activity starts", launch.trim().split("\n").join("; "))
 
+/** Waydroid as Playwright drives it, if it finds it. */
+const connected = () =>
+  within(
+    "Playwright to find Waydroid's device",
+    30,
+    _android.devices({ omitDriverInstall: true }).then((all) => all.find((d) => d.serial() === DEVICE)),
+  )
+let device: AndroidDevice | undefined
+/** Lets go of the device, which may not answer either. */
+const disconnect = () => within("Playwright to let go of the device", 10, device?.close() ?? Promise.resolve()).catch(() => {})
 /**
  * nib's page, once the front end has drawn in it, over DevTools as Playwright
  * drives the browser checks. Not the page of process `gone`: Playwright keeps
  * a WebView until it sees its socket go, so straight after a force-stop it
  * would still hand back the dead one.
+ *
+ * Attaching takes a second or two, but now and then gets no answer, and
+ * Playwright sets no limit of its own: a check once stood there for eight
+ * minutes. So it is tried once more, on a new connection to the device, since
+ * the old one would hand back the same attempt.
  */
-const nibsPage = async (device: AndroidDevice, gone = -1) => {
-  const ours = () => device.webViews().find((view) => view.pkg() === PACKAGE && view.pid() !== gone)
-  await waitFor("nib's WebView", 60, () => ours() !== undefined)
-  const page = await ours()!.page()
+const nibsPage = async (gone = -1) => {
+  const ours = () => device?.webViews().find((view) => view.pkg() === PACKAGE && view.pid() !== gone)
+  const webView = async () => {
+    await waitFor("nib's WebView", 60, () => ours() !== undefined)
+    return ours()!
+  }
+  const attach = (view: AndroidWebView) => within("nib's WebView to let Playwright attach", 20, view.page())
+  // A WebView that never shows up is not waited for twice: only the attach is.
+  const page = await attach(await webView()).catch(async (error: Error) => {
+    console.log(`      ${error.message.split("\n")[0]}, so trying once more`)
+    await disconnect()
+    device = await connected()
+    return attach(await webView())
+  })
   await page.locator('.nib-path-button[aria-label="Open a note"]').waitFor({ timeout: 60_000 })
   return page
 }
@@ -366,9 +399,9 @@ const failed = (error: Error) => void (why = error.message.split("\n")[0])
 
 // A crash after a clean start comes while the front end loads, so all of what
 // follows is asked once it has drawn.
-const device = (await _android.devices({ omitDriverInstall: true })).find((d) => d.serial() === DEVICE)
+device = await connected()
 check(device !== undefined, "Playwright finds Waydroid's device", DEVICE)
-const first = device && (await nibsPage(device).catch(failed))
+const first = device && (await nibsPage().catch(failed))
 check(!!first, "the editor has drawn", why)
 
 const resumed = adb("shell", "dumpsys", "activity", "activities")
@@ -448,7 +481,7 @@ adb("shell", "am", "force-stop", PACKAGE)
 adb(
   "shell", "am", "start", "-W", "-f", "0x10100000", "-n", ACTIVITY, "-a", `${NAMESPACE}.shortcut.new`,
 )
-const reopened = device && (await nibsPage(device, coldStarted).catch(failed))
+const reopened = device && (await nibsPage(coldStarted).catch(failed))
 // nib asks after a shortcut once the note it starts on is there, which the
 // status line names. Nothing says that it found none, so this gives it a
 // second more to ask for a name.
@@ -476,9 +509,9 @@ let todaysFile = NOTE
 adb(...pinned(`${BEFORE}.md`))
 await shows(reopened, (page) => page.locator(".cm-line", { hasText: "SHOWN BEFORE" }))
 /** nib's page, as `nibsPage` gives it, once the typed note has opened in it. */
-const openTyped = async (device: AndroidDevice, gone = -1) => {
+const openTyped = async (gone = -1) => {
   adb(...pinned(`${TYPED}.md`))
-  const page = await nibsPage(device, gone)
+  const page = await nibsPage(gone)
   await page.locator(".cm-line", { hasText: "first line" }).waitFor({ timeout: 20_000 })
   return { page }
 }
@@ -822,7 +855,7 @@ process.prependListener("exit", () => {
 })
 try {
   if (device) {
-    const opened = await openTyped(device).catch(failed)
+    const opened = await openTyped().catch(failed)
     check(!!opened, "and attaches to nib's page, with a note open in it", why)
     if (opened) {
       const { page } = opened
@@ -845,7 +878,7 @@ try {
     // pass for the new one, and fail this check for the wrong reason.
     const stopped = Number(pid())
     adb("shell", "am", "force-stop", PACKAGE)
-    const again = await openTyped(device, stopped).catch(failed)
+    const again = await openTyped(stopped).catch(failed)
     const lines = (await again?.page.locator(".cm-line").allInnerTexts()) ?? []
     check(lines.join("\n") === `first line\n${TYPING}`, "and is in the note when nib starts again", again ? lines.join(" / ") : why)
     if (again) {
@@ -925,7 +958,7 @@ try {
     }
   }
 } finally {
-  await device?.close()
+  await disconnect()
   removeTestNotes()
 }
 
