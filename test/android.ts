@@ -515,9 +515,11 @@ adb(
 )
 const reopened = device && (await nibsPage().catch(failed))
 // nib asks after a shortcut once the note it starts on is there, which the
-// status line names. Nothing says that it found none, so this gives it a
-// second more to ask for a name.
-const startNote = await shows(reopened, (page) => page.locator("#status", { hasText: /\.md( \(new\))?$/ }))
+// path bar names. Not the status line, which names it too: a freeze is said
+// there as well, over the note's name, and a start on a busy machine can be
+// one. Nothing says that nib found no shortcut, so this gives it a second more
+// to ask for a name.
+const startNote = await shows(reopened, (page) => page.locator("#note-path .nib-crumb.is-current"))
 await sleep(1000)
 check(
   !!reopened && startNote && (await newNoteAsked(reopened).count()) === 0,
