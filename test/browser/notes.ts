@@ -27,7 +27,10 @@ import {
   settled,
   indexed,
   arrived,
+  noteOpen,
+  caretStill,
   hashNow,
+  docNow,
   activeTitle,
   textOf,
   pastes,
@@ -36,6 +39,24 @@ import {
   clearDaily,
   finish,
 } from "./setup.ts"
+
+/**
+ * Wait for `n` frames to be drawn: for a check that something does not happen
+ * in the frames after an event, such as a scroll that should have stopped.
+ */
+const frames = (n = 3) =>
+  page.evaluate(
+    (n) =>
+      new Promise<void>((done) => {
+        const next = (left: number) => (left ? requestAnimationFrame(() => next(left - 1)) : done())
+        next(n)
+      }),
+    n,
+  )
+/** What has the keyboard, by its class. */
+const focusedClass = () => page.evaluate(() => document.activeElement?.className ?? "")
+/** Wait until the question Mod-N asks has the keyboard. */
+const askOpen = () => until(async () => (await focusedClass()) === "nib-ask-field")
 
 // The backlinks section is there even with nothing in it, or nobody finds it.
 check(
@@ -48,7 +69,7 @@ check(
 // Search across the vault, and a hit that opens the note at its line.
 await page.locator(".cm-content").click()
 await page.keyboard.press("Control+Shift+f")
-await page.waitForTimeout(300)
+await until(() => page.evaluate(() => !!document.activeElement?.closest(".nib-search")))
 check(await page.locator(".nib-search").isVisible(), "mod-shift-f opens search")
 await page.keyboard.type("ripgrep")
 // Results come after a debounce, so a pause while typing can show a part of the word first.
@@ -64,16 +85,17 @@ check(
 const searchHits = page.locator(".nib-search-hit")
 if (hits > 1) {
   await searchHits.nth(0).hover()
-  await page.waitForTimeout(150)
   await page.keyboard.press("ArrowDown")
-  await page.waitForTimeout(400)
+  await until(async () => (await textOf(".nib-search-hit.is-active")) === (await searchHits.nth(1).textContent()))
+  // Then a few frames, in which a pointer that took the highlight back would.
+  await frames()
   check(
     (await page.locator(".nib-search-hit.is-active").textContent()) === (await searchHits.nth(1).textContent()),
     "a resting pointer leaves the search highlight to the keyboard",
   )
   const box = (await searchHits.nth(0).boundingBox())!
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2 + 2, { steps: 2 })
-  await page.waitForTimeout(150)
+  await until(async () => (await textOf(".nib-search-hit.is-active")) === (await searchHits.nth(0).textContent()))
   check(
     (await page.locator(".nib-search-hit.is-active").textContent()) === (await searchHits.nth(0).textContent()),
     "moving the pointer onto a search hit highlights it",
@@ -105,7 +127,7 @@ try {
   await openSwitcher()
   await page.keyboard.type(LINKER)
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(400)
+  await noteOpen(`${LINKER}.md`)
   await page.keyboard.type("points at [[TODO]] from here")
   await settled()
   check(existsSync(linkerFile), "the linking note was written")
@@ -231,7 +253,17 @@ const scrolledTo = await page.evaluate(() => window.scrollY || (window as any)._
 
 await page.reload({ waitUntil: "networkidle" })
 await page.waitForSelector(".cm-content")
-await page.waitForTimeout(900)
+// The cursor put back and the note scrolled, then the scroll settled.
+await until(() =>
+  page.evaluate(
+    (marker) => {
+      const view = (window as any).__view
+      return view.state.selection.main.head === marker && (window.scrollY || view.scrollDOM.scrollTop) > 0
+    },
+    marker,
+  ),
+)
+await caretStill()
 const after = await page.evaluate(() => {
   const view = (window as any).__view
   return {
@@ -276,7 +308,7 @@ try {
   const marked = () => page.locator(".nib-autoscroll").count()
   const top = async () => {
     await page.evaluate(() => (document.scrollingElement!.scrollTop = 0))
-    await page.waitForTimeout(100)
+    await frames(1)
   }
   // Somewhere on the bare page beside the column, halfway down the window.
   const margin = await page.evaluate(() => {
@@ -301,9 +333,9 @@ try {
     const dragged = await scrollY()
     check(dragged > 100, "and moving below it scrolls the note down", `${dragged}px`)
     await page.mouse.up({ button: "middle" })
-    await page.waitForTimeout(100)
+    await until(async () => (await marked()) === 0)
     const released = await scrollY()
-    await page.waitForTimeout(300)
+    await frames(5)
     check((await marked()) === 0, "letting go after moving ends it")
     check((await scrollY()) === released, "and the note stops", `${released} then ${await scrollY()}`)
 
@@ -311,7 +343,7 @@ try {
     await top()
     await page.mouse.move(margin.x, margin.y)
     await page.mouse.click(margin.x, margin.y, { button: "middle" })
-    await page.waitForTimeout(100)
+    await until(async () => (await marked()) === 1)
     check((await marked()) === 1, "a middle click in the margin keeps it on")
     await page.mouse.move(margin.x, margin.y + 150, { steps: 5 })
     await until(async () => (await scrollY()) > 100)
@@ -323,9 +355,9 @@ try {
     await until(async () => (await scrollY()) < down)
     check((await scrollY()) < down, "and back up with it above", `${down} then ${await scrollY()}`)
     await page.keyboard.press("Escape")
-    await page.waitForTimeout(100)
+    await until(async () => (await marked()) === 0)
     const escaped = await scrollY()
-    await page.waitForTimeout(300)
+    await frames(5)
     check((await marked()) === 0, "Escape ends it")
     check((await scrollY()) === escaped, "and the note stops", `${escaped} then ${await scrollY()}`)
 
@@ -338,20 +370,24 @@ try {
     await page.waitForTimeout(1000)
     const slow = await scrollY()
     await page.keyboard.press("Escape")
-    await page.waitForTimeout(100)
+    await until(async () => (await marked()) === 0)
     check(slow >= 8 && slow < 50, "a pointer just past the still zone scrolls slowly", `${slow}px in a second`)
 
     // The press that ends it does nothing else: the caret stays put.
     await top()
     const caret = await page.evaluate(() => (window as any).__view.state.selection.main.head)
     await page.mouse.click(margin.x, margin.y, { button: "middle" })
-    await page.waitForTimeout(100)
+    await until(async () => (await marked()) === 1)
+    // The press that ends it is listened for from a timer the starting press
+    // sets, and Chromium runs input before timers: wait for one set after it.
+    await page.evaluate(() => new Promise((done) => setTimeout(done)))
     const line = await page.evaluate(() => {
       const box = document.querySelectorAll<HTMLElement>(".cm-line")[3]?.getBoundingClientRect()
       return box ? { x: box.left + 30, y: box.top + box.height / 2 } : null
     })
     if (line) await page.mouse.click(line.x, line.y)
-    await page.waitForTimeout(200)
+    await until(async () => (await marked()) === 0)
+    await frames()
     check((await marked()) === 0, "a click ends it")
     const caretAfter = await page.evaluate(() => (window as any).__view.state.selection.main.head)
     check(line !== null && caretAfter === caret, "and does not move the caret", `${caret} then ${caretAfter}`)
@@ -371,7 +407,8 @@ try {
   })
   const pastesBeforeText = await pastes()
   if (inText) await page.mouse.click(inText.x, inText.y, { button: "middle" })
-  await page.waitForTimeout(200)
+  await until(async () => (await pastes()) > pastesBeforeText)
+  await frames()
   check(inText !== null && (await marked()) === 0, "a middle click in the text starts no autoscroll")
   check((await pastes()) === pastesBeforeText + 1, "and pastes", `${(await pastes()) - pastesBeforeText} pastes`)
 } finally {
@@ -393,7 +430,7 @@ try {
   await openSwitcher()
   await page.keyboard.type(MARGIN)
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(500)
+  await noteOpen(`${MARGIN}.md`)
   await page.keyboard.type("first line\nsecond line\nthird line")
   await settled()
 
@@ -412,7 +449,12 @@ try {
     view.contentDOM.blur()
   })
   await page.mouse.click(box.left + 60, box.bottom + 120)
-  await page.waitForTimeout(200)
+  await until(() =>
+    page.evaluate(() => {
+      const view = (window as any).__view
+      return view.hasFocus && view.state.selection.main.head === view.state.doc.length
+    }),
+  )
   const below = await page.evaluate(() => {
     const view = (window as any).__view
     return {
@@ -429,7 +471,12 @@ try {
     () => (window as any).__view.coordsAtPos((window as any).__view.state.doc.line(2).from).top + 6,
   )
   await page.mouse.click(box.left - 12, secondLineY)
-  await page.waitForTimeout(200)
+  await until(() =>
+    page.evaluate(() => {
+      const view = (window as any).__view
+      return view.state.selection.main.head === view.state.doc.line(2).from
+    }),
+  )
   const beside = await page.evaluate(() => {
     const view = (window as any).__view
     return { head: view.state.selection.main.head, want: view.state.doc.line(2).from }
@@ -438,7 +485,7 @@ try {
 
   // The title is not margin: it has its own idea of what a click means.
   await page.locator("#note-title").click()
-  await page.waitForTimeout(200)
+  await until(() => page.evaluate(() => document.activeElement?.id === "note-title"))
   check(
     await page.evaluate(() => document.activeElement?.id === "note-title"),
     "clicking the title still puts the cursor there",
@@ -453,7 +500,7 @@ const MADE = "browser-check-made"
 const madeFile = `${VAULT}/${MADE}.md`
 try {
   await page.keyboard.press("Control+n")
-  await page.waitForTimeout(300)
+  await askOpen()
   check(await page.locator(".nib-ask-field").isVisible(), "Mod-N asks for a name")
 
   await page.keyboard.type(MADE)
@@ -469,9 +516,10 @@ try {
 
   // Dismissing leaves nothing behind.
   await page.keyboard.press("Control+n")
-  await page.waitForTimeout(300)
+  await askOpen()
   await page.keyboard.press("Escape")
-  await page.waitForTimeout(300)
+  await until(async () => !(await page.locator(".nib-ask-field").isVisible()))
+  await settled()
   check(
     !(await page.locator(".nib-ask-field").isVisible()),
     "Escape drops the question without writing anything",
@@ -492,7 +540,7 @@ try {
   await settled()
 
   await page.keyboard.press("Control+n")
-  await page.waitForTimeout(300)
+  await askOpen()
   const asked = await page.locator(".nib-confirm-text").textContent()
   check(asked === `New note in ${MADE_DIR}`, "Mod-N offers the folder being worked in", String(asked))
 
@@ -505,7 +553,7 @@ try {
   // A single note shows no strip at all, so the check is what the strip says
   // rather than how much longer it got.
   await page.keyboard.press("Control+n")
-  await page.waitForTimeout(300)
+  await askOpen()
   await page.keyboard.type("third")
   await page.keyboard.press("Control+Enter")
   await settled()
@@ -521,11 +569,11 @@ try {
   // The folder is a button: from the keyboard, Shift-Tab and Enter open the
   // palette, and Escape there asks again in the same folder, the name kept.
   await page.keyboard.press("Control+n")
-  await page.waitForTimeout(300)
+  await askOpen()
   await page.keyboard.type(MADE_ROOT)
   await page.keyboard.press("Shift+Tab")
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(300)
+  await until(async () => (await page.locator(".nib-switcher-item").count()) > 0)
   const offered = await page.locator(".nib-switcher-item").allTextContents()
   check(
     offered[0] === MADE_DIR && offered.includes("/") && !(await page.locator(".nib-ask").count()),
@@ -533,7 +581,7 @@ try {
     JSON.stringify(offered.slice(0, 3)),
   )
   await page.keyboard.press("Escape")
-  await page.waitForTimeout(300)
+  await askOpen()
   check(
     (await page.locator(".nib-ask .nib-confirm-text").textContent()) === `New note in ${MADE_DIR}` &&
       (await page.locator(".nib-ask-field").inputValue()) === MADE_ROOT &&
@@ -543,9 +591,8 @@ try {
 
   // Picking the root puts the note there, not beside the one showing.
   await page.locator(".nib-ask-where").click()
-  await page.waitForTimeout(300)
   await page.locator(".nib-switcher-item", { hasText: /^\/$/ }).click()
-  await page.waitForTimeout(300)
+  await askOpen()
   await page.keyboard.type("!")
   check(
     (await page.locator(".nib-ask-field").inputValue()) === `${MADE_ROOT}!`,
@@ -737,7 +784,7 @@ try {
   // that over the change that just arrived.
   await page.locator(".cm-content").click()
   await page.keyboard.press("Control+z")
-  await page.waitForTimeout(400)
+  await settled()
   check(
     (await page.evaluate(() => (window as any).__view.state.doc.toString())) ===
       "changed by something else\nand a second line\n",
@@ -817,7 +864,8 @@ try {
     await page.keyboard.press("Enter")
     await page.waitForFunction((hash) => location.hash === hash, `#${encodeURIComponent(`${note}.md`)}`)
   }
-  await page.waitForTimeout(1500)
+  // Until the last one is shown, and what it set off has gone out.
+  await noteOpen("TODO.md")
   page.off("request", countOpens)
   check(opens.walks.length === 0, "opening a note or the palette does not read the vault", JSON.stringify(opens.walks))
   check(
@@ -903,9 +951,8 @@ try {
 
   // Its notes are in the index too, which is what the tree draws from.
   await dirRow.click()
-  await page.waitForTimeout(300)
   await page.locator(".nib-tree-dir", { hasText: "inner" }).first().click()
-  await page.waitForTimeout(300)
+  await until(() => page.locator(".nib-tree-file", { hasText: "dropped" }).first().isVisible())
   check(
     await page.locator(".nib-tree-file", { hasText: "dropped" }).first().isVisible(),
     "and a note dropped into it is listed under it",
@@ -941,13 +988,8 @@ try {
 // the same case, and the one CI met, but it cannot be timed from here.
 const LOCKED = `${VAULT}/browser-check-locked`
 const afterLocked = ["browser-check-beside-locked", "browser-check-after-locked"]
-const treeHasSoon = async (name: string) => {
-  for (let tries = 0; tries < 25; tries++) {
-    if ((await page.locator(".nib-tree-file").allTextContents()).includes(name)) return true
-    await page.waitForTimeout(200)
-  }
-  return false
-}
+const treeHasSoon = (name: string) =>
+  until(async () => (await page.locator(".nib-tree-file").allTextContents()).includes(name))
 try {
   mkdirSync(LOCKED)
   writeFileSync(`${LOCKED}/inside.md`, "# inside\n")
@@ -1024,7 +1066,8 @@ try {
   await page.keyboard.press("Enter")
   await settled()
   await page.keyboard.type("one")
-  await page.waitForTimeout(1300)
+  await diskHolds(raceFile, "one")
+  await settled()
 
   // Any change in the vault makes the app read its open notes again.
   raceRead = holdNextRead(RACE)
@@ -1083,8 +1126,9 @@ try {
       { timeout: 5000 },
     )
     .then(() => true, () => false)
-  // A moment more for anything that would still take the cursor.
-  await page.waitForTimeout(300)
+  // And for anything that would still take the cursor.
+  await settled()
+  await frames()
   const title = await page.evaluate(() => {
     const field = document.getElementById("note-title") as HTMLInputElement | null
     return { focused: document.activeElement === field, value: field?.value ?? "" }
@@ -1122,9 +1166,12 @@ try {
   await openSwitcher()
   await page.keyboard.type(ARRIVED)
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(900)
+  // Not settled(): the held read is a call under way until it is let go.
+  await until(async () => hashNow() === `${ARRIVED}.md` && (await docNow()) === "arrived at\n")
   leftRead.release()
-  await page.waitForTimeout(1500)
+  // Answered, and whatever the answer set off.
+  await settled()
+  await frames()
 
   check(
     (await page.evaluate(() => (window as any).__view.state.doc.toString())) === "arrived at\n",
@@ -1222,10 +1269,11 @@ try {
   // Hidden tree, so that clicking a folder has to bring it back as well.
   if (await page.locator("#sidebar").isVisible()) {
     await page.keyboard.press("Control+Shift+b")
-    await page.waitForTimeout(300)
+    await until(async () => !(await page.locator("#sidebar").isVisible()))
   }
   await page.locator("#note-path .nib-crumb", { hasText: CRUMB_DIR }).first().click()
-  await page.waitForTimeout(400)
+  await until(async () => (await page.locator(".nib-tree-dir.is-revealed").count()) === 1)
+  await settled()
 
   check(await page.locator("#sidebar").isVisible(), "clicking a folder shows the tree")
   check(
@@ -1366,6 +1414,11 @@ try {
   await settled()
 }
 
+/** Wait until the find panel is up with the cursor in it, or gone. */
+const findOpen = () =>
+  until(() => page.evaluate(() => !!document.activeElement?.closest(".nib-find")))
+const findShut = () => until(async () => (await page.locator(".nib-find").count()) === 0)
+
 // Find within the note, on the key every editor uses for it. The editor
 // renders the viewport and nothing else, so the browser's own find is no
 // substitute and this is what there is.
@@ -1376,7 +1429,7 @@ try {
     view.focus()
   })
   await page.keyboard.press("Control+f")
-  await page.waitForTimeout(200)
+  await findOpen()
   check((await page.locator(".nib-find").count()) === 1, "ctrl-f opens the find panel")
   check(
     await page.evaluate(() => document.activeElement?.className.includes("nib-find-field")),
@@ -1384,7 +1437,7 @@ try {
   )
 
   await page.keyboard.type("vault")
-  await page.waitForTimeout(250)
+  await until(async () => /^1 of /.test((await textOf(".nib-find-count")) ?? ""))
   const hits = await page.locator(".cm-searchMatch").count()
   check(hits > 0, "typing highlights the matches in view", `${hits} drawn`)
   check(
@@ -1398,12 +1451,12 @@ try {
     page.evaluate(() => (window as any).__view.state.selection.main.from as number)
   const wasAt = await selectedAt()
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(200)
+  await until(async () => /^2 of /.test((await textOf(".nib-find-count")) ?? ""))
   const second = (await page.locator(".nib-find-count").textContent()) ?? ""
   check(/^2 of \d+/.test(second) && (await selectedAt()) > wasAt, "enter goes to the next", second)
 
   await page.keyboard.press("Shift+Enter")
-  await page.waitForTimeout(200)
+  await until(async () => (await textOf(".nib-find-count")) === first)
   check(
     (await page.locator(".nib-find-count").textContent()) === first &&
       (await selectedAt()) === wasAt,
@@ -1413,7 +1466,7 @@ try {
   // A word already picked out is what was meant to be searched for, so
   // opening the panel starts from it rather than asking for it again.
   await page.keyboard.press("Escape")
-  await page.waitForTimeout(150)
+  await findShut()
   await page.evaluate(() => {
     const view = (window as any).__view
     const at = view.state.doc.toString().indexOf("roadmap")
@@ -1421,14 +1474,14 @@ try {
     view.focus()
   })
   await page.keyboard.press("Control+f")
-  await page.waitForTimeout(200)
+  await findOpen()
   check(
     (await page.locator(".nib-find-field").inputValue()) === "roadmap",
     "a selection starts the search",
   )
 
   await page.keyboard.press("Escape")
-  await page.waitForTimeout(200)
+  await findShut()
   check((await page.locator(".nib-find").count()) === 0, "escape closes the panel")
   check(
     await page.evaluate(() => (window as any).__view.hasFocus),
@@ -1457,16 +1510,16 @@ try {
     view.focus()
   })
   await page.keyboard.press("Control+f")
-  await page.waitForTimeout(200)
+  await findOpen()
   check(
     (await page.locator(".nib-replace-row").isHidden()) === true,
     "mod-f leaves the replace row out",
   )
   await page.keyboard.press("Escape")
-  await page.waitForTimeout(150)
+  await findShut()
 
   await page.keyboard.press("Control+h")
-  await page.waitForTimeout(200)
+  await findOpen()
   check(
     (await page.locator(".nib-replace-row").isVisible()) === true,
     "mod-h opens find with the replace row",
@@ -1490,10 +1543,10 @@ try {
   )
 
   await page.keyboard.type("vault")
-  await page.waitForTimeout(250)
+  await until(async () => (await countText()).startsWith("1 of "))
   check((await countText()).startsWith("1 of "), "typing finds as before", await countText())
   await page.keyboard.press("Control+h")
-  await page.waitForTimeout(200)
+  await until(async () => (await focused()).includes("nib-replace-field"))
   check(
     (await focused()).includes("nib-replace-field"),
     "mod-h again, with something found, goes to the replacement",
@@ -1507,7 +1560,7 @@ try {
     })
   const on = await selection()
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(200)
+  await until(async () => (await docText()) !== original)
   const once = await docText()
   check(
     once.slice(on.from, on.from + "tresor".length) === "tresor" &&
@@ -1528,7 +1581,7 @@ try {
 
   // Shift-Enter goes back, as in the find field, and replaces nothing.
   await page.keyboard.press("Shift+Enter")
-  await page.waitForTimeout(200)
+  await until(async () => (await selection()).from !== next.from)
   const back = await selection()
   check(
     (await docText()) === once &&
@@ -1545,12 +1598,12 @@ try {
     view.dispatch({ selection: { anchor: 0 } })
   })
   await page.locator(".nib-find-button", { hasText: /^Replace$/ }).click()
-  await page.waitForTimeout(200)
+  await until(async () => (await selection()).from > 0)
   check((await docText()) === once, "replace off a match only moves to one")
 
   await page.locator(".nib-replace-field").focus()
   await page.keyboard.press("Control+Enter")
-  await page.waitForTimeout(200)
+  await until(async () => !/vault/i.test(await docText()))
   const all = await docText()
   check(
     (all.match(/vault/gi) ?? []).length === 0 &&
@@ -1560,7 +1613,7 @@ try {
   check((await countText()) === "no matches", "and the count says so", await countText())
 
   await page.locator(".nib-find-toggle").click()
-  await page.waitForTimeout(150)
+  await until(() => page.locator(".nib-replace-row").isHidden())
   check(
     (await page.locator(".nib-replace-row").isHidden()) === true &&
       (await focused()).includes("nib-find-field"),
@@ -1568,12 +1621,12 @@ try {
   )
 
   await page.keyboard.press("Escape")
-  await page.waitForTimeout(150)
+  await findShut()
   await page.keyboard.press("Control+z")
-  await page.waitForTimeout(150)
+  await until(async () => (await docText()) === once)
   check((await docText()) === once, "one undo takes back replacing them all")
   await page.keyboard.press("Control+z")
-  await page.waitForTimeout(150)
+  await until(async () => (await docText()) === original)
   check((await docText()) === original, "and one more the first replacement")
   check(await diskHolds(ROADMAP, original, 5000), "and the note is saved as it was")
 
@@ -1594,19 +1647,19 @@ try {
     })
   await selectVault(0)
   await page.keyboard.press("Control+h")
-  await page.waitForTimeout(200)
+  await findOpen()
   check((await replacement()) === "", "a new panel starts with no replacement", await replacement())
   await page.keyboard.type("tresor")
   await selectVault(1)
   await page.keyboard.press("Control+h")
-  await page.waitForTimeout(200)
+  await until(async () => (await focused()).includes("nib-replace-field"))
   check(
     (await replacement()) === "tresor" && (await focused()).includes("nib-replace-field"),
     "an open panel keeps its replacement for the next selection",
     await replacement(),
   )
   await page.keyboard.press("Enter")
-  await page.waitForTimeout(200)
+  await until(async () => (await docText()) !== original)
   const reseeded = await docText()
   check(
     (reseeded.match(/vault/gi) ?? []).length === vaults - 1 &&
@@ -1614,9 +1667,9 @@ try {
     "and replaces with it",
   )
   await page.keyboard.press("Escape")
-  await page.waitForTimeout(150)
+  await findShut()
   await page.keyboard.press("Control+z")
-  await page.waitForTimeout(150)
+  await until(async () => (await docText()) === original)
   check((await docText()) === original, "one undo puts that back")
   check(await diskHolds(ROADMAP, original, 5000), "and the note is saved as it was again")
 
@@ -1628,17 +1681,18 @@ try {
     view.focus()
   })
   await page.keyboard.press("Control+h")
-  await page.waitForTimeout(200)
+  await findOpen()
   await page.locator(".nib-replace-field").focus()
   await page.keyboard.press("Enter")
   await page.keyboard.press("Control+Enter")
-  await page.waitForTimeout(200)
+  // Keys are handled before the press returns; a replacement would show by now.
+  await frames()
   check(
     (await docText()) === original,
     "a panel opened again replaces nothing it does not show",
   )
   await page.keyboard.press("Escape")
-  await page.waitForTimeout(150)
+  await findShut()
 }
 
 // A phone-shaped window. The tree cannot take a third of the screen there,
@@ -1652,7 +1706,7 @@ try {
   await page.evaluate(() => localStorage.removeItem("md:sidebar:visible"))
   await page.reload()
   await page.waitForSelector(".cm-content")
-  await page.waitForTimeout(900)
+  await settled()
 
   check(!(await page.locator("#sidebar").isVisible()), "the tree starts closed on a narrow screen")
   // Known but not shown: the note is on disk, so only the narrow screen
@@ -1670,7 +1724,7 @@ try {
   )
 
   await page.locator("#sidebar-toggle").click()
-  await page.waitForTimeout(400)
+  await until(() => page.locator("#sidebar").isVisible())
   const drawer = await page.locator("#sidebar").boundingBox()
   check(await page.locator("#sidebar").isVisible(), "the button still opens it")
   check(
@@ -1711,7 +1765,8 @@ try {
   const rowBox = await row.boundingBox()
   const at = { pointerType: "touch", clientX: Math.round((rowBox?.x ?? 0) + 20), clientY: Math.round((rowBox?.y ?? 0) + 10), isPrimary: true }
   await row.dispatchEvent("pointerdown", at)
-  await page.waitForTimeout(620)
+  // Held until the menu comes, half a second on.
+  await until(() => page.locator(".nib-menu").isVisible())
   await row.dispatchEvent("pointerup", at)
   check(await page.locator(".nib-menu").isVisible(), "a long press on a note opens its menu")
   check(
@@ -1724,13 +1779,13 @@ try {
   // what makes it that tap rather than a keyboard's activation, which has no
   // press of its own and is allowed through.
   await page.locator(".nib-menu-item").first().dispatchEvent("click", { detail: 1 })
-  await page.waitForTimeout(150)
+  await frames()
   check(
     await page.locator(".nib-menu").isVisible(),
     "and the tap that opened it does not choose from it",
   )
   await page.keyboard.press("Escape")
-  await page.waitForTimeout(200)
+  await until(async () => !(await page.locator(".nib-menu").isVisible()))
 
   // A finger that moves is scrolling the tree.
   await row.dispatchEvent("pointerdown", at)
@@ -1741,7 +1796,7 @@ try {
   await row.dispatchEvent("pointerup", { ...at, clientY: at.clientY + 40 })
 
   await page.locator(".nib-tree-file", { hasText: "Abc" }).first().click()
-  await page.waitForTimeout(700)
+  await arrived(async () => hashNow() === "Abc.md" && !(await page.locator("#sidebar").isVisible()))
   check(
     !(await page.locator("#sidebar").isVisible()),
     "and picking a note closes it, since it was covering the note",
@@ -1754,12 +1809,12 @@ try {
 
   // Touching the note is the end of whatever the tree was opened for.
   await page.locator("#sidebar-toggle").click()
-  await page.waitForTimeout(400)
+  await until(() => page.locator("#sidebar").isVisible())
   const opened = await page.locator("#sidebar").isVisible()
   // A click rather than a tap: the suite's browser has no touch, and what
   // is being checked is the rule -- the note taking focus -- not the finger.
   await page.mouse.click(360, 500)
-  await page.waitForTimeout(600)
+  await until(async () => !(await page.locator("#sidebar").isVisible()))
   check(
     opened && !(await page.locator("#sidebar").isVisible()),
     "touching the note closes the drawer over it",
@@ -1770,12 +1825,12 @@ try {
   // so one is given by hand, as the variable everything else reads it from.
   await page.goto(`${APP_URL}#TODO.md`)
   await page.waitForSelector(".cm-content")
-  await page.waitForTimeout(700)
+  await arrived(() => hashNow() === "TODO.md")
   await page.evaluate(() => {
     document.documentElement.style.setProperty("--inset-top", "24px")
     window.scrollTo(0, 600)
   })
-  await page.waitForTimeout(300)
+  await frames()
   const behindStatus = await page.evaluate(() => ({
     scrolled: window.scrollY,
     note: !!document.elementFromPoint(200, 12)?.closest("#app"),
@@ -1788,7 +1843,7 @@ try {
     document.documentElement.style.removeProperty("--inset-top")
     window.scrollTo(0, 0)
   })
-  await page.waitForTimeout(200)
+  await frames()
   check(
     !!(await page.evaluate(() => document.elementFromPoint(200, 2)?.closest("#tabs"))),
     "with no inset, the tabs are at the very top",
@@ -2095,7 +2150,7 @@ try {
     check(editedShown, "the note for tag suggestions shows", page.url())
     // The vault's tags are read after the note shows; the list waits for none.
     await page.waitForResponse((r) => new URL(r.url()).pathname === "/api/links", { timeout: 5000 }).catch(() => {})
-    await page.waitForTimeout(300)
+    await settled()
 
     await typeAtEnd("filed", " #sg")
     await page.locator(".cm-tooltip-autocomplete").waitFor({ timeout: 3000 }).catch(() => {})
@@ -2109,17 +2164,17 @@ try {
     check(details[0] === "4 notes" && details[4] === "1 note", "each with the number of notes that use it", JSON.stringify(details))
 
     await page.keyboard.type("m")
-    await page.waitForTimeout(300)
+    await until(async () => JSON.stringify(await labels()) === JSON.stringify(["sgmid"]))
     check(JSON.stringify(await labels()) === JSON.stringify(["sgmid"]), "typing on narrows the list", JSON.stringify(await labels()))
     await page.keyboard.press("Enter")
-    await page.waitForTimeout(300)
+    await until(async () => (await lastLine()) === "filed #sgmid" && (await listed()) === 0)
     check(
       (await lastLine()) === "filed #sgmid" && (await listed()) === 0,
       "and Enter completes the tag and closes the list",
       `${JSON.stringify(await lastLine())}, ${await listed()} lists`,
     )
     await page.keyboard.press("Enter")
-    await page.waitForTimeout(300)
+    await until(async () => (await lastLine()) === "")
     check(
       (await lastLine()) === "",
       "and Enter after it breaks the line",
@@ -2145,7 +2200,7 @@ try {
       JSON.stringify(await labels()),
     )
     await page.keyboard.press("Enter")
-    await page.waitForTimeout(300)
+    await until(async () => (await lastLine()) === "filed #proj/sgsub/sgnested")
     check((await lastLine()) === "filed #proj/sgsub/sgnested", "and picking it writes it in full", JSON.stringify(await lastLine()))
     await clear()
 
@@ -2163,7 +2218,7 @@ try {
     await typeAtEnd("- call", " #sgr")
     await page.locator(".cm-tooltip-autocomplete").waitFor({ timeout: 3000 }).catch(() => {})
     await page.keyboard.press("Enter")
-    await page.waitForTimeout(300)
+    await until(async () => (await lastLine()) === "- call #sgrare" && (await listed()) === 0)
     check(
       (await lastLine()) === "- call #sgrare" && (await listed()) === 0,
       "in a list item, Enter picks the tag rather than starting the next item",
