@@ -763,6 +763,13 @@ pub fn run() {
             });
             // After `manage`, which is what the thread asks for the vault.
             watch_later(app.handle(), root, 0);
+            // Last, and `"create": false` in `tauri.conf.json` so that it is
+            // not made sooner: Tauri makes a window before it runs this, and
+            // a page that loads before `manage` is refused its first question,
+            // which vault is open, and stays at "loading…" for good.
+            for window in &app.config().app.windows {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), window)?.build()?;
+            }
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

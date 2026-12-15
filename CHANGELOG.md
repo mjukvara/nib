@@ -11,6 +11,9 @@ line along.
   longer asks whether to keep your change or the one on disk when both are
   yours. One save waits for the one before it.
 
+- nib no longer now and then stays at "loading…" when it starts, until it
+  is closed and opened again. Seen on Android.
+
 ## 2026-12-14
 
 - On Android, the bar with bold and the rest goes with the keyboard: back
