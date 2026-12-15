@@ -907,7 +907,11 @@ try {
       await panelsCloseOnBack(again.page, check, "SHOWN BEFORE THE TYPED NOTE", "in the app", androidBack, false)
       check(inFront(), "and nib is still in front after it", androidInput())
       // Opened here, not left by the search hit, so a failure there is not two.
-      adb(...pinned(`${BEFORE}.md`))
+      // Not when it is showing already: there would be nothing to wait for, and
+      // Android's word of the shortcut, late on a busy machine, could reach nib
+      // after the tap below and open this note over the one tapped.
+      const left = await again.page.evaluate(() => decodeURIComponent(location.hash.slice(1)))
+      if (left !== `${BEFORE}.md`) adb(...pinned(`${BEFORE}.md`))
       await again.page.locator(".cm-line", { hasText: "SHOWN BEFORE" }).waitFor({ timeout: SAVE_LIMIT }).catch(() => {})
       await tappedMissingLinkIsWritten(again.page, check, MISSING, "in the app")
       await newFromTreeIsWritten(again.page, check, NEW, "in the app")
