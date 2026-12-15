@@ -226,6 +226,13 @@ const westonUp = () =>
 
 const sessionRunning = () => /Session:\s*RUNNING/.test(run(["waydroid", "status"]))
 
+/** The line of Android's that names the window with the focus. */
+const focused = () =>
+  adb("shell", "dumpsys", "window")
+    .split("\n")
+    .find((line) => line.includes("mCurrentFocus"))
+    ?.trim() ?? ""
+
 /**
  * A headless weston, a Waydroid session on it, and its UI shown. Without a
  * window showing, Waydroid freezes the container and adb calls it offline.
@@ -258,6 +265,13 @@ const startWaydroid = async () => {
     const boot = Bun.spawnSync([ADB, "-s", DEVICE, "shell", "getprop", "sys.boot_completed"])
     return boot.exitCode === 0 && boot.stdout.toString().trim() === "1"
   })
+  // Android says it has booted while a stand-in, FallbackHome, still holds the
+  // screen for the launcher. nib started then can have the launcher come up
+  // after it and keep the focus, though nib is what shows. The launcher has
+  // kept it after this wait too, so this is not all there is to that.
+  await waitFor("the home screen", 60, () => /=Window\{/.test(focused()) && !focused().includes("FallbackHome")).catch(
+    () => console.log(`no home screen after a minute: ${focused()}`),
+  )
   // A "USB debugging" prompt left in front would take the launch's place.
   adb("shell", "input", "keyevent", "KEYCODE_BACK")
 }
@@ -280,33 +294,28 @@ adb("logcat", "-b", "crash", "-c")
 const launch = adb("shell", "am", "start", "-W", "-n", ACTIVITY)
 check(/Status: ok/.test(launch), "the activity starts", launch.trim().split("\n").join("; "))
 
-// Long enough for the webview to load the front end and the vault to be read,
-// which is where a crash after a clean start would come from.
-await sleep(8000)
+// The webview hands its page to accessibility, so the front end having drawn
+// shows there: the path bar's button for the switcher, by its label. The
+// webview only builds that tree once something asks for it, so the first
+// dump or two come back with the page empty. A crash after a clean start comes
+// while the front end loads, so all of what follows is asked once it has.
+const UI_DUMP = "/sdcard/nib-check-ui.xml"
+const drawn = await waitFor("the editor in the accessibility tree", 60, () => {
+  Bun.spawnSync([ADB, "-s", DEVICE, "shell", "uiautomator", "dump", UI_DUMP])
+  const ui = Bun.spawnSync([ADB, "-s", DEVICE, "shell", "cat", UI_DUMP]).stdout.toString()
+  return ui.includes('content-desc="Open a note"')
+}).then(() => true, () => false)
+check(drawn, "the editor has drawn")
 
 const resumed = adb("shell", "dumpsys", "activity", "activities")
   .split("\n")
   .find((line) => line.includes("topResumedActivity"))
   ?.trim() ?? ""
 check(resumed.includes(ACTIVITY), "nib is the resumed activity", resumed)
-const focus = adb("shell", "dumpsys", "window")
-  .split("\n")
-  .find((line) => line.includes("mCurrentFocus"))
-  ?.trim() ?? ""
+await waitFor("nib's window to have the focus", 10, () => focused().includes(`${PACKAGE}/`)).catch(() => {})
+const focus = focused()
 check(focus.includes(`${PACKAGE}/`), "and its window is the one in front", focus)
 check(Bun.spawnSync([ADB, "-s", DEVICE, "shell", "pidof", PACKAGE]).exitCode === 0, "and its process is alive")
-
-// The webview hands its page to accessibility, so the front end having drawn
-// shows there: the path bar's button for the switcher, by its label. The
-// webview only builds that tree once something asks for it, so the first
-// dump or two come back with the page empty.
-const UI_DUMP = "/sdcard/nib-check-ui.xml"
-const drawn = await waitFor("the editor in the accessibility tree", 30, () => {
-  Bun.spawnSync([ADB, "-s", DEVICE, "shell", "uiautomator", "dump", UI_DUMP])
-  const ui = Bun.spawnSync([ADB, "-s", DEVICE, "shell", "cat", UI_DUMP]).stdout.toString()
-  return ui.includes('content-desc="Open a note"')
-}).then(() => true, () => false)
-check(drawn, "the editor has drawn")
 const crashes = nibCrashes()
 check(crashes.length === 0, "nothing of nib's in the crash log", crashes.slice(0, 5).join("; "))
 
@@ -793,8 +802,10 @@ process.prependListener("exit", () => {
 })
 try {
   if (device) {
-    const opened = await openTyped(device).catch(() => undefined)
-    check(opened !== undefined, "and attaches to nib's page, with a note open in it")
+    let why = ""
+    const failed = (error: Error) => void (why = error.message.split("\n")[0])
+    const opened = await openTyped(device).catch(failed)
+    check(!!opened, "and attaches to nib's page, with a note open in it", why)
     if (opened) {
       const { page } = opened
       // The phone's WebView updates on its own, so a difference between the
@@ -812,9 +823,9 @@ try {
       )
     }
     adb("shell", "am", "force-stop", PACKAGE)
-    const again = await openTyped(device, opened?.pid).catch(() => undefined)
+    const again = await openTyped(device, opened?.pid).catch(failed)
     const lines = (await again?.page.locator(".cm-line").allInnerTexts()) ?? []
-    check(lines.join("\n") === `first line\n${TYPING}`, "and is in the note when nib starts again", lines.join(" / "))
+    check(lines.join("\n") === `first line\n${TYPING}`, "and is in the note when nib starts again", again ? lines.join(" / ") : why)
     if (again) {
       const refused = await refusedImages(again.page)
       check(!refused.some((url) => url.startsWith("https:")), "in the app, an image from an https: address may load", JSON.stringify(refused))
