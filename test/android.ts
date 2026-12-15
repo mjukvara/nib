@@ -22,7 +22,7 @@ import {
 } from "node:fs"
 import { createConnection } from "node:net"
 import { tmpdir } from "node:os"
-import { _android, type AndroidDevice, type Page } from "playwright"
+import { _android, type AndroidDevice, type Locator, type Page } from "playwright"
 import {
   composedKeyBar,
   pathBarAwayOnScroll,
@@ -38,6 +38,7 @@ import {
   movedByTouch,
   newFromTreeIsWritten,
   newInChosenFolder,
+  pageStill,
   pickedInPaletteIsRead,
   panelsCloseByTouch,
   panelsCloseOnBack,
@@ -104,7 +105,7 @@ const nibCrashes = () => {
 }
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 const waitFor = async (what: string, seconds: number, ready: () => boolean | Promise<boolean>) => {
-  for (const until = Date.now() + seconds * 1000; Date.now() < until; await sleep(1000))
+  for (const until = Date.now() + seconds * 1000; Date.now() < until; await sleep(200))
     if (await ready()) return
   throw new Error(`gave up waiting for ${what} after ${seconds}s`)
 }
@@ -342,18 +343,29 @@ adb("logcat", "-b", "crash", "-c")
 const launch = adb("shell", "am", "start", "-W", "-n", ACTIVITY)
 check(/Status: ok/.test(launch), "the activity starts", launch.trim().split("\n").join("; "))
 
-// The webview hands its page to accessibility, so the front end having drawn
-// shows there: the path bar's button for the switcher, by its label. The
-// webview only builds that tree once something asks for it, so the first
-// dump or two come back with the page empty. A crash after a clean start comes
-// while the front end loads, so all of what follows is asked once it has.
-const UI_DUMP = "/sdcard/nib-check-ui.xml"
-const drawn = await waitFor("the editor in the accessibility tree", 60, () => {
-  Bun.spawnSync([ADB, "-s", DEVICE, "shell", "uiautomator", "dump", UI_DUMP])
-  const ui = Bun.spawnSync([ADB, "-s", DEVICE, "shell", "cat", UI_DUMP]).stdout.toString()
-  return ui.includes('content-desc="Open a note"')
-}).then(() => true, () => false)
-check(drawn, "the editor has drawn")
+/**
+ * nib's page, once the front end has drawn in it, over DevTools as Playwright
+ * drives the browser checks. Not the page of process `gone`: Playwright keeps
+ * a WebView until it sees its socket go, so straight after a force-stop it
+ * would still hand back the dead one.
+ */
+const nibsPage = async (device: AndroidDevice, gone = -1) => {
+  const ours = () => device.webViews().find((view) => view.pkg() === PACKAGE && view.pid() !== gone)
+  await waitFor("nib's WebView", 60, () => ours() !== undefined)
+  const page = await ours()!.page()
+  await page.locator('.nib-path-button[aria-label="Open a note"]').waitFor({ timeout: 60_000 })
+  return page
+}
+/** Why the last attach to nib's page failed, for the check that asked. */
+let why = ""
+const failed = (error: Error) => void (why = error.message.split("\n")[0])
+
+// A crash after a clean start comes while the front end loads, so all of what
+// follows is asked once it has drawn.
+const device = (await _android.devices({ omitDriverInstall: true })).find((d) => d.serial() === DEVICE)
+check(device !== undefined, "Playwright finds Waydroid's device", DEVICE)
+const first = device && (await nibsPage(device).catch(failed))
+check(!!first, "the editor has drawn", why)
 
 const resumed = adb("shell", "dumpsys", "activity", "activities")
   .split("\n")
@@ -387,12 +399,12 @@ check(own.length === 3, "and each opens this app, not a released nib", own.join(
 const noteThere = () => Bun.spawnSync([ADB, "-s", DEVICE, "shell", "ls", NOTE]).exitCode === 0
 const appears = (what: string) =>
   waitFor(what, 20, noteThere).then(() => true, () => false)
-const onScreen = () => {
-  Bun.spawnSync([ADB, "-s", DEVICE, "shell", "uiautomator", "dump", UI_DUMP])
-  return Bun.spawnSync([ADB, "-s", DEVICE, "shell", "cat", UI_DUMP]).stdout.toString()
-}
-const showsLabel = (text: string) =>
-  waitFor(text, 20, () => onScreen().includes(text)).then(() => true, () => false)
+/** Whether `what` comes to show in nib's page, which may not have been had. */
+const shows = async (page: Page | void | undefined, what: (page: Page) => Locator) =>
+  !!page && what(page).waitFor({ timeout: 20_000 }).then(() => true, () => false)
+/** Search, open with nothing typed; and the question that names a new note. */
+const emptySearch = (page: Page) => page.locator(".nib-switcher", { hasText: "Type to search" })
+const newNoteAsked = (page: Page) => page.locator(".nib-ask .nib-choice-button", { hasText: "Create" })
 
 const pid = () => Bun.spawnSync([ADB, "-s", DEVICE, "shell", "pidof", PACKAGE]).stdout.toString().trim()
 const before = pid()
@@ -400,23 +412,23 @@ adb("shell", "rm", "-f", NOTE)
 adb(...SHORTCUT("today"))
 check(await appears("today's note"), "with nib open, today's shortcut writes today's note", NOTE)
 check(pid() === before, "in the same process", `${before} then ${pid()}`)
-// What only the opened panels show: the path bar always has a button called
-// "Search the vault", and an input's placeholder is not in this tree.
 adb(...SHORTCUT("search"))
-check(await showsLabel("Type to search"), "the search shortcut opens search")
+check(await shows(first, emptySearch), "the search shortcut opens search")
 adb(...SHORTCUT("new"))
-check(await showsLabel("Create"), "the new-note shortcut asks for a name")
-check(!onScreen().includes("Type to search"), "in place of the search that was open")
+check(await shows(first, newNoteAsked), "the new-note shortcut asks for a name")
+check(!!first && (await emptySearch(first).count()) === 0, "in place of the search that was open")
 
 // A note pinned to the home screen: its intent names the note by its path.
 // The launcher's own question, which pins it, is not driven here.
 adb("shell", "sh", "-c", `'echo pinned > "${PINNED_FILE}"'`)
 const pinned = (path: string) => [...SHORTCUT("note"), "--es", `${NAMESPACE}.note`, `'${path}'`]
-await sleep(1500)
 adb(...pinned(`${PINNED}.md`))
-check(await showsLabel(`text="${PINNED}"`), "a pinned note's shortcut opens that note")
+check(await shows(first, (page) => page.locator(".cm-line", { hasText: /^pinned$/ })), "a pinned note's shortcut opens that note")
 adb(...pinned("gone since pinned.md"))
-check(await showsLabel("gone since pinned.md is not in the vault any more"), "and one whose note has gone says so")
+check(
+  await shows(first, (page) => page.locator("#status", { hasText: "gone since pinned.md is not in the vault any more" })),
+  "and one whose note has gone says so",
+)
 adb("shell", "rm", "-f", `"${PINNED_FILE}"`)
 
 adb("shell", "am", "force-stop", PACKAGE)
@@ -427,13 +439,22 @@ adb("shell", "rm", "-f", NOTE)
 
 // Recents starts a task that has gone again with the intent that began it,
 // flagged FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY. Nobody picked anything then.
+const coldStarted = Number(pid())
 adb("shell", "am", "force-stop", PACKAGE)
 adb(
   "shell", "am", "start", "-W", "-f", "0x10100000", "-n", ACTIVITY, "-a", `${NAMESPACE}.shortcut.new`,
 )
-await showsLabel('content-desc="Open a note"')
-await sleep(4000)
-check(!onScreen().includes("Create"), "reopening from Recents does not act on the shortcut again")
+const reopened = device && (await nibsPage(device, coldStarted).catch(failed))
+// nib asks after a shortcut once the note it starts on is there, which the
+// status line names. Nothing says that it found none, so this gives it a
+// second more to ask for a name.
+const startNote = await shows(reopened, (page) => page.locator("#status", { hasText: /\.md( \(new\))?$/ }))
+await sleep(1000)
+check(
+  !!reopened && startNote && (await newNoteAsked(reopened).count()) === 0,
+  "reopening from Recents does not act on the shortcut again",
+  !reopened ? why : startNote ? "" : "the note it starts on never opened",
+)
 
 // The page itself, over DevTools, as Playwright drives the browser checks:
 // type into a note as its user would, see the Rust vault write it to
@@ -448,25 +469,17 @@ adb("shell", "sh", "-c", `'for i in $(seq 1 200); do echo "long line $i"; echo; 
 // Today's note, there already, so its button opens it rather than makes it.
 adb("shell", "sh", "-c", `'echo written earlier today > "${NOTE}"'`)
 let todaysFile = NOTE
-await sleep(1500)
 adb(...pinned(`${BEFORE}.md`))
-await showsLabel(`text="${BEFORE}"`)
-const device = (await _android.devices({ omitDriverInstall: true })).find((d) => d.serial() === DEVICE)
-check(device !== undefined, "Playwright finds Waydroid's device", DEVICE)
-/**
- * nib's page, once the typed note has opened in it. Not the page of process
- * `gone`: Playwright keeps a WebView until it sees its socket go, so straight
- * after a force-stop it would still hand back the dead one.
- */
+await shows(reopened, (page) => page.locator(".cm-line", { hasText: "SHOWN BEFORE" }))
+/** nib's page, as `nibsPage` gives it, once the typed note has opened in it. */
 const openTyped = async (device: AndroidDevice, gone = -1) => {
   adb(...pinned(`${TYPED}.md`))
-  const ours = () => device.webViews().find((view) => view.pkg() === PACKAGE && view.pid() !== gone)
-  await waitFor("nib's WebView", 20, () => ours() !== undefined)
-  const webView = ours()!
-  const page = await webView.page()
+  const page = await nibsPage(device, gone)
   await page.locator(".cm-line", { hasText: "first line" }).waitFor({ timeout: 20_000 })
   return { page }
 }
+/** Whether Android's own keyboard is up. */
+const keyboardShown = () => /mInputShown=true/.test(adb("shell", "dumpsys", "input_method"))
 /**
  * Typing at the end of a long note with Android's own keyboard up keeps the
  * typed line just above the bar on the keyboard: not behind it, and not
@@ -499,7 +512,6 @@ const typedLineInSight = async (page: Page) => {
         ),
       }
     }, text)
-  const keyboardShown = () => /mInputShown=true/.test(adb("shell", "dumpsys", "input_method"))
   const { width, height } = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))
   const ratio = await page.evaluate(() => devicePixelRatio)
   // Into the note, at the middle of the screen, in the device's pixels.
@@ -509,14 +521,14 @@ const typedLineInSight = async (page: Page) => {
   check(up, "in the app, a tap in the note brings up Android's keyboard", `covers ${(await where("long line")).keyboard}px`)
   if (!up) return
   await page.keyboard.press("Control+End")
-  await sleep(500)
+  await pageStill(page)
   const seen: Awaited<ReturnType<typeof where>>[] = []
   for (const n of [1, 2, 3]) {
     adb("shell", "input", "keyevent", "KEYCODE_ENTER")
     adb("shell", "input", "text", `typed%sover%sthe%skeyboard%s${n}`)
     await waitFor(`line ${n}`, 10, async () => (await where(`keyboard ${n}`)).height > 0).catch(() => {})
     // CodeMirror scrolls on the next frame.
-    await sleep(500)
+    await pageStill(page)
     seen.push(await where(`keyboard ${n}`))
   }
   const inSight = seen.every((at) => at.height > 0 && at.top >= at.path && at.bottom <= at.bar + 1)
@@ -536,7 +548,6 @@ const typedLineInSight = async (page: Page) => {
  * going from the app. The keyboard is up already, from `typedLineInSight`.
  */
 const barGoesWithKeyboard = async (page: Page) => {
-  const keyboardShown = () => /mInputShown=true/.test(adb("shell", "dumpsys", "input_method"))
   const state = () =>
     page.evaluate(() => ({
       bar: !(document.querySelector<HTMLElement>("#keybar")?.hidden ?? true),
@@ -598,12 +609,12 @@ const barFollowsScroll = async (page: Page) => {
   const swipe = async (from: number, to: number) => {
     adb("shell", "input", "swipe", px(width / 2), px(height * from), px(width / 2), px(height * to), "600")
     // Past the fling after it.
-    await sleep(900)
+    await pageStill(page)
     return where()
   }
   // From the top, so there is note to scroll both ways.
   await page.keyboard.press("Control+Home")
-  await sleep(500)
+  await pageStill(page)
   const down = [await where()]
   for (let i = 0; i < 3; i++) down.push(await swipe(0.45, 0.2))
   const up: typeof down = []
@@ -681,11 +692,11 @@ const barDuringSwipe = async (
       seen.push(barTop())
       await sleep(0)
     }
-    await sleep(900)
+    await pageStill(page)
     return { seen, after: barTop() }
   }
   await page.keyboard.press("Control+Home")
-  await sleep(500)
+  await pageStill(page)
   const swipes = [await during(0.5, 0.2), await during(0.2, 0.5)]
   // A screenshot with no line in it, such as one that timed out under load,
   // says nothing about where the bar was; each swipe needs enough with one.
@@ -725,7 +736,9 @@ const refusedImages = (page: Page) =>
       document.body.append(image)
       return image
     })
-    await new Promise((resolve) => setTimeout(resolve, 1500))
+    // The one that is always refused, asked for last, is heard of last.
+    for (const end = performance.now() + 5000; !refused.some((url) => url.startsWith("http:")) && performance.now() < end; )
+      await new Promise((resolve) => setTimeout(resolve, 20))
     document.removeEventListener("securitypolicyviolation", heard)
     for (const image of images) image.remove()
     return refused
@@ -760,9 +773,9 @@ const inFront = () =>
  * the keyboard away, as on the phone, so that one is pressed first.
  */
 const androidBack = async () => {
-  if (/mInputShown=true/.test(adb("shell", "dumpsys", "input_method"))) {
+  if (keyboardShown()) {
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
-    await sleep(500)
+    await waitFor("the keyboard to go", 5, () => !keyboardShown()).catch(() => {})
   }
   adb("shell", "input", "keyevent", "KEYCODE_BACK")
   return undefined
@@ -805,8 +818,6 @@ process.prependListener("exit", () => {
 })
 try {
   if (device) {
-    let why = ""
-    const failed = (error: Error) => void (why = error.message.split("\n")[0])
     const opened = await openTyped(device).catch(failed)
     check(!!opened, "and attaches to nib's page, with a note open in it", why)
     if (opened) {
@@ -914,7 +925,6 @@ try {
   removeTestNotes()
 }
 
-Bun.spawnSync([ADB, "-s", DEVICE, "shell", "rm", "-f", UI_DUMP])
 const crashesAfter = nibCrashes()
 check(crashesAfter.length === 0, "and still nothing of nib's in the crash log", crashesAfter.slice(0, 5).join("; "))
 

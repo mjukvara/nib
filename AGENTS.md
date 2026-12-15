@@ -64,11 +64,11 @@ for it, and both would be lost the next time Tauri generated the project.
 `bun run check:android` builds a release APK for x86_64, which is what
 Waydroid is, signs it, and starts Waydroid on a headless `weston`. It installs
 the app over whatever was there, clears its data, grants it all-files access
-as the owner's phone has it, and launches it. Then it checks that nib is the
-activity in front with its process alive, that the editor has drawn, and that
-the crash log is empty, and leaves a screenshot whose path it prints at the
-end. Playwright then attaches to the page over adb, types into a note, and
-sees it saved to `/sdcard` and read back after a cold start. It then runs the
+as the owner's phone has it, and launches it. Playwright attaches to the page
+over adb, and the check sees that the editor has drawn, that nib is the
+activity in front with its process alive, and that the crash log is empty. It
+tries the home-screen shortcuts, then types into a note, and sees it saved to
+`/sdcard` and read back after a cold start. It then runs the
 phone checks in `test/phone.ts`, which the browser suite runs at a phone's
 size too, with touch emulated over DevTools, since Waydroid's input is a
 mouse and nib would take the desktop's path. Last, a tap through Android's
@@ -82,13 +82,14 @@ check's APK also turns WebView debugging on itself: `NIB_WEBVIEW_DEBUG=1` sets
 the `WEBVIEW_DEBUG` build-config field, which the phone's APK never has. A
 Waydroid session it started is stopped again; one already running is left
 running, though the check presses back in it and clears its crash log. It
+leaves a screenshot whose path it prints at the end. It
 keeps the last three APKs it built in `src-tauri/target/check-android`, each
 named by a hash of what the app is built from, and takes one of those when
 nothing in that has changed, such as when only `test/` has; delete them to
 build again. A build takes about three minutes in a new worktree that
 starts with a copy of `src-tauri/target`, once Gradle's build cache in
 `~/.gradle` has what it needs, and several more without either. The checks
-take four to five minutes more, about one of which is Android's boot. So
+take about three minutes more, about one of which is Android's boot. So
 background it. `NIB_APK=<signed apk>` takes that APK instead.
 
 So an Android change is answered in four parts, in this order:

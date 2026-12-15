@@ -166,11 +166,11 @@ const newLine = async (page: Page) => {
 }
 
 /**
- * Waits until the page has not scrolled, nor the path bar moved, for 12
- * frames, about 200 ms: longer than the bar takes to slide, so that one on
- * its way out is seen going.
+ * Waits until the page has not scrolled, nor what is seen of it slid, nor the
+ * path bar moved, for 12 frames, about 200 ms: longer than the bar takes to
+ * slide, so that one on its way out is seen going.
  */
-const pageStill = async (page: Page) => {
+export const pageStill = async (page: Page) => {
   const still = await page.evaluate(
     () =>
       new Promise<boolean>((done) => {
@@ -178,7 +178,7 @@ const pageStill = async (page: Page) => {
         let last = ""
         let same = 0
         const look = () => {
-          const now = `${scrollY},${document.querySelector("#note-path")?.getBoundingClientRect().bottom}`
+          const now = `${scrollY},${visualViewport?.offsetTop},${document.querySelector("#note-path")?.getBoundingClientRect().bottom}`
           same = now === last ? same + 1 : 0
           last = now
           if (same >= 12) done(true)
@@ -1222,6 +1222,9 @@ export const composedTagLists = async (page: Page, check: Check, tag: string, no
   // again a moment after a save, so the tap is tried again until it is.
   let listed: string[] = []
   let tapped = ""
+  // What an empty answer was: no list at all, or one with nothing in it; and
+  // whether the note was saved by then.
+  let last = ""
   for (const until = Date.now() + 15_000; Date.now() < until; ) {
     await page
       .waitForFunction(() => document.querySelector("#status")?.textContent?.startsWith("saved"), null, { timeout: 5000 })
@@ -1232,6 +1235,10 @@ export const composedTagLists = async (page: Page, check: Check, tag: string, no
     await frames(page)
     listed = await items()
     if (JSON.stringify(listed) === JSON.stringify([note])) break
+    last = await page.evaluate(() => {
+      const field = document.querySelector<HTMLInputElement>(".nib-switcher-input")
+      return `${field ? `a list headed ${JSON.stringify(field.placeholder)}` : "no list"}, status: ${document.querySelector("#status")?.textContent}`
+    })
     if (await page.locator(".nib-switcher").count()) await page.keyboard.press("Escape")
     // Long enough that the next tap is not the second of a double tap.
     await page.waitForTimeout(400)
@@ -1239,7 +1246,7 @@ export const composedTagLists = async (page: Page, check: Check, tag: string, no
   check(
     !tapped && JSON.stringify(listed) === JSON.stringify([note]),
     `${where}, and once saved a tap on it lists the note`,
-    tapped || JSON.stringify(listed),
+    tapped || `${JSON.stringify(listed)}${last && `, the last try without it: ${last}`}`,
   )
 
   // The line typed, and the line break before it. The line is tapped near
