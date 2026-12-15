@@ -195,15 +195,17 @@ export const pageStill = async (page: Page) => {
  * How long a save may take. nib flushes each one to the disk, and on a machine
  * whose disk is busy with something else that has taken over 30 seconds, which
  * says nothing about nib. Opening a note can wait as long: a note just made is
- * written first, and so is what was typed in the one before.
+ * written first, and so is what was typed in the one before. So can moving one,
+ * and searching, which reads every note.
  */
 export const SAVE_LIMIT = 60_000
 
 /**
- * Waits until `path` is the note shown. The status names it as the last thing
- * `showNote` does, after it has or has not focused the editor, so this is the
- * moment to look. Says so when it was slow, and when it never came, with what
- * nib said it was doing; the check after it is the one that fails.
+ * Waits until `path` is the note shown. The path bar names it in the same step
+ * in which `showNote` has or has not focused the editor, so this is the moment
+ * to look. Not the status line, which names it too: a freeze is said there as
+ * well, over the note's name. Says so when it was slow, and when it never came,
+ * with what nib said it was doing; the check after it is the one that fails.
  */
 export const shown = async (page: Page, path: string) => {
   const from = Date.now()
@@ -211,7 +213,8 @@ export const shown = async (page: Page, path: string) => {
     .waitForFunction(
       (p) =>
         decodeURIComponent(location.hash.slice(1)) === p &&
-        (document.querySelector("#status")?.textContent ?? "").startsWith(p),
+        // The first crumb is the vault.
+        `${[...document.querySelectorAll("#note-path .nib-crumb")].slice(1).map((crumb) => crumb.textContent).join("/")}.md` === p,
       path,
       { timeout: SAVE_LIMIT },
     )
@@ -260,7 +263,7 @@ export const tappedTagLists = async (page: Page, check: Check, tagged: string, w
   // No wait for the tags to be read: a tap meanwhile waits for them.
   await tap(page, tag).catch(() => {})
   await page
-    .waitForFunction((n) => document.querySelector(".nib-switcher-item")?.textContent === n, tagged, { timeout: 10_000 })
+    .waitForFunction((n) => document.querySelector(".nib-switcher-item")?.textContent === n, tagged, { timeout: SAVE_LIMIT })
     .catch(() => {})
   const items = await page.locator(".nib-switcher-item").allTextContents()
   const focused = await focusedOn(page)
@@ -365,7 +368,7 @@ export const searchHitIsRead = async (page: Page, check: Check, needle: string, 
   const found = await tap(page, page.locator('.nib-path-button[aria-label="Search the vault"]'))
     .then(() => page.waitForSelector(".nib-switcher-input:focus", { timeout: 10_000 }))
     .then(() => page.keyboard.type(needle))
-    .then(() => hit.first().waitFor({ timeout: 10_000 }))
+    .then(() => hit.first().waitFor({ timeout: SAVE_LIMIT }))
     .then(() => tap(page, hit.first()))
     .then(() => "", (e: Error) => e.message.split("\n")[0])
   if (found) return check(false, label, found)
@@ -398,7 +401,7 @@ export const panelsCloseByTouch = async (page: Page, check: Check, needle: strin
   }
   const search = await closes("Search the vault", async () => {
     await page.keyboard.type(needle)
-    await page.locator(".nib-search-hit").first().waitFor({ timeout: 10_000 })
+    await page.locator(".nib-search-hit").first().waitFor({ timeout: SAVE_LIMIT })
   })
   check(!search && (await showing()) === was, `${where}, search with hits listed closes at its ✕`, search || (await showing()))
   const palette = await closes("Open a note", async () => {})
@@ -442,7 +445,7 @@ export const panelsCloseOnBack = async (
   const search = await closes(async () => {
     await opened("Search the vault")()
     await page.keyboard.type(needle)
-    await page.locator(".nib-search-hit").first().waitFor({ timeout: 10_000 })
+    await page.locator(".nib-search-hit").first().waitFor({ timeout: SAVE_LIMIT })
   }, ".nib-switcher-backdrop")
   check(!search && (await showing()) === was, `${where}, back closes search with hits listed`, search || (await showing()))
   const palette = await closes(opened("Open a note"), ".nib-switcher-backdrop")
@@ -614,7 +617,7 @@ export const movedByTouch = async (page: Page, check: Check, name: string, folde
   let offered = ""
   // Failing here fails the check, not the suite, and says where it stopped.
   const moved = await (closed ? tap(page, page.locator("#sidebar-toggle")) : Promise.resolve())
-    .then(() => row(`${name}.md`).waitFor({ timeout: 10_000 }))
+    .then(() => row(`${name}.md`).waitFor({ timeout: SAVE_LIMIT }))
     .then(() => hold(`${name}.md`))
     .then(async () => {
       offered = (await page.locator(".nib-menu-item").allTextContents()).join(",")
@@ -622,7 +625,7 @@ export const movedByTouch = async (page: Page, check: Check, name: string, folde
     .then(() => tap(page, page.locator(".nib-menu-item", { hasText: "Move to…" })))
     .then(() => item.waitFor({ timeout: 10_000 }))
     .then(() => tap(page, item))
-    .then(() => row(`${name}.md`).waitFor({ state: "detached", timeout: 10_000 }))
+    .then(() => row(`${name}.md`).waitFor({ state: "detached", timeout: SAVE_LIMIT }))
     .then(() => "", (e: Error) => e.message.split("\n")[0])
   // Neither the menu nor the palette is left open for the checks after this.
   for (let i = 0; i < 2 && (await page.locator(".nib-menu, .nib-switcher").count()); i++) {

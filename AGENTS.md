@@ -82,7 +82,7 @@ check's APK also turns WebView debugging on itself: `NIB_WEBVIEW_DEBUG=1` sets
 the `WEBVIEW_DEBUG` build-config field, which the phone's APK never has. A
 Waydroid session it started is stopped again; one already running is left
 running, though the check presses back in it and clears its crash log. It
-leaves a screenshot whose path it prints at the end. It
+leaves a screenshot and Android's log, whose paths it prints at the end. It
 keeps the last three APKs it built in `src-tauri/target/check-android`, each
 named by a hash of what the app is built from, and takes one of those when
 nothing in that has changed, such as when only `test/` has; delete them to

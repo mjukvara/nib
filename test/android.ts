@@ -717,15 +717,18 @@ const barDuringSwipe = async (
       background: #f0f; z-index: 1; pointer-events: none; }`,
   })
   const column = Math.round((width / 2) * ratio)
-  /** The topmost row of the line in a screenshot, in the device's pixels, or -1. */
+  /**
+   * The topmost row of the line in a screenshot, in the device's pixels: -1
+   * when the line is not in it, null when no screenshot came.
+   */
   const barTop = () => {
     const raw = Bun.spawnSync([ADB, "-s", DEVICE, "exec-out", "screencap"], { timeout: 10_000 }).stdout
-    if (raw.length < 12) return -1
+    if (raw.length < 12) return null
     const w = raw.readUInt32LE(0)
     const h = raw.readUInt32LE(4)
     // Android 13 adds a colour space to the header; older ones do not.
     const header = raw.length - w * h * 4
-    if (header < 12 || column >= w) return -1
+    if (header < 12 || column >= w) return null
     for (let y = 0; y < h; y++) {
       const at = header + (y * w + column) * 4
       if (raw[at] > 220 && raw[at + 1] < 40 && raw[at + 2] > 220) return y
@@ -740,7 +743,7 @@ const barDuringSwipe = async (
     )
     let over = false
     void finger.exited.then(() => (over = true))
-    const seen: number[] = []
+    const seen: (number | null)[] = []
     // A moment for the finger to start moving.
     await sleep(300)
     while (!over) {
@@ -752,12 +755,27 @@ const barDuringSwipe = async (
   }
   await page.keyboard.press("Control+Home")
   await pageStill(page)
-  const swipes = [await during(0.5, 0.2), await during(0.2, 0.5)]
-  // A screenshot with no line in it, such as one that timed out under load,
-  // says nothing about where the bar was; each swipe needs enough with one.
-  const off = swipes.flatMap(({ seen, after }) => seen.filter((y) => y >= 0).map((y) => Math.abs(y - after)))
+  // A loaded machine takes only two or three screenshots in a swipe, so one
+  // without the line can leave too few to go by. Swiped down and up again
+  // then, up to three times, and all of them count, but for a swipe whose last
+  // screenshot never came: there is nothing to hold the others against.
+  const swipes: (Awaited<ReturnType<typeof during>> & { way: string })[] = []
+  const measured = () => swipes.flatMap(({ way, seen, after }) => (after === null ? [] : [{ way, seen, after }]))
+  const enough = (way: string) => {
+    const there = measured().filter((swipe) => swipe.way === way)
+    const taken = there.flatMap(({ seen }) => seen).filter((y) => y !== null)
+    return there.every(({ after }) => after >= 0) &&
+      taken.filter((y) => y >= 0).length >= Math.max(2, taken.length / 2)
+  }
+  const shows = () => enough("down") && enough("up")
+  for (let round = 0; round < 3 && !(round && shows()); round++)
+    swipes.push({ way: "down", ...(await during(0.5, 0.2)) }, { way: "up", ...(await during(0.2, 0.5)) })
+  // A screenshot with no line in it says nothing about where the bar was.
+  const off = measured().flatMap(({ seen, after }) =>
+    seen.filter((y) => y !== null && y >= 0).map((y) => Math.abs(y! - after)),
+  )
   check(
-    swipes.every(({ seen, after }) => after >= 0 && seen.filter((y) => y >= 0).length >= Math.max(2, seen.length / 2)),
+    shows(),
     "in the app, the bar shows in screenshots taken during a swipe",
     JSON.stringify(swipes),
   )
@@ -972,11 +990,15 @@ try {
     }
   }
 } finally {
+  // All of Android's log since nib started, kept since the next run's Waydroid
+  // starts a new one: it says why a page closed or a process was killed.
+  const log = Bun.spawnSync([ADB, "-s", DEVICE, "logcat", "-d", "-T", startedAt, "-v", "time"], { timeout: 30_000 }).stdout.toString()
+  writeFileSync(`${OUT}/logcat.txt`, log)
+  console.log(`\nAndroid's log: ${OUT}/logcat.txt`)
   // nib's shell says on stderr, which Android keeps in its log, when a vault
   // operation was slow. A wait on one over a second long is most likely the
   // disk's doing, so it is worth knowing whatever the checks said.
-  const log = Bun.spawnSync([ADB, "-s", DEVICE, "logcat", "-d", "-T", startedAt, "-v", "time", "-s", "RustStdoutStderr"], { timeout: 10_000 })
-  const slow = log.stdout.toString().split("\n").filter((line) => / took \d{4,}ms/.test(line))
+  const slow = log.split("\n").filter((line) => /RustStdoutStderr.* took \d{4,}ms/.test(line))
   if (slow.length) console.log(`\nvault operations that took over a second:\n${slow.join("\n")}`)
   await disconnect()
   removeTestNotes()
