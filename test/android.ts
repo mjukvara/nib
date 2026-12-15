@@ -227,9 +227,14 @@ const westonUp = () =>
 
 const sessionRunning = () => /Session:\s*RUNNING/.test(run(["waydroid", "status"]))
 
-/** The line of Android's that names the window with the focus. */
+/**
+ * The line of Android's that names the window with the focus. Asked of the
+ * displays alone: once an app has stopped answering, as the launcher does in
+ * a slow boot, all of `dumpsys window` starts with the windows as they were
+ * then, and that has a line like this too.
+ */
 const focused = () =>
-  adb("shell", "dumpsys", "window")
+  adb("shell", "dumpsys", "window", "displays")
     .split("\n")
     .find((line) => line.includes("mCurrentFocus"))
     ?.trim() ?? ""
@@ -268,8 +273,7 @@ const startWaydroid = async () => {
   })
   // Android says it has booted while a stand-in, FallbackHome, still holds the
   // screen for the launcher. nib started then can have the launcher come up
-  // after it and keep the focus, though nib is what shows. The launcher has
-  // kept it after this wait too, so this is not all there is to that.
+  // after it.
   await waitFor("the home screen", 60, () => /=Window\{/.test(focused()) && !focused().includes("FallbackHome")).catch(
     () => console.log(`no home screen after a minute: ${focused()}`),
   )
