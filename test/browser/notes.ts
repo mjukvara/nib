@@ -37,22 +37,10 @@ import {
   TODAY,
   dailyFile,
   clearDaily,
+  frames,
   finish,
 } from "./setup.ts"
 
-/**
- * Wait for `n` frames to be drawn: for a check that something does not happen
- * in the frames after an event, such as a scroll that should have stopped.
- */
-const frames = (n = 3) =>
-  page.evaluate(
-    (n) =>
-      new Promise<void>((done) => {
-        const next = (left: number) => (left ? requestAnimationFrame(() => next(left - 1)) : done())
-        next(n)
-      }),
-    n,
-  )
 /** What has the keyboard, by its class. */
 const focusedClass = () => page.evaluate(() => document.activeElement?.className ?? "")
 /** Wait until the question Mod-N asks has the keyboard. */

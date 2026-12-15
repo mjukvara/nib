@@ -267,9 +267,24 @@ export const waitsOn = (p: Page) => {
       return box ? JSON.stringify(box) : ""
     })
 
-  return { until, settled, indexed, arrived, caretStill, listStill }
+  /**
+   * Wait for `n` frames to be drawn: for a check that something does not
+   * happen in the frames after an event, such as a scroll that should have
+   * stopped, and for what the page does in a frame of its own.
+   */
+  const frames = (n = 3) =>
+    p.evaluate(
+      (n) =>
+        new Promise<void>((done) => {
+          const next = (left: number) => (left ? requestAnimationFrame(() => next(left - 1)) : done())
+          next(n)
+        }),
+      n,
+    )
+
+  return { until, settled, indexed, arrived, caretStill, listStill, frames }
 }
-export const { until, settled, indexed, arrived, caretStill } = waitsOn(page)
+export const { until, settled, indexed, arrived, caretStill, frames } = waitsOn(page)
 
 /** The text of the note in the editor. */
 export const docNow = (): Promise<string> => page.evaluate(() => (window as any).__view.state.doc.toString())

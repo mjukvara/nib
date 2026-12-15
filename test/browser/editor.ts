@@ -37,6 +37,7 @@ import {
   indexed,
   arrived,
   caretStill,
+  frames,
   docNow,
   checkDoc,
   hashNow,
@@ -54,7 +55,22 @@ await page.evaluate(() => {
   const view = (window as any).__view
   view.dispatch({ selection: { anchor: view.state.doc.length }, scrollIntoView: true })
 })
-await page.waitForTimeout(900)
+// Scrolled to the end, CodeMirror draws and measures the lines on the way over
+// a few frames: wait until what it has measured holds still. Where the cursor
+// ends up is not the point; it can end up just below the window.
+{
+  let last = ""
+  let same = 0
+  await until(async () => {
+    const now = await page.evaluate(() => {
+      const view = (window as any).__view
+      return `${view.contentHeight},${scrollY},${view.coordsAtPos(view.state.selection.main.head)?.top}`
+    })
+    same = now === last ? same + 1 : 0
+    last = now
+    return same >= 2
+  })
+}
 
 check(pageErrors.length === 0, "no page errors", pageErrors.join("; "))
 
@@ -125,7 +141,8 @@ const [middlePopup] = await Promise.all([
   page.waitForEvent("popup", { timeout: 3000 }).catch(() => null),
   page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: "middle" }),
 ])
-await page.waitForTimeout(300)
+// A paste would come with the release, which the click has sent.
+await frames()
 check(middlePopup !== null, "middle click opens a link in a new tab", middlePopup ? middlePopup.url() : "(none)")
 await middlePopup?.close()
 // Close any tab the two checks above missed, so it can't slow what follows.
@@ -137,15 +154,18 @@ check(
 )
 
 // A click inside a link the cursor is already in edits rather than follows.
+// The link is to a note other than the one open, so following it would show
+// in the address.
 await page.evaluate(() => {
   const view = (window as any).__view
-  const i = view.state.doc.toString().indexOf("[[TODO]]")
+  const i = view.state.doc.toString().indexOf("[[wiki link]]")
   view.dispatch({ selection: { anchor: i + 3 }, scrollIntoView: true })
 })
 await caretStill()
 const before = page.url()
-await page.locator(".cm-md-wikilink").first().click()
-await page.waitForTimeout(300)
+await page.locator(".cm-md-wikilink", { hasText: "wiki link" }).click()
+// Following would read the note it opens.
+await settled()
 check(page.url() === before, "click inside the current link does not follow")
 
 // A click that moves the note under the pointer still lands where it was
@@ -818,7 +838,7 @@ try {
   // Against the left margin there is nothing to do, and the keypress still
   // has to be swallowed or focus leaves on the one that does nothing.
   await page.keyboard.press("Shift+Tab")
-  await page.waitForTimeout(150)
+  await frames()
   check(
     await page.evaluate(() => (window as any).__view.hasFocus),
     "Shift-Tab against the margin stays in the note",
@@ -1051,7 +1071,7 @@ try {
   // Hiding it must survive a reload, or the button is a one-way trip.
   await toggle.click()
   await until(sidebarHidden)
-  await page.reload({ waitUntil: "networkidle" })
+  await page.reload()
   await page.waitForSelector(".cm-content")
   await settled()
   check(
@@ -1116,7 +1136,7 @@ try {
   const tabsBeforeClose = await page.locator(".nib-tab").count()
   await page.locator(".nib-tab.is-active .nib-tab-close").click()
   await arrived(async () => (await page.locator(".nib-tab").count()) < tabsBeforeClose)
-  await page.reload({ waitUntil: "networkidle" })
+  await page.reload()
   await page.waitForSelector(".cm-content")
   await settled()
   // Against a width that moved, or the default would pass for one kept.
@@ -1588,7 +1608,7 @@ const TAB_A = "browser-check-tab-a"
 const tabFileA = `${VAULT}/${TAB_A}.md`
 
 await page.evaluate(() => localStorage.removeItem("md:notes:tabs"))
-await page.goto(APP_URL, { waitUntil: "networkidle" })
+await page.goto(APP_URL)
 await page.waitForSelector(".cm-content")
 await settled()
 check((await page.locator(".nib-tab").count()) === 0, "one note open shows no tab strip")
@@ -2182,7 +2202,7 @@ try {
   await until(() =>
     page.evaluate(() => (localStorage.getItem("md:notes:pinned") ?? "").includes("Cedar")),
   )
-  await page.reload({ waitUntil: "networkidle" })
+  await page.reload()
   await page.waitForSelector(".cm-content")
   await arrived(async () => (await pinnedNames()).includes("Cedar"))
   check(
@@ -2228,7 +2248,7 @@ const composedAroundWidgets = async (device: Parameters<typeof browser.newContex
   const context = await browser.newContext(device)
   try {
     const p = await context.newPage()
-    const { settled } = waitsOn(p)
+    const { settled, until, frames } = waitsOn(p)
     p.on("pageerror", (e) => pageErrors.push(`${where}: ${e}`))
     await p.goto(`${APP_URL}#${encodeURIComponent(`${NAME}.md`)}`)
     await p.waitForSelector(".cm-content")
@@ -2251,14 +2271,18 @@ const composedAroundWidgets = async (device: Parameters<typeof browser.newContex
         },
         [doc, at] as const,
       )
-      await p.waitForTimeout(150)
+      await until(() => p.evaluate(() => (window as any).__view.hasFocus))
+      await frames(2)
       // A word left composing, as " two" leaves "two", is committed as
       // leaving the note does.
       await composeText(p, text)
-      await p.waitForTimeout(200)
+      await frames(2)
       await p.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-      await p.waitForTimeout(200)
-      const typed = await p.evaluate(() => {
+      // A commit doubled by the blur would land in the frames after it. The
+      // wait below ends as soon as the text is right, so allow 200 ms of them.
+      await frames(12)
+      const want = doc.slice(0, at) + text + doc.slice(at)
+      const reads = () => p.evaluate(() => {
         const view = (window as any).__view
         const head = view.state.selection.main.head as number
         const { node } = view.domAtPos(head)
@@ -2269,7 +2293,11 @@ const composedAroundWidgets = async (device: Parameters<typeof browser.newContex
           shown: ((element?.closest(".cm-line") as HTMLElement | null)?.textContent ?? "") as string,
         }
       })
-      const want = doc.slice(0, at) + text + doc.slice(at)
+      await until(async () => {
+        const { doc, head, shown: line } = await reads()
+        return doc === want && head === at + text.length && line === shown
+      })
+      const typed = await reads()
       check(
         typed.doc === want && typed.head === at + text.length && typed.shown === shown,
         `${where}, ${label} reach the note once and whole`,
@@ -2280,7 +2308,7 @@ const composedAroundWidgets = async (device: Parameters<typeof browser.newContex
         const view = (window as any).__view
         view.dispatch({ selection: { anchor: view.state.doc.length } })
       })
-      await p.waitForTimeout(200)
+      await until(async () => (await p.locator(`.cm-content ${drawn}`).count()) === 1)
       const count = await p.locator(`.cm-content ${drawn}`).count()
       check(count === 1, `${where}, and what the editor draws there is drawn once the cursor leaves`, `${label}: ${count}`)
     }
@@ -2301,9 +2329,11 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
 {
   const context = await browser.newContext({ viewport: { width: 900, height: 1000 } })
   const zoom = await context.newPage()
+  const { settled } = waitsOn(zoom)
   zoom.on("pageerror", (e) => pageErrors.push(String(e)))
-  await zoom.goto(`${APP_URL}#TODO.md`, { waitUntil: "networkidle" })
+  await zoom.goto(`${APP_URL}#TODO.md`)
   await zoom.waitForSelector(".cm-content")
+  await settled()
   await zoom.locator(".cm-content").click()
 
   // What became of a key once everything else on the page had it: `false`
@@ -2371,7 +2401,7 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
   await zoom.keyboard.press("Control+Minus")
   check((await note()) === noteWas, "zooming types nothing into the note")
 
-  await zoom.reload({ waitUntil: "networkidle" })
+  await zoom.reload()
   await install()
   check((await zoomed()) === "2.5", "the level is kept across a restart", await zoomed())
   await context.close()
@@ -2388,10 +2418,11 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
   const mac = await context.newPage()
   const { until, settled, arrived } = waitsOn(mac)
   mac.on("pageerror", (e) => pageErrors.push(String(e)))
-  await mac.goto(`${APP_URL}#todo2.md`, { waitUntil: "networkidle" })
+  await mac.goto(`${APP_URL}#todo2.md`)
   await mac.waitForSelector(".cm-content")
-  await mac.goto(`${APP_URL}#TODO.md`, { waitUntil: "networkidle" })
-  await settled()
+  await mac.goto(`${APP_URL}#TODO.md`)
+  const roadmap = readFileSync(`${VAULT}/TODO.md`, "utf8")
+  await arrived(() => mac.evaluate((text) => (window as any).__view.state.doc.toString() === text, roadmap))
   const macHash = () => decodeURIComponent(mac.url().split("#")[1] ?? "")
   // The start of a word with another after it, so that a move by word has
   // somewhere to stop short of the line's end.
@@ -2502,8 +2533,13 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
     )
     const first = await context.newPage()
     first.on("pageerror", (e) => pageErrors.push(String(e)))
-    await first.goto(`http://127.0.0.1:${PORT + 1}/`, { waitUntil: "networkidle" })
+    await first.goto(`http://127.0.0.1:${PORT + 1}/`)
     await first.waitForSelector(".cm-content")
+    // Its vault calls go to the other server, which `settled()` does not
+    // watch: wait for the welcome note itself.
+    await waitsOn(first).until(() =>
+      first.evaluate((text) => (window as any).__view.state.doc.toString() === text, demo),
+    )
     check(
       decodeURIComponent(first.url().split("#")[1] ?? "") === WELCOME &&
         (await first.inputValue("#note-title")) === "Welcome to nib",
