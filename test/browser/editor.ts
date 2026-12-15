@@ -106,14 +106,18 @@ const drift = await page.evaluate(() => {
 })
 check(drift.length === 0, "posAtCoords agrees with the browser", drift.slice(0, 3).join(" | "))
 
-// A plain click follows a wiki link.
+// A plain click follows a wiki link. One to a note other than the roadmap,
+// which is open: the address would not tell whether a link to it was followed.
+const FOLLOWED = "wiki link"
+await page.locator(".cm-md-wikilink", { hasText: FOLLOWED }).click()
+await arrived(() => hashNow() === `${FOLLOWED}.md`)
+check(hashNow() === `${FOLLOWED}.md`, "click follows a wiki link", `${FOLLOWED} -> ${hashNow()}`)
+await page.evaluate(() => {
+  location.hash = "TODO.md"
+})
+await noteOpen("TODO.md")
 const link = page.locator(".cm-md-wikilink").first()
 await link.scrollIntoViewIfNeeded()
-const label = await link.textContent()
-await link.click()
-await arrived(() => hashNow() === `${label}.md`)
-const hash = hashNow()
-check(hash.length > 0, "click follows a wiki link", `${label} -> ${hash || "(nothing)"}`)
 
 // Links look followable.
 check(
@@ -1962,12 +1966,12 @@ check(
   const tabs = page.locator(".nib-tab")
   const first = (await tabs.nth(0).boundingBox())!
   const second = (await tabs.nth(1).boundingBox())!
-  await page.mouse.move(first.x + first.width / 2, first.y + first.height / 2)
+  // The second, since the first is the one showing, and a drag that opened
+  // that would change nothing.
+  await page.mouse.move(second.x + second.width / 2, second.y + second.height / 2)
   await page.mouse.down()
-  // Past the middle of the next tab, which is what asks for the swap.
-  await page.mouse.move(second.x + second.width * 0.75, second.y + second.height / 2, {
-    steps: 12,
-  })
+  // Past the middle of the tab before it, which is what asks for the swap.
+  await page.mouse.move(first.x + first.width * 0.25, first.y + first.height / 2, { steps: 12 })
   const marked = await page.locator(".nib-tab-drop").count()
   const lifted = await page.locator(".nib-tab.is-dragging").count()
   await page.mouse.up()
@@ -1978,7 +1982,7 @@ check(
   const dragged = await names()
   check(
     dragged[0] === order[1] && dragged[1] === order[0],
-    "dropping it past the next one swaps them",
+    "dropping it past the one before swaps them",
     JSON.stringify(dragged),
   )
   const stored = await page.evaluate(
@@ -1993,7 +1997,11 @@ check(
 
   // Dragging a tab is not opening it.
   const active = await page.locator(".nib-tab.is-active .nib-tab-label").textContent()
-  check(active === showing, "dragging a tab does not open it", `${showing} -> ${active}`)
+  check(
+    active === showing && showing === order[0],
+    "dragging a tab does not open it",
+    `dragged ${order[1]}, ${showing} -> ${active}`,
+  )
 
   // Middle click closes a tab, and the press under it must not paste the
   // primary selection into the note the way an unclaimed one does.
