@@ -81,7 +81,12 @@ app. For a system that is not debuggable, such as a Play Store emulator, the
 check's APK also turns WebView debugging on itself: `NIB_WEBVIEW_DEBUG=1` sets
 the `WEBVIEW_DEBUG` build-config field, which the phone's APK never has. A
 Waydroid session it started is stopped again; one already running is left
-running, though the check presses back in it and clears its crash log. It
+running, though the check presses back in it and clears its crash log.
+`NIB_KEEP_WAYDROID=<minutes>` leaves the session it started running for that
+long once all has passed, with nib stopped in it, so that the next check needs
+no boot. It holds 2 to 3 GB of memory meanwhile. The process that holds it,
+`test/waydroid.ts`, stops it after that, and at once when a check fails or is
+killed; `waydroid session stop` ends it sooner. The check
 leaves a screenshot and Android's log, whose paths it prints at the end. It
 keeps the last three APKs it built in `src-tauri/target/check-android`, each
 named by a hash of what the app is built from, and takes one of those when

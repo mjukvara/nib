@@ -10,7 +10,8 @@
  *   bun run check:android              # NIB_APK=<signed apk> takes that one
  *
  * Needs `waydroid` initialised and `weston`; no root. A Waydroid session this
- * starts is stopped again at the end. One already running is left running,
+ * starts is stopped again at the end, or `NIB_KEEP_WAYDROID=<minutes>` after
+ * it if all passed (`waydroid.ts`). One already running is left running,
  * but not untouched: the check shows its UI, presses back on whatever is in
  * front, and clears its crash log.
  * The screenshot it leaves is named at the end of the run.
@@ -20,7 +21,6 @@ import {
   copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync,
   writeFileSync,
 } from "node:fs"
-import { createConnection } from "node:net"
 import { tmpdir } from "node:os"
 import { _android, type AndroidDevice, type AndroidWebView, type Locator, type Page } from "playwright"
 import {
@@ -52,6 +52,7 @@ import {
   todaysNoteIsWritten,
   touchScreen,
 } from "./phone.ts"
+import { holdWaydroid, sleep, waitFor } from "./waydroid.ts"
 
 const HOME = process.env.HOME
 process.env.JAVA_HOME ??= `${HOME}/Android/jdk-17.0.20.1+1`
@@ -59,7 +60,6 @@ process.env.ANDROID_HOME ??= `${HOME}/Android/Sdk`
 process.env.NDK_HOME ??= `${HOME}/Android/Sdk/ndk/27.3.13750724`
 // apksigner wants `java` on PATH, not merely in JAVA_HOME.
 process.env.PATH = `${process.env.JAVA_HOME}/bin:${HOME}/.cargo/bin:${process.env.PATH}`
-process.env.XDG_RUNTIME_DIR ??= `/run/user/${process.getuid?.()}`
 
 const ADB = `${process.env.ANDROID_HOME}/platform-tools/adb`
 const BUILD_TOOLS = `${process.env.ANDROID_HOME}/build-tools/35.0.0`
@@ -70,8 +70,8 @@ const NAMESPACE = "org.dlon.nib"
 /** The app's ID: a test build's, which a build is unless release.yml makes it. */
 const PACKAGE = `${NAMESPACE}.test`
 const ACTIVITY = `${PACKAGE}/${NAMESPACE}.MainActivity`
-/** Waydroid shows its UI on this compositor, which no one has to look at. */
-const SOCKET = "wayland-ops"
+/** How many minutes Waydroid is left running for the next check, once all has passed. */
+const KEEP = Number(process.env.NIB_KEEP_WAYDROID) || 0
 const OUT = mkdtempSync(`${tmpdir()}/nib-android-`)
 
 const failures: string[] = []
@@ -110,12 +110,6 @@ const nibCrashes = () => {
   const nibs = new Set(lines.filter((line) => line.includes(PACKAGE)).map(pidOf).filter(Boolean))
   return lines.filter((line) => nibs.has(pidOf(line)))
 }
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-const waitFor = async (what: string, seconds: number, ready: () => boolean | Promise<boolean>) => {
-  for (const until = Date.now() + seconds * 1000; Date.now() < until; await sleep(200))
-    if (await ready()) return
-  throw new Error(`gave up waiting for ${what} after ${seconds}s`)
-}
 /** What `work` comes to, or an error once it has taken too long. */
 const within = <T>(what: string, seconds: number, work: Promise<T>) =>
   Promise.race([
@@ -125,15 +119,6 @@ const within = <T>(what: string, seconds: number, work: Promise<T>) =>
     }),
   ])
 
-/** What this started, to be stopped on the way out, however that comes. */
-const started: { weston?: Bun.Subprocess; ui?: Bun.Subprocess; session?: boolean } = {}
-const stop = () => {
-  started.ui?.kill()
-  if (started.session) Bun.spawnSync(["waydroid", "session", "stop"])
-  // By pid: a pattern for weston would match more than this one.
-  started.weston?.kill()
-}
-process.on("exit", stop)
 for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const)
   process.on(signal, () => process.exit(code))
 
@@ -230,19 +215,6 @@ const builtApk = () => {
 }
 
 /**
- * Whether a compositor answers on the socket. The file alone says nothing:
- * a weston killed outright leaves it behind, and Waydroid cannot start on it.
- */
-const westonUp = () =>
-  new Promise<boolean>((resolve) => {
-    const socket = createConnection(`${process.env.XDG_RUNTIME_DIR}/${SOCKET}`)
-    socket.once("connect", () => (socket.destroy(), resolve(true)))
-    socket.once("error", () => resolve(false))
-  })
-
-const sessionRunning = () => /Session:\s*RUNNING/.test(run(["waydroid", "status"]))
-
-/**
  * The line of Android's that names the window with the focus. Asked of the
  * displays alone: once an app has stopped answering, as the launcher does in
  * a slow boot, all of `dumpsys window` starts with the windows as they were
@@ -254,33 +226,9 @@ const focused = () =>
     .find((line) => line.includes("mCurrentFocus"))
     ?.trim() ?? ""
 
-/**
- * A headless weston, a Waydroid session on it, and its UI shown. Without a
- * window showing, Waydroid freezes the container and adb calls it offline.
- */
+/** Waydroid, booted, with the home screen showing. */
 const startWaydroid = async () => {
-  const display = { WAYLAND_DISPLAY: SOCKET }
-  if (!(await westonUp())) {
-    started.weston = Bun.spawn(
-      ["weston", "--backend=headless", "--width=1080", "--height=2000", `--socket=${SOCKET}`],
-      { stdout: "ignore", stderr: "ignore" },
-    )
-    await waitFor("weston", 20, westonUp)
-  }
-  if (!sessionRunning()) {
-    started.session = true
-    Bun.spawn(["waydroid", "session", "start"], {
-      env: { ...process.env, ...display },
-      stdout: "ignore",
-      stderr: "ignore",
-    })
-    await waitFor("the Waydroid session", 120, sessionRunning)
-  }
-  started.ui = Bun.spawn(["waydroid", "show-full-ui"], {
-    env: { ...process.env, ...display },
-    stdout: "ignore",
-    stderr: "ignore",
-  })
+  const held = await holdWaydroid()
   await waitFor("Android to boot", 180, () => {
     Bun.spawnSync([ADB, "connect", DEVICE])
     const boot = Bun.spawnSync([ADB, "-s", DEVICE, "shell", "getprop", "sys.boot_completed"])
@@ -294,6 +242,7 @@ const startWaydroid = async () => {
   )
   // A "USB debugging" prompt left in front would take the launch's place.
   adb("shell", "input", "keyevent", "KEYCODE_BACK")
+  return held
 }
 
 /** Which of the home-screen shortcuts `dumpsys shortcut` lists as opening this app, not a released nib beside it. */
@@ -301,7 +250,7 @@ const ownShortcuts = (published: string) =>
   ["today", "new", "search"].filter((word) => published.includes(`act=${NAMESPACE}.shortcut.${word} cmp=${ACTIVITY} `))
 
 const apk = process.env.NIB_APK ?? builtApk()
-await startWaydroid()
+const waydroid = await startWaydroid()
 
 // Longer than `adb` gives: this writes the whole APK to what may be a busy disk.
 run([ADB, "-s", DEVICE, "install", "-r", apk], 600_000)
@@ -328,9 +277,10 @@ adb("shell", "am", "force-stop", PACKAGE)
  * The notes the checks write, removed on the way out however that comes, an
  * interrupt included: Waydroid's /sdcard outlasts `pm clear`, and notes an
  * interrupted run left there failed the next run's today's-note and new-note
- * checks. Before `stop`, which may end the session adb reaches them through.
- * And removed before nib starts: a run killed along with its Waydroid could
- * not, and nib opens a note that is there already to be read, not written.
+ * checks. Waydroid is there until this process has ended, so adb still
+ * reaches them. And removed before nib starts: a run killed along with its
+ * Waydroid could not, and nib opens a note that is there already to be read,
+ * not written.
  */
 const testNotes = new Set<string>()
 const testNote = (name: string) => {
@@ -898,8 +848,8 @@ const androidKeyboard = (on: boolean) => {
   if (on) adb("shell", "ime", "set", keyboard)
   keyboardOff = !on
 }
-// Interrupted, too, and before `stop` ends the session: a Waydroid left with
-// no keyboard would fail the next run's keyboard checks.
+// Interrupted, too: a Waydroid left with no keyboard would fail the next
+// run's keyboard checks.
 process.prependListener("exit", () => {
   try {
     if (keyboardOff) androidKeyboard(true)
@@ -1026,6 +976,13 @@ check(crashesAfter.length === 0, "and still nothing of nib's in the crash log", 
 const shot = `${OUT}/nib.png`
 writeFileSync(shot, Bun.spawnSync([ADB, "-s", DEVICE, "exec-out", "screencap", "-p"]).stdout)
 console.log(`\nscreenshot: ${shot}`)
+
+if (KEEP && !failures.length) {
+  // nib in front draws all the time, half a core's worth.
+  adb("shell", "am", "force-stop", PACKAGE)
+  await waydroid.keep(KEEP)
+  console.log(`Waydroid is left running for ${KEEP} minutes`)
+}
 
 console.log(failures.length ? `${failures.length} failing` : "all checks passed")
 process.exit(failures.length ? 1 : 0)
