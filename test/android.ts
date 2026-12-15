@@ -80,15 +80,21 @@ const check = (ok: boolean, label: string, detail = "") => {
   if (!ok) failures.push(label)
 }
 
-/** Runs a command to the end and hands back its output; throws if it fails. */
-const run = (cmd: string[], env: Record<string, string> = {}) => {
-  const result = Bun.spawnSync(cmd, { env: { ...process.env, ...env }, stderr: "pipe" })
+/** Runs a command to the end and hands back its output; throws if it fails, or takes over `limit` ms. */
+const run = (cmd: string[], limit?: number) => {
+  const result = Bun.spawnSync(cmd, { env: { ...process.env }, stderr: "pipe", timeout: limit })
   const out = result.stdout.toString()
+  if (result.exitedDueToTimeout) throw new Error(`gave up on ${cmd.join(" ")} after ${limit! / 1000}s\n${out}`)
   if (result.exitCode !== 0)
     throw new Error(`${cmd.join(" ")} exited ${result.exitCode}\n${out}${result.stderr.toString()}`)
   return out
 }
-const adb = (...args: string[]) => run([ADB, "-s", DEVICE, ...args])
+/**
+ * With a limit, since `am start -W` can wait for ever: a nib that was stopped
+ * while it wrote to a busy disk is not gone until that is done, over a minute
+ * once, and Android does not start the next one before then.
+ */
+const adb = (...args: string[]) => run([ADB, "-s", DEVICE, ...args], 180_000)
 /**
  * nib's entries in the crash log: those of every process that names nib in
  * one of its lines. That covers an exception in the app ("Process:
@@ -293,7 +299,8 @@ const startWaydroid = async () => {
 const apk = process.env.NIB_APK ?? builtApk()
 await startWaydroid()
 
-adb("install", "-r", apk)
+// Longer than `adb` gives: this writes the whole APK to what may be a busy disk.
+run([ADB, "-s", DEVICE, "install", "-r", apk], 600_000)
 // What an earlier run left in the app's data is not the change under test:
 // the app asks for storage once ever and remembers having asked, for one.
 adb("shell", "pm", "clear", PACKAGE)
@@ -367,33 +374,42 @@ const connected = () =>
     _android.devices({ omitDriverInstall: true }).then((all) => all.find((d) => d.serial() === DEVICE)),
   )
 let device: AndroidDevice | undefined
+/** The process nib runs in now, or nothing when it does not, or when adb does not say. */
+const pid = () =>
+  Bun.spawnSync([ADB, "-s", DEVICE, "shell", "pidof", PACKAGE], { timeout: 10_000 }).stdout.toString().trim()
 /** Lets go of the device, which may not answer either. */
 const disconnect = () => within("Playwright to let go of the device", 10, device?.close() ?? Promise.resolve()).catch(() => {})
 /**
  * nib's page, once the front end has drawn in it, over DevTools as Playwright
- * drives the browser checks. Not the page of process `gone`: Playwright keeps
- * a WebView until it sees its socket go, so straight after a force-stop it
- * would still hand back the dead one.
+ * drives the browser checks. The page of the process that runs now:
+ * Playwright keeps a WebView until it sees its socket go, so after a
+ * force-stop it can still list a dead one, which never answers.
  *
- * Attaching takes a second or two, but now and then gets no answer, and
- * Playwright sets no limit of its own: a check once stood there for eight
- * minutes. So it is tried once more, on a new connection to the device, since
- * the old one would hand back the same attempt.
+ * Attaching takes a second or two, but on a busy disk nib can take over 20
+ * seconds to answer as it starts, and now and then an attempt is never
+ * answered while a new one is, at once. Playwright sets no limit of its own.
+ * So it is tried for two minutes, 20 seconds at a time, each on a new
+ * connection to the device, since the old one would hand back the same
+ * attempt.
  */
-const nibsPage = async (gone = -1) => {
-  const ours = () => device?.webViews().find((view) => view.pkg() === PACKAGE && view.pid() !== gone)
-  const webView = async () => {
-    await waitFor("nib's WebView", 60, () => ours() !== undefined)
-    return ours()!
+const nibsPage = async () => {
+  const ours = () => {
+    const running = Number(pid())
+    return device?.webViews().find((view) => view.pkg() === PACKAGE && view.pid() === running)
   }
-  const attach = (view: AndroidWebView) => within("nib's WebView to let Playwright attach", 20, view.page())
-  // A WebView that never shows up is not waited for twice: only the attach is.
-  const page = await attach(await webView()).catch(async (error: Error) => {
-    console.log(`      ${error.message.split("\n")[0]}, so trying once more`)
-    await disconnect()
-    device = await connected()
-    return attach(await webView())
-  })
+  let page: Page | undefined
+  for (let tries = 1; !page; tries++) {
+    // One that never shows up is not waited for again: only the attach is.
+    let view: AndroidWebView | undefined
+    await waitFor("nib's WebView", 60, () => (view = ours()) !== undefined)
+    page = await within("nib's WebView to let Playwright attach", 20, view!.page()).catch(async (error: Error) => {
+      if (tries === 6) throw error
+      console.log(`      ${error.message.split("\n")[0]}, so trying again`)
+      await disconnect()
+      device = await connected()
+      return undefined
+    })
+  }
   await page.locator('.nib-path-button[aria-label="Open a note"]').waitFor({ timeout: 60_000 })
   return page
 }
@@ -447,7 +463,6 @@ const shows = async (page: Page | void | undefined, what: (page: Page) => Locato
 const emptySearch = (page: Page) => page.locator(".nib-switcher", { hasText: "Type to search" })
 const newNoteAsked = (page: Page) => page.locator(".nib-ask .nib-choice-button", { hasText: "Create" })
 
-const pid = () => Bun.spawnSync([ADB, "-s", DEVICE, "shell", "pidof", PACKAGE]).stdout.toString().trim()
 const before = pid()
 adb("shell", "rm", "-f", NOTE)
 adb(...SHORTCUT("today"))
@@ -480,12 +495,11 @@ adb("shell", "rm", "-f", NOTE)
 
 // Recents starts a task that has gone again with the intent that began it,
 // flagged FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY. Nobody picked anything then.
-const coldStarted = Number(pid())
 adb("shell", "am", "force-stop", PACKAGE)
 adb(
   "shell", "am", "start", "-W", "-f", "0x10100000", "-n", ACTIVITY, "-a", `${NAMESPACE}.shortcut.new`,
 )
-const reopened = device && (await nibsPage(coldStarted).catch(failed))
+const reopened = device && (await nibsPage().catch(failed))
 // nib asks after a shortcut once the note it starts on is there, which the
 // status line names. Nothing says that it found none, so this gives it a
 // second more to ask for a name.
@@ -513,9 +527,9 @@ let todaysFile = NOTE
 adb(...pinned(`${BEFORE}.md`))
 await shows(reopened, (page) => page.locator(".cm-line", { hasText: "SHOWN BEFORE" }))
 /** nib's page, as `nibsPage` gives it, once the typed note has opened in it. */
-const openTyped = async (gone = -1) => {
+const openTyped = async () => {
   adb(...pinned(`${TYPED}.md`))
-  const page = await nibsPage(gone)
+  const page = await nibsPage()
   await page.locator(".cm-line", { hasText: "first line" }).waitFor({ timeout: SAVE_LIMIT })
   return { page }
 }
@@ -877,12 +891,8 @@ try {
         Bun.spawnSync([ADB, "-s", DEVICE, "shell", "cat", `"${TYPED_FILE}"`]).stdout.toString().trim().split("\n").join(" / "),
       )
     }
-    // Asked of Android, not taken from `opened`, which is missing when the
-    // first attach failed: the page of the process stopped here would then
-    // pass for the new one, and fail this check for the wrong reason.
-    const stopped = Number(pid())
     adb("shell", "am", "force-stop", PACKAGE)
-    const again = await openTyped(stopped).catch(failed)
+    const again = await openTyped().catch(failed)
     const lines = (await again?.page.locator(".cm-line").allInnerTexts()) ?? []
     check(lines.join("\n") === `first line\n${TYPING}`, "and is in the note when nib starts again", again ? lines.join(" / ") : why)
     if (again) {
