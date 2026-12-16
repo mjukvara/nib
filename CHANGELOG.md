@@ -7,6 +7,12 @@ line along.
 
 ## 2026-12-16
 
+- A question or search opened while a note is still opening keeps the
+  keyboard. The note took it once it was there, and the name you were typing
+  for a new note went into its text. Dismissing a question, such as the one
+  for a new note or the one before deleting, now puts the cursor back in the
+  note.
+
 - Back and forward stay in the vault that is open. After switching vaults
   they went on to the notes of the vault before, opened as empty notes in the
   new one. Each switch now starts the history again.

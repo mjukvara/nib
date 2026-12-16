@@ -60,7 +60,7 @@ import { cycleHeading, toggleList, toggleTask } from "./prefix"
 import { keyBarMargin, keyBarSpace, mountKeyBar, showHistory, showKeyBar } from "./keybar"
 import { dailyNote, dateAndTime } from "./daily"
 import { focusTitle, mountTitle, showTitle } from "./title"
-import { openSwitcher, switcherIsOpen } from "./switcher"
+import { openSwitcher } from "./switcher"
 import { pickVault } from "./vaultPicker"
 import {
   adoptSharedVault,
@@ -275,9 +275,9 @@ async function renameCurrent(title: string) {
   if (target === currentNote) return
 
   if (!(await moveNote(currentNote, target))) showTitle(titleOf(currentNote))
-  // A rename looks through every note for links, and the palette can be
-  // opened before it is done; the editor gets the keyboard when it closes.
-  if (!switcherIsOpen()) view.focus()
+  // A rename looks through every note for links, and the palette or a
+  // question can be opened before it is done.
+  if (!askingSomething()) view.focus()
 }
 
 // The old paths of notes being moved, until what knew them there follows. On
@@ -458,6 +458,12 @@ let view: EditorView
 const keyboardOnScreen = () => matchMedia("(pointer: coarse)").matches
 
 /**
+ * Whether the palette, search or a question lies over the note and has the
+ * keyboard. They all lie on the same backdrop.
+ */
+const askingSomething = () => document.querySelector(".nib-switcher-backdrop") !== null
+
+/**
  * Put the cursor back in the note, unless that would raise a keyboard.
  *
  * For whatever hands the note back after being somewhere else, the palette
@@ -603,10 +609,10 @@ async function displayNote(path: string) {
   // scroll position restored before it. Not where that raises a keyboard,
   // unless the note was opened to be written in -- one just made, or one
   // that does not exist yet -- since otherwise it is there to be read.
-  // Nor while the palette is open: it opens without waiting for a note
-  // still being read, and gives the editor the keyboard when it closes.
+  // Nor while the palette, search or a question is open: they open without
+  // waiting for a note still being read, and what is typed is theirs.
   const writing = opened || (doc === null && !held)
-  if (!switcherIsOpen() && (writing || !keyboardOnScreen())) view.focus()
+  if (!askingSomething() && (writing || !keyboardOnScreen())) view.focus()
 
   if (held) {
     // A held state already has its selection; only the scroll needs putting
@@ -659,7 +665,7 @@ async function showTag(tag: string) {
   if (linkReads.size) {
     await Promise.allSettled([...linkReads])
     // Moved on meanwhile: the palette would open over something else.
-    if (currentNote !== from || switcherIsOpen()) return
+    if (currentNote !== from || askingSomething()) return
   }
   const notes = taggedWith(knownTags, tag)
   openSwitcher({
@@ -822,7 +828,10 @@ async function newNoteIn(folder: string) {
   // note is opened. Worth having on the note you are about to write: the one
   // you are writing next to is usually why you are writing it.
   const asked = await askNewIn("note", folder)
-  if (!asked) return
+  if (!asked) {
+    backToNote()
+    return
+  }
   await createNote(`${asked.folder ? `${asked.folder}/` : ""}${asked.text}.md`, asked.mod)
 }
 
@@ -913,7 +922,10 @@ async function openDailyNote(newTab = false) {
 
 async function newFolderIn(folder: string) {
   const answer = await askNewIn("folder", folder)
-  if (!answer) return
+  if (!answer) {
+    backToNote()
+    return
+  }
   const parent = answer.folder
 
   try {
@@ -939,7 +951,10 @@ async function renameFolderFromMenu(path: string) {
   const name = path.slice(parent ? parent.length + 1 : 0)
   const answer = await askText(`Rename folder "${path}"`, "Rename", name)
   const wanted = answer?.text.trim()
-  if (!wanted || wanted === name) return
+  if (!wanted || wanted === name) {
+    backToNote()
+    return
+  }
   if (wanted.includes("/")) {
     status("a folder's name cannot have a slash in it", "error")
     return
@@ -1041,7 +1056,10 @@ async function removeFolder(path: string) {
       : `Delete "${path}"? This cannot be undone.`,
     "Delete",
   )
-  if (!ok) return
+  if (!ok) {
+    backToNote()
+    return
+  }
 
   try {
     await flushSave()
@@ -1117,7 +1135,10 @@ async function removeNotes(paths: string[]) {
       ? `Delete "${titleOf(paths[0])}"? This cannot be undone.`
       : `Delete ${paths.length} notes? This cannot be undone.`
   const ok = await confirmAction(asked, "Delete")
-  if (!ok) return
+  if (!ok) {
+    backToNote()
+    return
+  }
 
   // One at a time, and what went before a failure is still gone: the tabs
   // and the tree have to hear about those.

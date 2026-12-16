@@ -521,11 +521,15 @@ const MADE_DIR = "browser-check-made-dir"
 const madeDir = `${VAULT}/${MADE_DIR}`
 const MADE_ROOT = "browser-check-made-root"
 const madeRoot = `${VAULT}/${MADE_ROOT}.md`
+/** Whether the note showing is the one called `name`. */
+const titled = async (name: string) => (await page.title()) === `nib - ${name}`
 try {
   await openSwitcher()
   await page.keyboard.type(`${MADE_DIR}/first`)
   await page.keyboard.press("Enter")
-  await settled()
+  // Waiting for the note itself, here and below: under load the pause between
+  // writing a note and opening it can outlast what settled() waits for.
+  await arrived(() => titled("first"))
 
   await page.keyboard.press("Control+n")
   await askOpen()
@@ -534,7 +538,7 @@ try {
 
   await page.keyboard.type("second")
   await page.keyboard.press("Enter")
-  await settled()
+  await arrived(() => titled("second"))
   check(existsSync(`${madeDir}/second.md`), "and writes the note beside the first")
 
   // Holding the modifier over the answer keeps the note it was asked from.
@@ -544,7 +548,7 @@ try {
   await askOpen()
   await page.keyboard.type("third")
   await page.keyboard.press("Control+Enter")
-  await settled()
+  await arrived(() => titled("third"))
   const afterNew = await page.locator(".nib-tab-label").allTextContents()
   check(
     existsSync(`${madeDir}/third.md`) &&
@@ -1087,6 +1091,49 @@ try {
     await page.locator(".nib-choice-button", { hasText: "Keep mine" }).click()
   if (existsSync(raceFile)) unlinkSync(raceFile)
   if (existsSync(raceNudge)) unlinkSync(raceNudge)
+}
+
+// A question asked, or search opened, while a note is still on its way keeps
+// the keyboard when the note arrives. The note took it, and the name being
+// typed went into its text.
+const LATE = "browser-check-late"
+const lateText = "late to arrive\n"
+let lateRead = { start: Promise.resolve(false), release: () => {} }
+const editorText = () => page.evaluate(() => (window as any).__view.state.doc.toString() as string)
+const editorFocused = () => page.evaluate(() => (window as any).__view.hasFocus as boolean)
+for (const [what, keys, field] of [
+  ["the question Mod-N asks", "Control+n", ".nib-ask-field"],
+  ["search", "Control+Shift+f", ".nib-search input"],
+]) {
+  const name = `${LATE}-${keys === "Control+n" ? "ask" : "search"}`
+  const file = `${VAULT}/${name}.md`
+  writeFileSync(file, lateText)
+  try {
+    await page.locator(".nib-tree-file", { hasText: name }).first().waitFor({ timeout: 10000 })
+    lateRead = holdNextRead(name)
+    await openSwitcher()
+    await page.keyboard.type(name)
+    await page.keyboard.press("Enter")
+    check(await lateRead.start, `a note is on its way when ${what} opens`)
+    await page.keyboard.press(keys)
+    await page.locator(field).waitFor({ timeout: 5000 })
+    lateRead.release()
+    const arrived = await until(async () => (await editorText()) === lateText)
+    await frames()
+    await page.keyboard.type("typed")
+    check(
+      arrived && (await page.locator(field).inputValue()) === "typed" && (await editorText()) === lateText,
+      `${what} keeps the keyboard when the note arrives`,
+      JSON.stringify([await page.locator(field).inputValue(), await editorText()]),
+    )
+    await page.keyboard.press("Escape")
+    check(await until(editorFocused), `and dismissing ${what} gives the note the keyboard`)
+  } finally {
+    lateRead.release()
+    if (await page.locator(field).isVisible()) await page.keyboard.press("Escape")
+    await settled()
+    if (existsSync(file)) unlinkSync(file)
+  }
 }
 
 // Rename from the menu, on a note that is slow to arrive: the cursor goes to

@@ -103,6 +103,18 @@ try {
   await page.keyboard.press("Escape")
   await until(async () => (await page.locator(".nib-menu").count()) === 0)
 
+  // Dismissing what the menu asks gives the note the keyboard back.
+  for (const item of ["New folder", "Rename folder", "Delete folder"]) {
+    await page.locator(".nib-tree-dir", { hasText: SHELF }).click({ button: "right" })
+    await page.locator(".nib-menu-item", { hasText: item }).click()
+    await page.locator(".nib-confirm").waitFor({ timeout: 5000 })
+    await page.keyboard.press("Escape")
+    check(
+      await until(() => page.evaluate(() => (window as any).__view.hasFocus as boolean)),
+      `dismissing "${item}" gives the note the keyboard`,
+    )
+  }
+
   // Dragging a note onto a folder moves it, and the links naming it follow.
   const DRAGGED = "browser-check-dragged"
   const POINTER = "browser-check-pointer"

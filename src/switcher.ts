@@ -149,10 +149,6 @@ interface Options {
 
 let close: (() => void) | null = null
 
-export function switcherIsOpen(): boolean {
-  return close !== null
-}
-
 export function openSwitcher({
   notes,
   recent,
