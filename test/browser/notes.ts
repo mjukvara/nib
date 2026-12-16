@@ -1136,14 +1136,196 @@ for (const [what, keys, field] of [
   }
 }
 
+// The title and the tree's filter keep the keyboard too when they are gone to
+// while a note is on its way, and a title being edited stays that of the note
+// it was clicked for. It was taken for the new note's, which got its name.
+const NAMED = "browser-check-named"
+// One for each time a note is held on its way, as one open already is not read.
+const NEXT = ["a", "b", "c", "d"].map((name) => `browser-check-next-${name}`)
+const namedDir = `${VAULT}/${NAMED}`
+const titleField = page.locator("#note-title")
+const filterInput = page.locator(".nib-tree-filter")
+const focusedOn = (selector: string) =>
+  page.evaluate((s) => document.activeElement?.matches(s) === true, selector)
+const goToNote = (path: string) =>
+  page.evaluate((p) => void (location.hash = encodeURIComponent(`${p}.md`)), path)
+/** The files of this section, to tell what was renamed. */
+const namedFiles = () =>
+  [...readdirSync(namedDir), ...readdirSync(VAULT).filter((file) => file.startsWith("browser-check-next-")).sort()]
+    .map((file) => file.replace(/\.md$/, ""))
+    .join()
+/** What they are when only the one in the folder was renamed. */
+const onlyNamed = (name: string) => [name, ...NEXT].join()
+const openNamed = async (name: string) => {
+  await goToNote(`${NAMED}/${name}`)
+  await until(async () => (await docNow()) === "named\n" && (await titleField.inputValue()) === name)
+  await settled()
+}
+let nextRead = { start: Promise.resolve(false), release: () => {} }
+mkdirSync(namedDir)
+writeFileSync(`${namedDir}/one.md`, "named\n")
+for (const name of NEXT) writeFileSync(`${VAULT}/${name}.md`, "next\n")
+try {
+  await indexed(`${NAMED}/one.md`)
+  for (const name of NEXT) await indexed(`${name}.md`)
+
+  // Gone to while the next note is read.
+  await openNamed("one")
+  nextRead = holdNextRead(NEXT[0])
+  await goToNote(NEXT[0])
+  check(await nextRead.start, "a note is on its way when the title is clicked")
+  await titleField.fill("tw")
+  nextRead.release()
+  await until(async () => (await docNow()) === "next\n")
+  await frames()
+  await page.keyboard.type("o")
+  check(
+    (await focusedOn("#note-title")) && (await titleField.inputValue()) === "two" && (await docNow()) === "next\n",
+    "the title keeps the keyboard when the note arrives",
+    JSON.stringify([await titleField.inputValue(), await docNow()]),
+  )
+  await page.keyboard.press("Enter")
+  await until(async () => existsSync(`${namedDir}/two.md`))
+  await settled()
+  check(namedFiles() === onlyNamed("two"), "and renames the note it was the title of", namedFiles())
+  check(
+    await until(async () => (await titleField.inputValue()) === NEXT[0]),
+    "and then names the note showing",
+    await titleField.inputValue(),
+  )
+
+  // Entered before the next note is there.
+  await openNamed("two")
+  nextRead = holdNextRead(NEXT[1])
+  await goToNote(NEXT[1])
+  check(await nextRead.start, "a note is on its way when a title is entered")
+  await titleField.fill("three")
+  await page.keyboard.press("Enter")
+  await until(async () => existsSync(`${namedDir}/three.md`))
+  nextRead.release()
+  await until(async () => (await docNow()) === "next\n" && (await titleField.inputValue()) === NEXT[1])
+  await settled()
+  check(
+    namedFiles() === onlyNamed("three") && (await titleField.inputValue()) === NEXT[1],
+    "a title entered while the next note is read renames the note it was the title of",
+    namedFiles(),
+  )
+
+  // Left by going to another note, with nothing slow about it.
+  await openNamed("three")
+  await titleField.click()
+  await goToNote(NEXT[1])
+  await until(async () => (await docNow()) === "next\n" && (await editorFocused()))
+  await settled()
+  check(
+    namedFiles() === onlyNamed("three") && (await titleField.inputValue()) === NEXT[1],
+    "going to another note from a title left as it was renames nothing",
+    namedFiles(),
+  )
+  await openNamed("three")
+  await titleField.fill("four")
+  await goToNote(NEXT[1])
+  await until(async () => (await docNow()) === "next\n" && (await editorFocused()))
+  await until(async () => existsSync(`${namedDir}/four.md`))
+  await settled()
+  check(
+    namedFiles() === onlyNamed("four") && (await titleField.inputValue()) === NEXT[1],
+    "and from an edited one renames the note it was the title of",
+    namedFiles(),
+  )
+
+  // Gone back to while its note is still being renamed, with links to look
+  // through: it keeps the keyboard, and goes on from the new name.
+  await openNamed("four")
+  let renameHeld = () => {}
+  const renameGoesOn = new Promise<void>((resolve) => (renameHeld = resolve))
+  const holdRename = async (route: Route) => {
+    await renameGoesOn
+    await route.continue()
+  }
+  await page.route("**/api/rename", holdRename)
+  try {
+    await titleField.fill("five")
+    const asked = page.waitForRequest("**/api/rename", { timeout: 5000 })
+    await page.keyboard.press("Enter")
+    await asked
+    await titleField.click()
+    renameHeld()
+    await until(async () => (await hashNow()) === `${NAMED}/five.md`)
+    await settled()
+    check(await focusedOn("#note-title"), "a title gone back to during its rename keeps the keyboard")
+    await titleField.fill("six")
+    await page.keyboard.press("Enter")
+    await until(async () => existsSync(`${namedDir}/six.md`))
+    await settled()
+    check(
+      namedFiles() === onlyNamed("six") && (await titleField.inputValue()) === "six",
+      "and what is entered there renames the note under its new name",
+      JSON.stringify([await titleField.inputValue(), namedFiles()]),
+    )
+  } finally {
+    renameHeld()
+    await page.unroute("**/api/rename", holdRename)
+  }
+
+  // Had when the next note was asked for, left, and gone back to.
+  await openNamed("six")
+  await titleField.click()
+  nextRead = holdNextRead(NEXT[3])
+  await goToNote(NEXT[3])
+  check(await nextRead.start, "a note is on its way when the title is left and gone back to")
+  await titleField.blur()
+  await titleField.click()
+  nextRead.release()
+  await until(async () => (await docNow()) === "next\n")
+  await frames()
+  check(await focusedOn("#note-title"), "a title gone back to keeps the keyboard when the note arrives")
+  await page.keyboard.press("Escape")
+
+  // The tree's filter.
+  await openNamed("six")
+  nextRead = holdNextRead(NEXT[2])
+  await goToNote(NEXT[2])
+  check(await nextRead.start, "a note is on its way when the tree is filtered")
+  await page.locator('[aria-label="Filter the tree"]').click()
+  await filterInput.waitFor({ timeout: 5000 })
+  await page.keyboard.type("ne")
+  nextRead.release()
+  await until(async () => (await docNow()) === "next\n")
+  await frames()
+  await page.keyboard.type("xt")
+  check(
+    (await filterInput.inputValue()) === "next" && (await docNow()) === "next\n",
+    "the tree's filter keeps the keyboard when the note arrives",
+    JSON.stringify([await filterInput.inputValue(), await docNow()]),
+  )
+  await openNamed("six")
+  check(await editorFocused(), "and gives it up to a note opened from there")
+} finally {
+  nextRead.release()
+  if (await filterInput.isVisible()) {
+    await filterInput.focus()
+    await page.keyboard.press("Escape")
+    await page.keyboard.press("Escape")
+  }
+  await settled()
+  rmSync(namedDir, { recursive: true, force: true })
+  for (const name of NEXT) rmSync(`${VAULT}/${name}.md`, { force: true })
+}
+
 // Rename from the menu, on a note that is slow to arrive: the cursor goes to
 // its title once it is shown, however long that takes, and the editor
 // showing it does not take the cursor back. Held well past the 150ms the
 // menu used to wait for.
 const SLOW = "browser-check-slow-rename"
 const slowFile = `${VAULT}/${SLOW}.md`
+const COMING = "browser-check-coming"
+const comingFile = `${VAULT}/${COMING}.md`
+const renamedFile = `${VAULT}/browser-check-came.md`
 writeFileSync(slowFile, "slow to arrive\n")
+writeFileSync(comingFile, "coming\n")
 let slowRead = { start: Promise.resolve(false), release: () => {} }
+let readAgain = slowRead
 try {
   await page.locator(".nib-tree-file", { hasText: SLOW }).first().waitFor({ timeout: 10000 })
   slowRead = holdNextRead(SLOW)
@@ -1174,9 +1356,38 @@ try {
     JSON.stringify(title),
   )
   await page.keyboard.press("Escape")
+
+  // The same on a note opened already and still on its way, while the title
+  // above the text is that of the note before.
+  const coming = page.locator(".nib-tree-file", { hasText: COMING }).first()
+  await coming.waitFor({ timeout: 10000 })
+  slowRead = holdNextRead(COMING)
+  await coming.click()
+  check(await slowRead.start, "a note is on its way when it is renamed from the menu")
+  readAgain = holdNextRead(COMING)
+  await coming.click({ button: "right" })
+  await page.locator(".nib-menu-item", { hasText: "Rename" }).click()
+  await readAgain.start
+  slowRead.release()
+  // Not settled(): the second read is still held.
+  await page.waitForTimeout(300)
+  await frames()
+  check(!(await focusedOn("#note-title")), "the title of the note before is not offered for it")
+  readAgain.release()
+  await until(async () => (await docNow()) === "coming\n" && (await focusedOn("#note-title")))
+  await page.keyboard.type("browser-check-came")
+  await page.keyboard.press("Enter")
+  await until(async () => existsSync(renamedFile))
+  await settled()
+  check(
+    existsSync(renamedFile) && !existsSync(comingFile) && existsSync(slowFile),
+    "and the name typed is given to the note it was asked for",
+    JSON.stringify([await docNow(), await hashNow()]),
+  )
 } finally {
   slowRead.release()
-  if (existsSync(slowFile)) unlinkSync(slowFile)
+  readAgain.release()
+  for (const file of [slowFile, comingFile, renamedFile]) rmSync(file, { force: true })
 }
 
 // A note slow to be read leaves the one before it in the editor meanwhile.
@@ -1186,8 +1397,10 @@ const STAYED = "browser-check-stayed"
 const AWAITED = "browser-check-awaited"
 const LATER = "browser-check-later"
 const MOVED = "browser-check-moved-on"
-const openingFiles = [STAYED, AWAITED, LATER, MOVED].map((name) => `${VAULT}/${name}.md`)
-const [stayedFile, awaitedFile, laterFile, movedFile] = openingFiles
+const openingFiles = [STAYED, AWAITED, LATER].map((name) => `${VAULT}/${name}.md`)
+const [stayedFile, awaitedFile, laterFile] = openingFiles
+const movedFile = `${VAULT}/${MOVED}/${AWAITED}.md`
+mkdirSync(`${VAULT}/${MOVED}`)
 writeFileSync(stayedFile, "stayed\n")
 writeFileSync(awaitedFile, "awaited\n")
 writeFileSync(laterFile, "later\n")
@@ -1308,13 +1521,12 @@ try {
   await until(async () => (await docNow()) === "and worked on still later\n")
   await settled()
 
-  // Moved while it is read: it shows, and is saved, under its new name only.
+  // Moved while it is read: it shows, and is saved, where it was moved only.
   awaitedRead = holdNextRead(AWAITED)
   await goTo(AWAITED)
   check(await awaitedRead.start, "a note about to be moved is read")
-  await page.locator("#note-title").fill(MOVED)
-  await page.keyboard.press("Enter")
-  await until(async () => (await hashNow()) === `${MOVED}.md`)
+  await page.dragAndDrop(`.nib-tree-file:text-is("${AWAITED}")`, `.nib-tree-dir:has-text("${MOVED}")`)
+  await until(async () => (await hashNow()) === `${MOVED}/${AWAITED}.md`)
   awaitedRead.release()
   await until(async () => (await docNow()) === "awaited\n")
   await settled()
@@ -1323,12 +1535,13 @@ try {
   await page.keyboard.type("moved ")
   check(
     (await diskHolds(movedFile, "moved awaited\n")) && !existsSync(awaitedFile),
-    "a note moved while it is read is saved under its new name",
-    `${JSON.stringify(await docNow())}, old name ${existsSync(awaitedFile) ? "there again" : "gone"}`,
+    "a note moved while it is read is saved where it was moved",
+    `${JSON.stringify(await docNow())}, old path ${existsSync(awaitedFile) ? "there again" : "gone"}`,
   )
 } finally {
   awaitedRead.release()
   for (const file of openingFiles) if (existsSync(file)) unlinkSync(file)
+  rmSync(`${VAULT}/${MOVED}`, { recursive: true, force: true })
 }
 
 // An outside edit read while switching notes belongs to the note it was read

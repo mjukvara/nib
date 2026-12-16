@@ -59,7 +59,7 @@ import { mountPath, showModified, showPath } from "./path"
 import { cycleHeading, toggleList, toggleTask } from "./prefix"
 import { keyBarMargin, keyBarSpace, mountKeyBar, showHistory, showKeyBar } from "./keybar"
 import { dailyNote, dateAndTime } from "./daily"
-import { focusTitle, mountTitle, showTitle } from "./title"
+import { focusTitle, mountTitle, restoreTitle, showTitle, titleMoved } from "./title"
 import { openSwitcher } from "./switcher"
 import { pickVault } from "./vaultPicker"
 import {
@@ -262,22 +262,22 @@ const titleOf = (path: string) => (path.split("/").pop() ?? path).replace(/\.md$
 const folderOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "")
 
 /**
- * Rename the open note to `title`.
+ * Rename the note at `path` to `title`, as typed above it.
  *
- * A bare title stays in the folder the note is already in; one containing a
- * slash is taken as a path, which is how a note is moved.
+ * Not always the note showing: another can have been opened before the title
+ * was left. A bare title stays in the folder the note is already in; one
+ * containing a slash is taken as a path, which is how a note is moved.
  */
-async function renameCurrent(title: string) {
-  const folder = currentNote.includes("/")
-    ? currentNote.slice(0, currentNote.lastIndexOf("/") + 1)
-    : ""
+async function renameTitled(path: string, title: string) {
+  const before = wentBeside
+  const folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/") + 1) : ""
   const target = title.includes("/") ? `${title}.md` : `${folder}${title}.md`
-  if (target === currentNote) return
+  if (target === path) return
 
-  if (!(await moveNote(currentNote, target))) showTitle(titleOf(currentNote))
-  // A rename looks through every note for links, and the palette or a
-  // question can be opened before it is done.
-  if (!askingSomething()) view.focus()
+  if (!(await moveNote(path, target))) restoreTitle()
+  // A rename looks through every note for links, and something else can be
+  // gone to before it is done.
+  if (!keyboardTaken(before)) view.focus()
 }
 
 // The old paths of notes being moved, until what knew them there follows. On
@@ -335,13 +335,13 @@ function followRename(from: string, to: string) {
   tabs = tabs.map((tab) => (tab === from ? to : tab))
   pinned = pinned.map((tab) => (tab === from ? to : tab))
 
+  titleMoved(from, to, titleOf(to))
   if (from === loadedNote) loadedNote = to
   if (from === currentNote) {
     currentNote = to
     // Not by assigning the hash, which would fire hashchange and reload a
     // note that is already open.
     renameEntry(to)
-    showTitle(titleOf(to))
     showPath(vaultName(), to)
     // Still being read, under the name it no longer has.
     if (loadedNote !== to) void showNote(to)
@@ -463,6 +463,28 @@ const keyboardOnScreen = () => matchMedia("(pointer: coarse)").matches
  */
 const askingSomething = () => document.querySelector(".nib-switcher-backdrop") !== null
 
+/** The title or the tree's filter, if that has the keyboard. */
+function typingBesideNote(): Element | null {
+  const focused = document.activeElement
+  return focused?.matches("#note-title, .nib-tree-filter") ? focused : null
+}
+
+/** How many times one of those was gone to. */
+let wentBeside = 0
+document.addEventListener("focusin", () => {
+  if (typingBesideNote()) wentBeside++
+})
+
+/**
+ * Whether what is typed goes somewhere that was gone to while the note was
+ * waited for, and is not to be taken from there. `before` is what
+ * `wentBeside` was when the wait began: a field left for the note by opening
+ * it gives the keyboard up, unless it was gone back to since.
+ */
+function keyboardTaken(before: number): boolean {
+  return askingSomething() || (typingBesideNote() !== null && wentBeside !== before)
+}
+
 /**
  * Put the cursor back in the note, unless that would raise a keyboard.
  *
@@ -539,12 +561,20 @@ function shown(path: string): Promise<void> {
   })
 }
 
+/** The note asked for last, shown by now or not. */
+let asked = ""
+
 async function showNote(path: string) {
+  asked = path
+  const showing = displayNote(path)
+  const turn = opens
   try {
-    await displayNote(path)
+    await showing
   } finally {
-    const waiting = showWaiters.get(path) ?? []
-    showWaiters.delete(path)
+    // Asked for again meanwhile: whoever waits for it, waits for that.
+    const again = turn !== opens && asked === path
+    const waiting = again ? [] : (showWaiters.get(path) ?? [])
+    if (!again) showWaiters.delete(path)
     for (const resolve of waiting) resolve()
   }
 }
@@ -557,6 +587,7 @@ async function displayNote(path: string) {
   pendingWrite = false
   const hitLine = pendingLine
   pendingLine = null
+  const before = wentBeside
   const turn = ++opens
   let held: EditorState | undefined
   let doc: string | null = null
@@ -602,17 +633,18 @@ async function displayNote(path: string) {
   drawTabs(path)
   noteOpened(path)
   drawSidebar()
-  showTitle(titleOf(path))
+  showTitle(path, titleOf(path))
   showPath(vaultName(), path)
   showEdited()
   // Focus first: focusing scrolls the caret into view, which would undo a
   // scroll position restored before it. Not where that raises a keyboard,
   // unless the note was opened to be written in -- one just made, or one
   // that does not exist yet -- since otherwise it is there to be read.
-  // Nor while the palette, search or a question is open: they open without
-  // waiting for a note still being read, and what is typed is theirs.
+  // Nor while the palette, search or a question is open, or the title or the
+  // tree's filter was gone to since: none of them waits for a note still
+  // being read, and what is typed is theirs.
   const writing = opened || (doc === null && !held)
-  if (!askingSomething() && (writing || !keyboardOnScreen())) view.focus()
+  if (!keyboardTaken(before) && (writing || !keyboardOnScreen())) view.focus()
 
   if (held) {
     // A held state already has its selection; only the scroll needs putting
@@ -1116,7 +1148,9 @@ async function duplicateNote(path: string) {
  * name is edited. A note that is not open has to be opened to reach it.
  */
 async function renameFromMenu(path: string) {
-  if (path !== currentNote) {
+  // The one opened last may still be on its way, with the title of the note
+  // before it above the text.
+  if (path !== currentNote || path !== loadedNote) {
     // Not a fixed wait: a note can take far longer than that to read on a
     // phone, and showing it gives the editor the cursor, after the title had it.
     const arrived = shown(path)
@@ -1387,6 +1421,9 @@ async function readIndex() {
 const vaultName = () => vaultRoot.split("/").filter(Boolean).pop() ?? vaultRoot
 
 function drawSidebar() {
+  // Drawing the tree again gives the filter back a keyboard it had, which is
+  // not going to it.
+  const went = wentBeside
   renderSidebar({
     notes: knownNotes,
     folders: knownFolders,
@@ -1405,6 +1442,7 @@ function drawSidebar() {
     onNewFolder: () => void newFolderIn(folderOf(currentNote)),
     onOpenVault: desktop ? () => void switchVault() : undefined,
   })
+  wentBeside = went
 }
 
 // --- the vault changing underneath ----------------------------------------
@@ -1833,7 +1871,7 @@ async function main() {
     }
   })
 
-  mountTitle({ onRename: (title) => void renameCurrent(title) })
+  mountTitle({ onRename: (path, title) => void renameTitled(path, title) })
   mountPath({
     onFolder: (folder) => {
       revealFolder(folder)

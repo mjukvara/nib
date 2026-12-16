@@ -7,6 +7,13 @@ line along.
 
 ## 2026-12-16
 
+- A title being edited renames the note it belongs to, also when another note
+  is opened before you are done. It gave its name to the note just opened. And
+  the title and the tree's filter keep the keyboard when you go to them while
+  a note is still opening, where the rest of what you typed went into the note.
+  A title you are editing stays above the new note until you leave it.
+  Rename in the tree's menu waits for a note still opening, too.
+
 - On macOS, nib's shortcuts are on Cmd alone, and Ctrl with a letter is left
   to the system's own editing keys. Ctrl-D deleted a character and then opened
   today's note as well, and Ctrl-B, F, H, N and O did two things too. The tabs
