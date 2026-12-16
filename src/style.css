@@ -1594,6 +1594,22 @@ body.nib-with-sidebar #tabs { left: var(--sidebar-width); padding-left: 0.35rem;
   .nib-modified { display: none; }
 }
 
+/* The notes and tags offered while a link or a tag is typed. CodeMirror
+   draws the list for a light page unless told otherwise, and nib's text is
+   light in the dark, so both colours are given here. The picked row keeps
+   its colour while the list is being updated, when CodeMirror would grey
+   it. Inside `.cm-editor` so it outranks CodeMirror's own theme. */
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete {
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--rule);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.25);
+}
+.cm-editor .cm-tooltip.cm-tooltip-autocomplete ul li[aria-selected] {
+  background: var(--selection);
+  color: var(--fg);
+}
+
 /* The start of a linked note, shown while a `[[link]]` is hovered. Inside
    `.cm-editor` so it outranks CodeMirror's own tooltip theme. */
 .cm-editor .cm-tooltip.nib-link-preview {

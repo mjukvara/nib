@@ -2250,6 +2250,41 @@ try {
       const doc = (window as any).__view.state.doc
       return doc.line(doc.lines).text as string
     })
+  /**
+   * The contrast of text with what is painted behind it in the list: the
+   * lowest of the rows not picked and of their details, and the picked row's.
+   * `pickedRow` is that of the picked row's background with the others'.
+   */
+  const listContrast = () =>
+    page.evaluate(() => {
+      const luminance = (rgb: string) => {
+        const [r, g, b] = rgb.match(/\d+/g)!.slice(0, 3).map((n) => {
+          const c = Number(n) / 255
+          return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+        })
+        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+      }
+      const ratio = (a: string, b: string) => {
+        const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p)
+        return Math.round(((x! + 0.05) / (y! + 0.05)) * 100) / 100
+      }
+      const behind = (el: Element): string => {
+        const { backgroundColor } = getComputedStyle(el)
+        return backgroundColor === "rgba(0, 0, 0, 0)" && el.parentElement ? behind(el.parentElement) : backgroundColor
+      }
+      // Nothing found is no contrast, not a pass.
+      const lowest = (selector: string) => {
+        const found = [...document.querySelectorAll(`.cm-tooltip-autocomplete ${selector}`)]
+        return found.length ? Math.min(...found.map((el) => ratio(getComputedStyle(el).color, behind(el)))) : 0
+      }
+      const list = document.querySelector(".cm-tooltip-autocomplete")!
+      return {
+        rows: lowest("li:not([aria-selected]) .cm-completionLabel"),
+        details: lowest("li:not([aria-selected]) .cm-completionDetail"),
+        picked: lowest("li[aria-selected] span"),
+        pickedRow: ratio(behind(list.querySelector("li[aria-selected]")!), behind(list)),
+      }
+    })
   /** Put `text` on a line of its own at the end, then type `typed` after it. */
   const typeAtEnd = async (text: string, typed: string) => {
     await page.evaluate((text) => {
@@ -2302,6 +2337,17 @@ try {
     )
     const details = await page.locator(".cm-tooltip-autocomplete li .cm-completionDetail").allTextContents()
     check(details[0] === "4 notes" && details[4] === "1 note", "each with the number of notes that use it", JSON.stringify(details))
+
+    for (const scheme of ["dark", "light"] as const) {
+      await page.emulateMedia({ colorScheme: scheme })
+      const contrast = await listContrast()
+      check(
+        contrast.rows >= 4.5 && contrast.details >= 4.5 && contrast.picked >= 4.5 && contrast.pickedRow >= 1.8,
+        `the list can be read in ${scheme} mode, the picked row too, which stands out`,
+        JSON.stringify(contrast),
+      )
+    }
+    await page.emulateMedia({ colorScheme: null })
 
     await page.keyboard.type("m")
     await until(async () => JSON.stringify(await labels()) === JSON.stringify(["sgmid"]))

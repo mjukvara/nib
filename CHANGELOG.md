@@ -5,6 +5,11 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-12-16
+
+- The list of notes and tags offered while you type a link or a tag can be
+  read in dark mode. It has nib's own colours now, in light mode too.
+
 ## 2026-12-15
 
 - Typing on while another note opens no longer loses text. What you typed
