@@ -46,6 +46,11 @@ export function holdsPlace(view: EditorView, again: () => void) {
   return view.plugin(shownCursor)?.again === again
 }
 
+/** Whether the note was scrolled to its cursor since `holdPlace`, as typing does. */
+export function cursorShown(view: EditorView) {
+  return view.plugin(shownCursor)?.again === showCursor
+}
+
 /**
  * Measure the note again after something drawn in it, such as an image, took
  * its height late.

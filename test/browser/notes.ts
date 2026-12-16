@@ -2644,6 +2644,125 @@ try {
   rmSync(lateDir, { recursive: true, force: true })
 }
 
+// A note scrolled far from its cursor. What is between the two is not drawn
+// when the note is opened again, and the editor guesses how high lines that
+// wrap are, so the way from the cursor does not lead back to what was shown.
+{
+  const FAR = "browser-check-far"
+  const OTHER = "browser-check-far-other"
+  const farFiles = [FAR, OTHER].map((name) => `${VAULT}/${name}.md`)
+  /** The line at the top of the window, and how far its top is from there. */
+  const shown = () =>
+    page.evaluate(() => {
+      const view = (window as any).__view
+      const block = view.lineBlockAtHeight(-view.documentTop)
+      return { line: view.state.doc.lineAt(block.from).number, top: Math.round(block.top + view.documentTop) }
+    })
+  const go = async (name: string) => {
+    await page.goto(`${APP_URL}#${name}.md`)
+    await noteOpen(`${name}.md`)
+  }
+  try {
+    const words = "with words that wrap over some lines of the window "
+    const text = Array.from({ length: 200 }, (_, i) => `Paragraph ${i} ${words.repeat(1 + ((i * 7) % 9))}\n`).join("\n")
+    for (const file of farFiles) writeFileSync(file, text)
+    await indexed(`${OTHER}.md`)
+    await go(FAR)
+    await page.evaluate(() => (window as any).__view.dispatch({ selection: { anchor: 0 }, scrollIntoView: true }))
+    await caretStill()
+    // With the wheel, a screen at a time, so that all on the way is drawn.
+    const { width, height } = page.viewportSize()!
+    await page.mouse.move(width / 2, height / 2)
+    for (let i = 0; i < 15; i++) {
+      const from = await page.evaluate(() => scrollY)
+      await page.mouse.wheel(0, 600)
+      await until(async () => (await page.evaluate(() => scrollY)) > from)
+      await frames()
+    }
+    const left = await shown()
+    const isBack = (at: typeof left) => at.line === left.line && Math.abs(at.top - left.top) <= 2
+    const back = async () => {
+      await until(async () => isBack(await shown()))
+      // It has to stay there, too.
+      await frames(6)
+      return shown()
+    }
+
+    await page.reload()
+    await noteOpen(`${FAR}.md`)
+    const reloaded = await back()
+    check(
+      left.line > 20 && isBack(reloaded),
+      "a note left far from its cursor is opened at the line it was left at",
+      JSON.stringify({ left, reloaded }),
+    )
+
+    await go(OTHER)
+    await go(FAR)
+    const returned = await back()
+    check(isBack(returned), "and so it is when gone back to from another note", JSON.stringify({ left, returned }))
+
+    // The cursor below the window instead of above it.
+    await page.evaluate(() => {
+      const view = (window as any).__view
+      view.dispatch({ selection: { anchor: view.state.doc.length } })
+    })
+    await frames()
+    const before = await shown()
+    await page.reload()
+    await noteOpen(`${FAR}.md`)
+    const below = await back()
+    check(
+      isBack(before) && isBack(below),
+      "and with the cursor below the window",
+      JSON.stringify({ left, before, below }),
+    )
+
+    // Typed before the first frame after opening, which is when the note is put
+    // back in its place: what was typed is what has to be seen. The frames are
+    // held back for that, as on a slow device.
+    const early = await browser.newPage()
+    try {
+      await early.addInitScript((key) => {
+        localStorage.setItem(key, JSON.stringify({ anchor: 0, head: 0, caretTop: 136, line: null }))
+        const frame = window.requestAnimationFrame.bind(window)
+        const waiting: FrameRequestCallback[] = []
+        let held = true
+        window.requestAnimationFrame = (run) => (held ? waiting.push(run) : frame(run))
+        ;(window as any).__frames = () => {
+          held = false
+          for (const run of waiting) frame(run)
+        }
+      }, `md:notes:position:${FAR}.md`)
+      await early.goto(`${APP_URL}#${FAR}.md`)
+      await early.waitForFunction(() => (window as any).__view?.state.doc.length > 1000)
+      const typed = await early.evaluate(async () => {
+        const view = (window as any).__view
+        const at = view.state.doc.line(201).from
+        view.dispatch({
+          changes: { from: at, insert: "x" },
+          selection: { anchor: at + 1 },
+          scrollIntoView: true,
+          userEvent: "input.type",
+        })
+        ;(window as any).__frames()
+        for (let i = 0; i < 10; i++) await new Promise((done) => requestAnimationFrame(done))
+        return { caret: Math.round(view.coordsAtPos(at + 1)?.bottom ?? -1), height: innerHeight }
+      })
+      check(
+        typed.caret > typed.height / 2 && typed.caret <= typed.height,
+        "typing in a note just opened is not scrolled to where the note was left",
+        JSON.stringify(typed),
+      )
+    } finally {
+      await early.close()
+    }
+  } finally {
+    for (const file of farFiles) rmSync(file, { force: true })
+    await indexed(`${OTHER}.md`, true)
+  }
+}
+
 // Tags. A `#tag` in a note is drawn as a link, and following it lists the
 // notes that have it in the palette, where one is picked. A heading's `# `,
 // code, a URL's fragment and an issue number are not tags, in the editor or
