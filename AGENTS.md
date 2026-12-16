@@ -96,11 +96,14 @@ leaves a screenshot and Android's log, whose paths it prints at the end. It
 keeps the last three APKs it built in `src-tauri/target/check-android`, each
 named by a hash of what the app is built from, and takes one of those when
 nothing in that has changed, such as when only `test/` has; delete them to
-build again. A build takes about three minutes in a new worktree that
-starts with a copy of `src-tauri/target`, once Gradle's build cache in
-`~/.gradle` has what it needs, and several more without either. The checks
-take about three minutes more, about one of which is Android's boot. So
-background it. `NIB_APK=<signed apk>` takes that APK instead.
+build again. Beside them, in `generated`, it keeps the files Tauri's build
+scripts write into `src-tauri/gen/android`, and puts them into a new worktree
+before a build, which saves compiling Tauri and nib a second time. A build
+takes about three minutes in a new worktree that starts with a copy of
+`src-tauri/target`, once Gradle's build cache in `~/.gradle` has what it
+needs, and several more without either. The checks take about three minutes
+more, about one of which is Android's boot. So background it.
+`NIB_APK=<signed apk>` takes that APK instead.
 
 So an Android change is answered in four parts, in this order:
 

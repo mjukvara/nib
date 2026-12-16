@@ -25,8 +25,8 @@
  */
 import { createHash } from "node:crypto"
 import {
-  copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync, utimesSync,
-  writeFileSync,
+  copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync,
+  utimesSync, writeFileSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { _android, type AndroidDevice, type AndroidWebView, type Locator, type Page } from "playwright"
@@ -155,15 +155,55 @@ const BUILD_ENV = {
   GRADLE_OPTS: `${process.env.GRADLE_OPTS ?? ""} -Dorg.gradle.caching=true -Dorg.gradle.daemon=false`.trim(),
 }
 
+/** Where what checks built is kept: the APKs, each named after what it was built from, and `GENERATED`. */
+const BUILT = "src-tauri/target/check-android"
+/**
+ * What the build scripts of Tauri and wry write into the Android project. The
+ * build calls cargo twice, the second time from Gradle, and the scripts watch
+ * these files. In a new worktree the first call writes them, so the second
+ * finds them newer than the scripts' last run, and compiles Tauri and nib all
+ * over again. The scripts leave a file alone that is as they would write it,
+ * so one that was there before the build is compiled for once.
+ */
+const GENERATED = ["tauri.settings.gradle", "app/tauri.build.gradle.kts", "app/src/main/java/org/dlon/nib/generated"]
+const PROJECT = "src-tauri/gen/android"
+const LOCK = "src-tauri/Cargo.lock"
+const KEPT_GENERATED = `${BUILT}/generated`
+
+/**
+ * Puts the files an earlier build generated into a worktree that has none.
+ * Only those of the same crates: a file that newer ones no longer write would
+ * stay, and be built into the app. So without any of the same crates, those
+ * already in the project go too, and the build writes them anew.
+ */
+const restoreGenerated = () => {
+  const lock = `${KEPT_GENERATED}/Cargo.lock`
+  if (!existsSync(lock) || !readFileSync(lock).equals(readFileSync(LOCK))) {
+    for (const path of GENERATED) rmSync(`${PROJECT}/${path}`, { recursive: true, force: true })
+    return
+  }
+  if (GENERATED.some((path) => existsSync(`${PROJECT}/${path}`))) return
+  for (const path of GENERATED) cpSync(`${KEPT_GENERATED}/${path}`, `${PROJECT}/${path}`, { recursive: true })
+}
+
+/** Keeps them for the next worktree; the lockfile last, which says that the rest is whole. */
+const keepGenerated = () => {
+  rmSync(KEPT_GENERATED, { recursive: true, force: true })
+  for (const path of GENERATED) cpSync(`${PROJECT}/${path}`, `${KEPT_GENERATED}/${path}`, { recursive: true })
+  copyFileSync(LOCK, `${KEPT_GENERATED}/Cargo.lock`)
+}
+
 /** The release build, for x86_64, aligned and signed with the debug keystore. */
 const build = () => {
   console.log("building for x86_64, a minute to a few")
+  restoreGenerated()
   const tauri = Bun.spawnSync(BUILD, {
     env: { ...process.env, ...BUILD_ENV },
     stdout: "inherit",
     stderr: "inherit",
   })
   if (tauri.exitCode !== 0) throw new Error(`the build exited ${tauri.exitCode}`)
+  keepGenerated()
   const unsigned =
     "src-tauri/gen/android/app/build/outputs/apk/universal/release/app-universal-release-unsigned.apk"
   const aligned = `${OUT}/aligned.apk`
@@ -178,8 +218,6 @@ const build = () => {
   return signed
 }
 
-/** Where built APKs are kept, each named after what it was built from. */
-const BUILT = "src-tauri/target/check-android"
 /** How many are kept: the change's, its base's and one more. */
 const KEPT = 3
 /**
