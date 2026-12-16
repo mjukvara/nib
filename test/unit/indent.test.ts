@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { EditorSelection, EditorState, Transaction, type TransactionSpec } from "@codemirror/state"
 import type { EditorView } from "@codemirror/view"
-import { continueListItem, emptyItemOutdent, indentListItem } from "../../src/indent.ts"
+import { continueListItem, deleteListMark, emptyItemOutdent, indentListItem } from "../../src/indent.ts"
 import { noteMarkdown } from "../../src/markdown.ts"
 
 /**
@@ -191,6 +191,26 @@ test("Enter in ordinary text does not wait for the parser", () => {
   const pressed = run(continueListItem.run, text)
   expect(pressed.handled).toBe(false)
   expect(pressed.dispatches).toBe(0)
+})
+
+test("Backspace takes a whole list or quote mark the parser has not reached yet", () => {
+  const above = "A line of ordinary text.\n\n".repeat(400)
+  const backspace = (doc: string) => run(deleteListMark.run, above + doc).doc.slice(above.length)
+  expect(backspace("- milk\n- |eggs")).toBe("- milk\n  |eggs")
+  expect(backspace("- [ ] milk\n- [ ] |")).toBe("- [ ] milk\n      |")
+  expect(backspace("1. one\n2. |two")).toBe("1. one\n   |two")
+  expect(backspace("> |said")).toBe("|said")
+  expect(backspace("> - |said")).toBe("> |said")
+  expect(backspace("- milk\n-    |eggs")).toBe("- milk\n- |eggs")
+})
+
+test("Backspace anywhere but after a mark does not wait for the parser", () => {
+  const above = "A line of ordinary text.\n\n".repeat(400)
+  for (const doc of ["The end|", "- milk|", "- mi|lk", "-|", "**|", "    |", "|- milk", "2026-|"]) {
+    const pressed = run(deleteListMark.run, above + doc)
+    expect(pressed.handled).toBe(false)
+    expect(pressed.dispatches).toBe(0)
+  }
 })
 
 test("leaving a list is only for an empty item with the cursor at its end", () => {

@@ -14,7 +14,7 @@ import { MARKS, insertText, startLink, startWikiLink, toggleBold, toggleItalic, 
 import { codeHighlighting } from "./highlight"
 import { inThisVault, leaveVault, pushNote, renameEntry, restartHistory, startHistory } from "./history"
 import { imagePath, imageSource } from "./image"
-import { continueListItem, emptyItemOutdent, indentListItem } from "./indent"
+import { continueListItem, deleteListMark, emptyItemOutdent, indentListItem } from "./indent"
 import { LINK_PREVIEW_CHARS, linkPreview, noteStartSource } from "./linkPreview"
 import { livePreview } from "./livePreview"
 import { noteMarkdown } from "./markdown"
@@ -1693,8 +1693,9 @@ function buildState(doc: string) {
       EditorView.coveredMargins.of(keyBarMargin),
       tooltips({ tooltipSpace: keyBarSpace }),
       // noteMarkdown() installs markdownKeymap at high precedence, so leaving
-      // a list, and continuing one without blank lines, have to sit above that.
-      Prec.highest(keymap.of([emptyItemOutdent, continueListItem])),
+      // a list, continuing one without blank lines, and deleting a mark in a
+      // note not parsed yet have to sit above that.
+      Prec.highest(keymap.of([emptyItemOutdent, continueListItem, deleteListMark])),
       keymap.of([
         // Tab nests list items, shifts a selection, and otherwise types an
         // indent at the cursor. It takes every Tab, so focus stays in the

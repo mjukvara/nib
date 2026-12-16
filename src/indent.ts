@@ -1,4 +1,4 @@
-import { insertNewlineContinueMarkupCommand } from "@codemirror/lang-markdown"
+import { deleteMarkupBackward, insertNewlineContinueMarkupCommand } from "@codemirror/lang-markdown"
 import { forceParsing, syntaxTree, syntaxTreeAvailable } from "@codemirror/language"
 import { ChangeSet, type ChangeSpec, type EditorState, type Line, type Transaction } from "@codemirror/state"
 import { EditorView } from "@codemirror/view"
@@ -281,7 +281,10 @@ const continueMarkup = insertNewlineContinueMarkupCommand({ nonTightLists: false
 /** A line that a list or a quote can go on from: one marked as such, or indented as the text inside one. */
 const CONTINUES = /^(?:[ \t]+\S|[ \t]*(?:[-*+]|\d+[.)]|>))/
 
-/** The longest an Enter waits for the note to be parsed, in milliseconds. */
+/** Nothing before the cursor but list and quote marks, at least one, and the space around them. */
+const AFTER_MARKS = /^[ \t]*(?:(?:>|(?:[-*+]|\d+[.)])(?:[ \t]+\[[ xX]\])?(?=[ \t]))[ \t]*)+$/
+
+/** The longest an Enter or a Backspace waits for the note to be parsed, in milliseconds. */
 const PARSE_LIMIT = 200
 
 /** Whether the cursor is in a numbered list, also in a bullet or a quote nested in one. */
@@ -350,6 +353,24 @@ function continueList(view: EditorView): boolean {
   return true
 }
 
+/**
+ * Backspace right after a list or quote mark takes the whole mark.
+ *
+ * markdown()'s command does that, by the syntax tree, as Enter does. Where
+ * the tree does not reach the cursor yet, one character would go instead, so
+ * the note is parsed that far first. Anywhere but after a mark, Backspace
+ * does not wait.
+ */
+function deleteMark(view: EditorView): boolean {
+  const { state } = view
+  const { head, empty } = state.selection.main
+  const line = state.doc.lineAt(head)
+  if (empty && !syntaxTreeAvailable(state, line.to) && AFTER_MARKS.test(line.text.slice(0, head - line.from))) {
+    forceParsing(view, line.to, PARSE_LIMIT)
+  }
+  return deleteMarkupBackward(view)
+}
+
 export const indentListItem = {
   key: "Tab",
   run: (view: EditorView) => reindent(view, true),
@@ -359,3 +380,5 @@ export const indentListItem = {
 export const emptyItemOutdent = { key: "Enter", run: newlineOutdent }
 
 export const continueListItem = { key: "Enter", run: continueList }
+
+export const deleteListMark = { key: "Backspace", run: deleteMark }
