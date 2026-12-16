@@ -7,6 +7,11 @@ line along.
 
 ## 2026-12-16
 
+- On macOS, nib's shortcuts are on Cmd alone, and Ctrl with a letter is left
+  to the system's own editing keys. Ctrl-D deleted a character and then opened
+  today's note as well, and Ctrl-B, F, H, N and O did two things too. The tabs
+  stay on Ctrl-Tab.
+
 - Enter in a list, a checklist or a quote goes on with it also far down a long
   note just opened, or on a slow machine. Now and then it only broke the line.
 

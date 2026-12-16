@@ -2514,6 +2514,106 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
   await context.close()
 }
 
+// And there Ctrl with a letter is the system's own editing key, which
+// CodeMirror's keymap binds: nib's shortcuts are on Cmd alone, or one press
+// would do both, such as delete a character and open today's note.
+{
+  const context = await browser.newContext({ viewport: { width: 900, height: 1000 } })
+  await context.addInitScript(() => {
+    Object.defineProperty(Navigator.prototype, "platform", { get: () => "MacIntel" })
+  })
+  const file = `${VAULT}/mac-keys.md`
+  const text = "one two\nthree four\n"
+  writeFileSync(file, text)
+  const mac = await context.newPage()
+  const { settled, arrived, noteOpen } = waitsOn(mac)
+  mac.on("pageerror", (e) => pageErrors.push(String(e)))
+  await mac.goto(`${APP_URL}#mac-keys.md`)
+  await mac.waitForSelector(".cm-content")
+  const macHash = () => decodeURIComponent(mac.url().split("#")[1] ?? "")
+  const doc = () => mac.evaluate(() => (window as any).__view.state.doc.toString())
+  await arrived(async () => (await doc()) === text)
+  const start = text.indexOf("wo\n")
+  const keysTried: [key: string, does: string, after: string, line: number][] = [
+    ["b", "moves left", text, 1],
+    ["f", "moves right", text, 1],
+    ["n", "moves down", text, 2],
+    ["d", "deletes forward", "one to\nthree four\n", 1],
+    ["h", "deletes back", "one wo\nthree four\n", 1],
+    ["o", "splits the line", "one t\nwo\nthree four\n", 1],
+  ]
+  for (const [key, does, after, line] of keysTried) {
+    await mac.evaluate(
+      ([insert, anchor]) => {
+        const view = (window as any).__view
+        view.focus()
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert }, selection: { anchor } })
+      },
+      [text, start] as const,
+    )
+    await mac.keyboard.press(`Control+${key}`)
+    // A moment for what it must not do: open a note, a question or find.
+    await settled()
+    const now = await mac.evaluate(() => {
+      const { state } = (window as any).__view
+      const head = state.selection.main.head
+      return {
+        doc: state.doc.toString(),
+        head,
+        line: state.doc.lineAt(head).number,
+        opened: document.querySelectorAll(".nib-switcher-backdrop, .nib-find").length,
+      }
+    })
+    const moved = key === "b" ? now.head === start - 1 : key === "f" ? now.head === start + 1 : true
+    check(
+      now.doc === after && now.line === line && moved && now.opened === 0 && macHash() === "mac-keys.md",
+      `on macOS, ctrl-${key} ${does} and does nothing else`,
+      `${JSON.stringify(now)} in ${macHash()}`,
+    )
+    // So that one key that opens something does not fail the rest.
+    if (now.opened) await mac.keyboard.press("Escape")
+    if (macHash() !== "mac-keys.md") {
+      await mac.goto(`${APP_URL}#mac-keys.md`)
+      await noteOpen("mac-keys.md")
+    }
+  }
+  // Cmd is still nib's, and the tabs are on Ctrl there too.
+  await mac.keyboard.press("Meta+o")
+  await mac.waitForSelector(".nib-switcher-backdrop")
+  await mac.keyboard.type("todo2")
+  await mac.keyboard.press("Meta+Enter")
+  await noteOpen("todo2.md")
+  check(macHash() === "todo2.md", "and cmd-o still opens a note", macHash())
+  await mac.keyboard.press("Control+Tab")
+  await noteOpen("mac-keys.md")
+  check(macHash() === "mac-keys.md", "and ctrl-tab still goes to the next tab", macHash())
+  // What the system gives no meaning in a note does nothing, and neither do
+  // Ctrl and Cmd together, such as the system's full screen on F.
+  for (const press of ["Control+w", "Control+i", "Control+[", "Control+Meta+f", "Control+Meta+d"]) {
+    await mac.evaluate(([insert, anchor]) => {
+      const view = (window as any).__view
+      view.focus()
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert }, selection: { anchor } })
+    }, [text, start] as const)
+    await mac.keyboard.press(press)
+    await settled()
+    const opened = await mac.locator(".nib-switcher-backdrop, .nib-find").count()
+    const now = await doc()
+    check(
+      now === text && opened === 0 && macHash() === "mac-keys.md",
+      `on macOS, ${press.toLowerCase().replace("control", "ctrl").replace("meta", "cmd").replaceAll("+", "-")} does nothing of nib's`,
+      `${JSON.stringify(now)}, ${opened} opened, in ${macHash()}`,
+    )
+    if (opened) await mac.keyboard.press("Escape")
+    if (macHash() !== "mac-keys.md") {
+      await mac.goto(`${APP_URL}#mac-keys.md`)
+      await noteOpen("mac-keys.md")
+    }
+  }
+  await context.close()
+  rmSync(file, { force: true })
+}
+
 // A first run. An empty vault, and one not made yet, is given the desktop
 // app's welcome note and opens on it; a vault with anything in it is left
 // as it is. On a server of its own, so the vault above stays as it was.

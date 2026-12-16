@@ -282,9 +282,26 @@ export const waitsOn = (p: Page) => {
       n,
     )
 
-  return { until, settled, indexed, arrived, caretStill, listStill, frames }
+  /**
+   * Wait until the note at `path` is the one in the editor, with the cursor in
+   * it, and what opening it set off has landed: what is typed next goes into it.
+   * The address is not enough, since it changes before the note is read.
+   */
+  const noteOpen = (path: string) =>
+    arrived(
+      async () =>
+        hashOf(p) === path &&
+        (await p.evaluate(
+          (title) =>
+            document.querySelector<HTMLInputElement>("#note-title")?.value === title &&
+            (window as any).__view.hasFocus,
+          path.split("/").pop()!.replace(/\.md$/, ""),
+        )),
+    )
+
+  return { until, settled, indexed, arrived, noteOpen, caretStill, listStill, frames }
 }
-export const { until, settled, indexed, arrived, caretStill, frames } = waitsOn(page)
+export const { until, settled, indexed, arrived, noteOpen, caretStill, frames } = waitsOn(page)
 
 /** The text of the note in the editor. */
 export const docNow = (): Promise<string> => page.evaluate(() => (window as any).__view.state.doc.toString())
@@ -313,22 +330,6 @@ export const textOf = (selector: string) => page.evaluate((s) => document.queryS
 /** The notes the sidebar shows, those linking to the open one included. */
 export const treeFiles = () => page.locator(".nib-tree-file").allTextContents()
 
-/**
- * Wait until the note at `path` is the one in the editor, with the cursor in
- * it, and what opening it set off has landed: what is typed next goes into it.
- * The address is not enough, since it changes before the note is read.
- */
-export const noteOpen = (path: string) =>
-  arrived(
-    async () =>
-      hashNow() === path &&
-      (await page.evaluate(
-        (title) =>
-          document.querySelector<HTMLInputElement>("#note-title")?.value === title &&
-          (window as any).__view.hasFocus,
-        path.split("/").pop()!.replace(/\.md$/, ""),
-      )),
-  )
 /** Wait until `name` is what Enter would pick in the palette. */
 export const offered = (name: string) => until(async () => (await textOf(".nib-switcher-item.is-active")) === name)
 /** What the menu at the pointer offers, once it is up. */

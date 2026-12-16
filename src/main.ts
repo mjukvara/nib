@@ -91,7 +91,7 @@ import {
 import { zoomOnKeys } from "./zoom"
 import { steadyClick } from "./click"
 import { wikiLink } from "./wikilink"
-import { mac } from "./keys"
+import { mac, modHeld } from "./keys"
 
 const SAVE_DEBOUNCE_MS = 500
 const DEFAULT_NOTE = "TODO.md"
@@ -1749,17 +1749,9 @@ async function main() {
   )
 
   window.addEventListener("keydown", (event) => {
-
     if (!(event.metaKey || event.ctrlKey) || event.altKey) return
-    if (event.key === "[" || event.key === "]") {
-      event.preventDefault()
-      if (event.key === "[") window.history.back()
-      else window.history.forward()
-      return
-    }
-    const key = event.key.toLowerCase()
     // Before anything else looks at Tab: the editor binds it too, for
-    // indenting.
+    // indenting. And before `modHeld`: the tabs are on Ctrl on macOS too.
     //
     // PageUp and PageDown do the same thing, because Ctrl-Shift-Tab is not
     // reliably ours -- a browser keeps it for its own tabs, and a webview
@@ -1779,6 +1771,14 @@ async function main() {
       else cycleTab(step)
       return
     }
+    if (!modHeld(event)) return
+    if (event.key === "[" || event.key === "]") {
+      event.preventDefault()
+      if (event.key === "[") window.history.back()
+      else window.history.forward()
+      return
+    }
+    const key = event.key.toLowerCase()
     if (key === "w" && !event.shiftKey) {
       event.preventDefault()
       void closeTab(currentNote)
