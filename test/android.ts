@@ -246,11 +246,18 @@ const focused = () =>
 /** Waydroid, booted, with the home screen showing. */
 const startWaydroid = async () => {
   const held = await holdWaydroid()
-  await waitFor("Android to boot", 180, () => {
-    Bun.spawnSync([ADB, "connect", DEVICE])
-    const boot = Bun.spawnSync([ADB, "-s", DEVICE, "shell", "getprop", "sys.boot_completed"])
+  // Usually a minute or two, but with other work on the machine a boot has run
+  // past three and still come up. Giving up on one that slow costs more than
+  // waiting for it, since the next try boots again.
+  const from = Date.now()
+  await waitFor("Android to boot", 600, () => {
+    // Each with a limit of its own: an adb that hangs would hold the wait past its end.
+    Bun.spawnSync([ADB, "connect", DEVICE], { timeout: 20_000 })
+    const boot = Bun.spawnSync([ADB, "-s", DEVICE, "shell", "getprop", "sys.boot_completed"], { timeout: 20_000 })
     return boot.exitCode === 0 && boot.stdout.toString().trim() === "1"
   })
+  const took = Math.round((Date.now() - from) / 1000)
+  if (took > 180) console.log(`      Android took ${took} s to boot`)
   // Android says it has booted while a stand-in, FallbackHome, still holds the
   // screen for the launcher. nib started then can have the launcher come up
   // after it.
