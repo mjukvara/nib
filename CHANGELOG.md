@@ -7,6 +7,10 @@ line along.
 
 ## 2026-12-16
 
+- Back and forward stay in the vault that is open. After switching vaults
+  they went on to the notes of the vault before, opened as empty notes in the
+  new one. Each switch now starts the history again.
+
 - The list of notes and tags offered while you type a link or a tag can be
   read in dark mode. It has nib's own colours now, in light mode too.
 

@@ -2583,6 +2583,126 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
   }
 }
 
+// Back and forward stay in the vault that is open. Only the app can switch
+// vaults, so this page has a stand-in for its shell: vaults held in memory,
+// and a folder picker that answers with `pick`.
+{
+  const context = await browser.newContext({ viewport: { width: 900, height: 1000 } })
+  try {
+    const app = await context.newPage()
+    app.on("pageerror", (e) => pageErrors.push(`vaults: ${e}`))
+    await app.addInitScript(() => {
+      const vaults: Record<string, Record<string, string>> = {
+        "/one": { "a.md": "one a", "b.md": "one b", "c.md": "one c" },
+        "/two": { "x.md": "two x", "y.md": "two y" },
+      }
+      // The shell remembers the vault, so it outlives a reload.
+      const shell = { pick: "/two", root: sessionStorage.getItem("root") ?? "/one" }
+      const answers: Record<string, (args: any) => unknown> = {
+        current_vault: () => shell.root,
+        list_index: () => ({ notes: Object.keys(vaults[shell.root]), folders: [] }),
+        note_links: () => ({ links: {}, tags: {} }),
+        read_note: ({ path }) => {
+          const text = vaults[shell.root][path] ?? null
+          return { text, stamp: text === null ? null : "1-1" }
+        },
+        write_note: () => "1-1",
+        "plugin:dialog|open": () => shell.pick,
+        set_vault: ({ path }) => {
+          sessionStorage.setItem("root", path)
+          return (shell.root = path)
+        },
+      }
+      Object.assign(window, {
+        __shell: shell,
+        __TAURI_INTERNALS__: {
+          metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } },
+          transformCallback: () => 0,
+          convertFileSrc: (path: string) => path,
+          invoke: async (command: string, args: unknown) => answers[command]?.(args) ?? null,
+        },
+      })
+    })
+    const { until } = waitsOn(app)
+    const text = () => app.evaluate(() => (window as any).__view.state.doc.toString() as string)
+    const shows = (want: string) => until(async () => (await text()) === want)
+    const open = async (name: string, want: string) => {
+      await app.locator(".nib-tree-file", { hasText: name }).first().click()
+      await shows(want)
+    }
+    const switchTo = async (root: string, want: string) => {
+      await app.evaluate((to) => void ((window as any).__shell.pick = to), root)
+      await app.getByTitle("Open another vault…").click()
+      await shows(want)
+    }
+    /** Press a history key that should go nowhere, and give it time to. */
+    const staysOn = async (key: string, want: string) => {
+      await app.keyboard.press(key)
+      await app.waitForTimeout(500)
+      const now = {
+        text: await text(),
+        hash: decodeURIComponent(new URL(app.url()).hash.slice(1)),
+        title: await app.inputValue("#note-title"),
+      }
+      const name = want.split(" ")[1]
+      return { ok: now.text === want && now.hash === `${name}.md` && now.title === name, now: JSON.stringify(now) }
+    }
+    const session = await context.newCDPSession(app)
+    const entry = async () => (await session.send("Page.getNavigationHistory")).currentIndex
+
+    await app.goto(`${APP_URL}#a.md`)
+    await shows("one a")
+    // The app's window starts at nib, with no empty page before it.
+    await session.send("Page.resetNavigationHistory")
+    const first = await entry()
+    await open("b", "one b")
+    await open("c", "one c")
+    await app.keyboard.press("Alt+ArrowLeft")
+    check(await shows("one b"), "in the app, alt-left goes back a note", await text())
+    await app.keyboard.press("Alt+ArrowRight")
+    await shows("one c")
+
+    await switchTo("/two", "two x")
+    check((await entry()) === first, "a vault just opened has nothing to go back to", `${first} -> ${await entry()}`)
+    const back = await staysOn("Alt+ArrowLeft", "two x")
+    check(back.ok, "going back does not reach notes of the vault open before", back.now)
+    const forward = await staysOn("Alt+ArrowRight", "two x")
+    check(forward.ok, "nor does going forward", forward.now)
+
+    await open("y", "two y")
+    await app.keyboard.press("Alt+ArrowLeft")
+    check(await shows("two x"), "back goes through the new vault's own notes", await text())
+    await app.keyboard.press("Alt+ArrowRight")
+    check(await shows("two y"), "and forward too", await text())
+
+    // A reload keeps the history, and a switch after one still starts it again.
+    await app.reload()
+    await shows("two y")
+    await app.keyboard.press("Alt+ArrowLeft")
+    check(await shows("two x"), "back still goes a note back after a reload", await text())
+    await app.keyboard.press("Alt+ArrowRight")
+    await shows("two y")
+    await switchTo("/one", "one c")
+    const again = await staysOn("Alt+ArrowLeft", "one c")
+    check(again.ok && (await entry()) === first, "and switching back starts the history again", again.now)
+
+    // The browser keeps fifty entries. With the first one gone there is no
+    // going back to it, and the old vault's notes are still behind.
+    await app.evaluate(() => {
+      for (let i = 0; i < 60; i++) location.hash = i % 2 ? "a.md" : "b.md"
+    })
+    await shows("one a")
+    await switchTo("/two", "two y")
+    const far = await staysOn("Alt+ArrowLeft", "two y")
+    check(far.ok && (await entry()) > first, "nor are they reached when the history was too long to start again", far.now)
+    await open("x", "two x")
+    await app.keyboard.press("Alt+ArrowLeft")
+    check(await shows("two y"), "and back still goes through the new vault's own", await text())
+  } finally {
+    await context.close()
+  }
+}
+
 // After an update, the entries the changelog gained since the last start are
 // shown once, and never again once the box says so. The first start shows
 // nothing. Its own context, so its storage starts empty.

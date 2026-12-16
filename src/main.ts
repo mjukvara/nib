@@ -12,6 +12,7 @@ import { updateKeepingEnter } from "./enter"
 import { followLink, openNoteHandler, openTagHandler, openUrlHandler } from "./follow"
 import { MARKS, insertText, startLink, startWikiLink, toggleBold, toggleItalic, toggleMark, type MarkName } from "./format"
 import { codeHighlighting } from "./highlight"
+import { inThisVault, leaveVault, pushNote, renameEntry, restartHistory, startHistory } from "./history"
 import { imagePath, imageSource } from "./image"
 import { continueListItem, emptyItemOutdent, indentListItem } from "./indent"
 import { LINK_PREVIEW_CHARS, linkPreview, noteStartSource } from "./linkPreview"
@@ -337,9 +338,9 @@ function followRename(from: string, to: string) {
   if (from === loadedNote) loadedNote = to
   if (from === currentNote) {
     currentNote = to
-    // `replaceState` rather than assigning the hash: assigning it would fire
-    // hashchange and reload a note that is already open.
-    window.history.replaceState(null, "", `#${encodeURIComponent(to)}`)
+    // Not by assigning the hash, which would fire hashchange and reload a
+    // note that is already open.
+    renameEntry(to)
     showTitle(titleOf(to))
     showPath(vaultName(), to)
     // Still being read, under the name it no longer has.
@@ -487,7 +488,7 @@ function openNote(path: string, newTab = false) {
 
   const encoded = encodeURIComponent(path)
   if (location.hash.slice(1) === encoded) void showNote(path)
-  else location.hash = encoded // the hashchange listener does the rest
+  else pushNote(path) // the hashchange listener does the rest
 }
 
 async function openUrl(url: string, newTab: boolean) {
@@ -1283,13 +1284,15 @@ async function switchVault() {
  * Point the app at another vault and start again in it.
  *
  * Everything keyed by the vault starts again: what is stored under its name,
- * the tree, the links, and the tabs, which belong to the vault they were
- * opened in rather than to the window. The note that was open belongs to the
- * old vault too, so the new one opens at whatever it has: the same path if it
- * happens to exist, else its first note, else nothing yet written.
+ * the tree, the links, the tabs, and back and forward, which belong to the
+ * vault they were opened in rather than to the window. The note that was open
+ * belongs to the old vault too, so the new one opens at whatever it has: the
+ * same path if it happens to exist, else its first note, else nothing yet
+ * written.
  */
 async function openVault(root: string) {
   await flushSave()
+  leaveVault()
   vaultRoot = root
   setStorageNamespace(root)
   reloadSidebarState()
@@ -1302,6 +1305,7 @@ async function openVault(root: string) {
 
   await refreshIndex()
   const next = knownNotes.includes(currentNote) ? currentNote : startupNote()
+  await restartHistory(next)
   openNote(next)
 }
 
@@ -1885,7 +1889,10 @@ async function main() {
   window.addEventListener("mouseup", sideButton)
   window.addEventListener("auxclick", sideButton)
 
+  startHistory()
   window.addEventListener("hashchange", () => {
+    // Another vault's note, which back and forward are already leaving.
+    if (!inThisVault()) return
     // Empty means going back to an entry from before the app named the one
     // it started on, which is the same question as starting up again.
     const path = noteFromHash() || startupNote()
@@ -1990,7 +1997,7 @@ async function main() {
     const opening = startupNote()
     // Name it in the address bar, so that coming back to this first history
     // entry later asks for a note rather than for nothing.
-    window.history.replaceState(null, "", `#${encodeURIComponent(opening)}`)
+    renameEntry(opening)
     await showNote(opening)
   }
 
