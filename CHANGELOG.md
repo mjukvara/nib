@@ -7,6 +7,9 @@ line along.
 
 ## 2026-12-16
 
+- Enter in a list, a checklist or a quote goes on with it also far down a long
+  note just opened, or on a slow machine. Now and then it only broke the line.
+
 - A question or search opened while a note is still opening keeps the
   keyboard. The note took it once it was there, and the name you were typing
   for a new note went into its text. Dismissing a question, such as the one

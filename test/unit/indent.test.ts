@@ -13,7 +13,8 @@ import { noteMarkdown } from "../../src/markdown.ts"
  * is enough, and no page is needed.
  */
 function run(command: (view: EditorView) => boolean, doc: string) {
-  const text = doc.replace(/[<>|]/g, "")
+  // With a `|`, a `>` is the note's own, as before a quote.
+  const text = doc.replace(doc.includes("|") ? "|" : /[<>]/g, "")
   const selection = doc.includes("|")
     ? EditorSelection.cursor(doc.indexOf("|"))
     : EditorSelection.range(doc.indexOf("<"), doc.replace("<", "").indexOf(">"))
@@ -165,6 +166,31 @@ test("Enter on an empty second checklist item ends the list", () => {
 test("Enter adds the next item on the next line in a list with blank lines", () => {
   expect(enter("- [ ] milk\n\n- [ ] eggs\n- [ ] bread|").doc).toBe("- [ ] milk\n\n- [ ] eggs\n- [ ] bread\n- [ ] |")
   expect(enter("1. one\n\n2. two|\n3. three").doc).toBe("1. one\n\n2. two\n3. |\n4. three")
+})
+
+test("Enter continues a list or a quote the parser has not reached yet", () => {
+  // Parsing a new state stops about 3000 characters in, as in a long note just opened.
+  const above = "A line of ordinary text.\n\n".repeat(400)
+  expect(enter(above + "- [ ] milk|").doc).toBe(above + "- [ ] milk\n- [ ] |")
+  expect(enter(above + "- [ ] milk\n- [ ] |").doc).toBe(above + "- [ ] milk\n|")
+  expect(enter(above + "1. one|\n2. two\n3. three").doc).toBe(above + "1. one\n2. |\n3. two\n4. three")
+  expect(enter(above + "> said|").doc).toBe(above + "> said\n> |")
+  // Leaving a checklist nested in a numbered list numbers the rest of that list again.
+  expect(enter(above + "1. one\n   - [ ] |\n2. two\n3. three").doc).toBe(above + "1. one\n2. |\n3. two\n4. three")
+})
+
+test("Enter in a long list parsed at the cursor does not have the rest of it parsed", () => {
+  const bullets = "- one\n- two|\n" + "- an item further down\n".repeat(1000)
+  expect(run(continueListItem.run, bullets).dispatches).toBe(1)
+  const numbered = "1. one\n2. two|\n" + Array.from({ length: 1000 }, (_, i) => `${i + 3}. further down\n`).join("")
+  expect(run(continueListItem.run, numbered).dispatches).toBe(1)
+})
+
+test("Enter in ordinary text does not wait for the parser", () => {
+  const text = "A line of ordinary text.\n\n".repeat(400) + "The end|"
+  const pressed = run(continueListItem.run, text)
+  expect(pressed.handled).toBe(false)
+  expect(pressed.dispatches).toBe(0)
 })
 
 test("leaving a list is only for an empty item with the cursor at its end", () => {

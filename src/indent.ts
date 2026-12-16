@@ -1,4 +1,5 @@
 import { insertNewlineContinueMarkupCommand } from "@codemirror/lang-markdown"
+import { forceParsing, syntaxTree, syntaxTreeAvailable } from "@codemirror/language"
 import { ChangeSet, type ChangeSpec, type EditorState, type Line, type Transaction } from "@codemirror/state"
 import { EditorView } from "@codemirror/view"
 
@@ -277,7 +278,49 @@ function newlineOutdent(view: EditorView): boolean {
  */
 const continueMarkup = insertNewlineContinueMarkupCommand({ nonTightLists: false })
 
+/** A line that a list or a quote can go on from: one marked as such, or indented as the text inside one. */
+const CONTINUES = /^(?:[ \t]+\S|[ \t]*(?:[-*+]|\d+[.)]|>))/
+
+/** The longest an Enter waits for the note to be parsed, in milliseconds. */
+const PARSE_LIMIT = 200
+
+/** Whether the cursor is in a numbered list, also in a bullet or a quote nested in one. */
+function inNumberedList(state: EditorState): boolean {
+  const at = syntaxTree(state).resolveInner(state.selection.main.head, -1)
+  for (let node: typeof at | null = at; node; node = node.parent) {
+    if (node.name === "OrderedList") return true
+  }
+  return false
+}
+
+/**
+ * See that the note is parsed as far as an Enter at the cursor needs.
+ *
+ * markdown()'s command finds the list or the quote in the syntax tree, which
+ * CodeMirror builds a little at a time. In a long note just opened, or on a
+ * slow machine, it may not reach the cursor yet, and Enter would then break
+ * the line as in ordinary text. Ordinary text needs no tree, and does not
+ * wait for one.
+ *
+ * The items after the cursor matter only in a numbered list, where they are
+ * numbered again from the tree. They are parsed too, but only along with a
+ * cursor not reached yet: CodeMirror stops parsing some way below what is in
+ * sight, so in a very long list every Enter would otherwise wait, not only
+ * the first.
+ */
+function parseAroundCursor(view: EditorView) {
+  const { state } = view
+  const line = state.doc.lineAt(state.selection.main.head)
+  if (syntaxTreeAvailable(state, line.to) || !CONTINUES.test(line.text)) return
+  const started = performance.now()
+  if (!forceParsing(view, line.to, PARSE_LIMIT) || !inNumberedList(view.state)) return
+  const left = PARSE_LIMIT - (performance.now() - started)
+  const end = state.doc.line(listBlock(state, line.number).last).to
+  if (left > 0) forceParsing(view, end, left)
+}
+
 function continueList(view: EditorView): boolean {
+  parseAroundCursor(view)
   const taken: Transaction[] = []
   if (!continueMarkup({ state: view.state, dispatch: (tr) => taken.push(tr) })) return false
   const tr = taken[0]!
