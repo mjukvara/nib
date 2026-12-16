@@ -1430,9 +1430,21 @@ export const composedKeyBar = async (page: Page, check: Check, name: string, whe
 
   // Undo while `y` is composing takes back the space and `y`, a step of
   // their own after the wait, and the keyboard would put the next word it
-  // commits over where `y` was.
+  // commits over where `y` was. Both have to go: with the space left, that
+  // place is still the right one. When the machine was slow between the two
+  // they are two steps, and it takes a second undo. Such a run proves less:
+  // the second undo can hide the wrong place, so only one undo is sure to
+  // catch it.
   await page.waitForTimeout(700)
-  const undo = lost || (await composeText(page, " y").then(() => press("Undo", "more words so far w**x **"), failed))
+  const undoBoth = async () => {
+    await composeText(page, " y")
+    await noteIs("more words so far w**x ** y")
+    await tap(page, bar.locator('[aria-label="Undo"]'))
+    const left = async () => (await line()).replace(/\n$/, "")
+    await comesTo(page, "the undo", async () => !(await left()).endsWith("y"))
+    return (await left()) === "more words so far w**x ** " ? press("Undo", "more words so far w**x **") : ""
+  }
+  const undo = lost || (await undoBoth().catch(failed))
   if (!undo) {
     await composeText(page, "z ")
     await noteIs("more words so far w**x **z ", COMPOSED)
