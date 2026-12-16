@@ -81,7 +81,7 @@ const ACTIVITY = `${PACKAGE}/${NAMESPACE}.MainActivity`
 /** How many minutes Waydroid is left running for the next check, once all has passed. */
 const KEEP = Number(process.env.NIB_KEEP_WAYDROID) || 0
 /** The groups of checks, in the order they run. */
-const GROUPS = ["shortcuts", "notes", "bar", "keyboard"] as const
+const GROUPS = ["shortcuts", "notes", "bar", "keyboard", "access"] as const
 const asked = process.argv.slice(2)
 const unknown = asked.filter((name) => !(GROUPS as readonly string[]).includes(name))
 if (unknown.length) {
@@ -380,6 +380,10 @@ const PLACED = "placed check"
 const PLACED_FILE = testNote(`Daily/${PLACED}`)
 // Where the move by touch puts the palette's note.
 testNote(`Daily/${MADE}`)
+const WAITED = "waited check"
+const WAITED_FILE = testNote(WAITED)
+const REFUSED = "refused check"
+const REFUSED_FILE = testNote(REFUSED)
 const LONG = "long check"
 const LONG_FILE = testNote(LONG)
 removeTestNotes()
@@ -564,6 +568,62 @@ const openTyped = async () => {
   const page = await nibsPage()
   await page.locator(".cm-line", { hasText: "first line" }).waitFor({ timeout: SAVE_LIMIT })
   return { page }
+}
+/** All-files access, as Android's settings give it and take it away. */
+const allFiles = (mode: "allow" | "deny") =>
+  adb("shell", "appops", "set", PACKAGE, "MANAGE_EXTERNAL_STORAGE", mode)
+/**
+ * Notes written before nib has all-files access, in the app's own storage,
+ * are in the shared vault once it has: when the window comes back to the
+ * front, and when nib starts with the access already there. Last of the
+ * groups, since it clears the app's data.
+ *
+ * The notes are written through the page's own commands. No one but the app
+ * can look into its storage, so what is asked is which vault it has open.
+ */
+const notesComeAlong = async () => {
+  const text = async (file: string) =>
+    Bun.spawnSync([ADB, "-s", DEVICE, "shell", "cat", `"${file}"`], { timeout: 20_000 }).stdout.toString().trim()
+  const arrives = (file: string, what: string) =>
+    waitFor(file, SAVE_LIMIT / 1000, async () => (await text(file)) === what).then(() => true, () => false)
+  const invoke = (page: Page, command: string, args: object = {}) =>
+    page.evaluate(([command, args]) => (window as any).__TAURI_INTERNALS__.invoke(command, args), [command, args] as const)
+  /** Writes a note in nib as it is without the access, and says which vault that went to. */
+  const writtenWithout = async (name: string, what: string) => {
+    const page = await nibsPage()
+    await invoke(page, "write_note", { path: `${name}.md`, text: `${what}\n`, expected: null, check: false })
+    return (await invoke(page, "current_vault")) as string
+  }
+  const own = (root: string) => !root.startsWith("/sdcard")
+
+  adb("shell", "am", "force-stop", PACKAGE)
+  adb("shell", "pm", "clear", PACKAGE)
+  allFiles("deny")
+  // Android's settings come up over nib, which asks for the access once.
+  adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+  const first = await writtenWithout(WAITED, "written while waiting")
+  check(own(first), "without all-files access, notes are kept in the app's own storage", first)
+  // Let go of first: a page Playwright drives always counts as focused and
+  // visible, and would not hear that it comes back to the front.
+  await disconnect()
+  allFiles("allow")
+  adb("shell", "input", "keyevent", "KEYCODE_HOME")
+  await waitFor("the home screen", 20, () => !focused().includes(`${PACKAGE}/`) && /=Window\{/.test(focused()))
+  adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+  check(await arrives(WAITED_FILE, "written while waiting"), "and are in the shared vault once nib has the access", WAITED_FILE)
+
+  // Taken away again, and given while nib is not running.
+  device = await connected()
+  adb("shell", "am", "force-stop", PACKAGE)
+  adb("shell", "pm", "clear", PACKAGE)
+  allFiles("deny")
+  adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+  const second = await writtenWithout(REFUSED, "written while refused")
+  check(own(second), "again without it, in the app's own storage", second)
+  adb("shell", "am", "force-stop", PACKAGE)
+  allFiles("allow")
+  adb("shell", "am", "start", "-W", "-n", ACTIVITY)
+  check(await arrives(REFUSED_FILE, "written while refused"), "and a start with the access brings them too", REFUSED_FILE)
 }
 /** Whether Android's own keyboard is up. */
 const keyboardShown = () => /mInputShown=true/.test(adb("shell", "dumpsys", "input_method"))
@@ -1039,6 +1099,10 @@ try {
         await typedLineInSight(again.page)
       }
     }
+  }
+  if (runs("access")) {
+    if (device) await notesComeAlong().catch((error: Error) => check(false, "the access checks ran to the end", error.message.split("\n")[0]))
+    else check(false, "the access checks ran", "no device")
   }
 } finally {
   // All of Android's log since nib started, kept since the next run's Waydroid

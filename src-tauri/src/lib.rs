@@ -405,22 +405,26 @@ fn browse_start(notes: &Notes) -> PathBuf {
 fn adopt_shared_vault(app: AppHandle, notes: State<'_, Notes>) -> Result<Option<String>, String> {
     #[cfg(target_os = "android")]
     {
-        let Some(root) = shared_vault() else {
-            return Ok(None);
-        };
         // Only the vault nobody chose is moved out of. Starting in the app's
         // own storage and leaving it the moment the phone allows it is what
         // this is for; a vault the picker was pointed at is a decision, and
         // the window coming back to the front is not a reason to undo it --
         // nor is being in the shared vault already a reason to reopen it.
-        if vault(&notes).root() != private_vault(&app) {
-            return Ok(None);
-        }
-        open_vault(&root, &app, &notes);
-        // A vault reached for the first time is a first run of its own: the
-        // demo is what an empty one opens on, here as much as at startup.
-        change(&notes, seed);
-        Ok(Some(root.display().to_string()))
+        //
+        // All of it as one change: a save that comes meanwhile waits, and
+        // goes to the shared vault rather than to a folder just emptied.
+        Ok(change(&notes, |open| {
+            if open.root() != private_vault(&app) {
+                return None;
+            }
+            let root = shared_vault()?;
+            bring_notes(open.root(), &root);
+            open_vault(&root, &app, &notes);
+            // A vault reached for the first time is a first run of its own: the
+            // demo is what an empty one opens on, here as much as at startup.
+            seed(&Vault::new(&root));
+            Some(root.display().to_string())
+        }))
     }
     #[cfg(not(target_os = "android"))]
     {
@@ -634,6 +638,25 @@ fn private_vault<R: tauri::Runtime>(app: &impl Manager<R>) -> PathBuf {
     app.path().app_data_dir().unwrap_or_else(|_| PathBuf::from(".")).join("notes")
 }
 
+/// Move the notes written while shared storage was refused from the app's
+/// own storage, where nothing shows them any more and uninstalling deletes
+/// them, to the shared vault.
+///
+/// A demo nobody has touched is not one of them: it is there because the
+/// vault was empty, and the shared one gets its own if it is.
+#[cfg(any(target_os = "android", test))]
+fn bring_notes(private: &Path, shared: &Path) {
+    let waiting = Vault::new(private);
+    if waiting.read(DEMO_NAME).is_ok_and(|text| text == DEMO) {
+        let _ = waiting.delete(DEMO_NAME);
+    }
+    // What could not be moved is still where it was, and the next start tries
+    // again. Not worth refusing the shared vault over.
+    if let Err(err) = nib_vault::move_into(private, shared) {
+        eprintln!("nib: some notes are still in {}: {err}", private.display());
+    }
+}
+
 /// The last vault opened, else shared storage on a phone and the app's own
 /// storage while that is refused, else `NIB_VAULT`, else a vault beside the
 /// home directory.
@@ -752,6 +775,15 @@ pub fn run() {
             let root = startup_root(app, &settings);
             // A vault that does not exist yet is an empty one, not an error.
             std::fs::create_dir_all(&root)?;
+            // The access can have been given while nib was not running, or
+            // to a nib that left the notes behind.
+            #[cfg(target_os = "android")]
+            {
+                let private = private_vault(app);
+                if root == Path::new(SHARED_VAULT) && private.is_dir() {
+                    bring_notes(&private, &root);
+                }
+            }
             let vault = Vault::new(&root);
             seed(&vault);
             app.manage(Notes {
@@ -811,6 +843,22 @@ mod tests {
         for bad in ["%", "%2", "%zz.png", "%FF.png"] {
             assert_eq!(percent_decode(bad), None, "should have refused {bad:?}");
         }
+    }
+
+    #[test]
+    fn notes_are_brought_along_but_not_an_untouched_demo() {
+        let dir = std::env::temp_dir().join(format!("nib-shell-test-bring-{}", std::process::id()));
+        let (private, shared) = (Vault::new(dir.join("private")), Vault::new(dir.join("shared")));
+        private.write(DEMO_NAME, DEMO).unwrap();
+        private.write("mine.md", "mine").unwrap();
+        bring_notes(private.root(), shared.root());
+        let first = shared.list();
+        private.write(DEMO_NAME, "edited").unwrap();
+        bring_notes(private.root(), shared.root());
+        let second = shared.list();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(first.unwrap(), ["mine.md"]);
+        assert_eq!(second.unwrap(), [DEMO_NAME, "mine.md"]);
     }
 
     #[test]

@@ -691,6 +691,87 @@ pub fn writable(dir: &Path) -> bool {
     true
 }
 
+/// Move what is in the folder `from` to `into`, folders and all.
+///
+/// The two can be on different filesystems, so each file is copied, flushed
+/// to the disk, and only then removed from `from`. The copy keeps the time
+/// the file was last changed. Nothing in `into` is replaced: a name that is
+/// taken there by another text gets a number, as a duplicated note does, and
+/// one taken by the same text, as after a move that was cut short, is that
+/// file already. What cannot be moved stays where it is and does not keep the
+/// rest from moving; the first such error is returned once the rest has.
+pub fn move_into(from: &Path, into: &Path) -> Result<()> {
+    fs::create_dir_all(into)?;
+    if let Some(parent) = into.parent() {
+        flush_folder(parent);
+    }
+    let mut failed = None;
+    let mut copied = Vec::new();
+    for entry in fs::read_dir(from)? {
+        let moved = entry.map_err(Error::Io).and_then(|entry| {
+            let name = entry.file_name();
+            // A save cut short leaves a dotted file, which is no one's note.
+            if !listed(&name.to_string_lossy()) {
+                return Ok(());
+            }
+            let (source, target) = (entry.path(), into.join(&name));
+            if entry.file_type()?.is_dir() {
+                move_into(&source, &target)?;
+                // Refused while something unlisted is still in it.
+                let _ = fs::remove_dir(&source);
+                return Ok(());
+            }
+            let bytes = fs::read(&source)?;
+            if let Some(free) = free_for(&target, &bytes)? {
+                replace_atomically(&free, &bytes)?;
+                // Best effort: a wrong time is not worth leaving a note behind.
+                let _ = fs::metadata(&source)
+                    .and_then(|meta| meta.modified())
+                    .and_then(|time| fs::File::options().write(true).open(&free)?.set_modified(time));
+            }
+            copied.push(source);
+            Ok(())
+        });
+        if let Err(err) = moved {
+            failed.get_or_insert(err);
+        }
+    }
+    // Once for the folder rather than for each file, since a flush is slow.
+    if !copied.is_empty() {
+        flush_folder(into);
+    }
+    for source in copied {
+        if let Err(err) = fs::remove_file(&source) {
+            failed.get_or_insert(err.into());
+        }
+    }
+    failed.map_or(Ok(()), Err)
+}
+
+/// Flush the names in `dir` to the disk, so that a file just renamed into it
+/// is still there after a power cut. Best effort: not every system can do it
+/// for a folder.
+fn flush_folder(dir: &Path) {
+    let _ = fs::File::open(dir).and_then(|dir| dir.sync_all());
+}
+
+/// `path`, or the first of `name 2`, `name 3` beside it that is not taken.
+/// `None` when one on the way there holds `bytes` already.
+fn free_for(path: &Path, bytes: &[u8]) -> io::Result<Option<PathBuf>> {
+    let stem = path.file_stem().unwrap_or_default().to_string_lossy();
+    let extension = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let mut candidate = path.to_path_buf();
+    for n in 2.. {
+        match fs::symlink_metadata(&candidate) {
+            Err(err) if err.kind() == io::ErrorKind::NotFound => break,
+            Err(err) => return Err(err),
+            Ok(meta) if meta.is_file() && fs::read(&candidate)? == bytes => return Ok(None),
+            Ok(_) => candidate = path.with_file_name(format!("{stem} {n}{extension}")),
+        }
+    }
+    Ok(Some(candidate))
+}
+
 /// Put `bytes` in the file at `path` so that the file holds either all of
 /// the old text or all of the new, never a part of either.
 ///
@@ -1447,6 +1528,66 @@ mod tests {
         // Not there is not an error: the first note written makes it.
         assert!(missing.list().unwrap().is_empty());
         assert!(missing.is_empty().unwrap());
+    }
+
+    #[test]
+    fn moving_a_vault_takes_its_notes_and_folders_along() {
+        let from = Fixture::new("move-from");
+        let into = Fixture::new("move-into");
+        from.put("a.md", "a");
+        from.put("sub/deep/b.md", "b");
+        from.vault.create_folder("empty").unwrap();
+        fs::write(from.vault.root().join("sub/pic.png"), [0, 255]).unwrap();
+        into.put("sub/c.md", "c");
+        let written = UNIX_EPOCH + std::time::Duration::from_secs(1_000_000_000);
+        let note = fs::File::options().write(true).open(from.vault.root().join("a.md")).unwrap();
+        note.set_modified(written).unwrap();
+        drop(note);
+
+        move_into(from.vault.root(), into.vault.root()).unwrap();
+        let moved = fs::metadata(into.vault.root().join("a.md")).unwrap();
+        assert_eq!(moved.modified().unwrap(), written, "not edited by being moved");
+        assert_eq!(into.vault.list().unwrap(), ["a.md", "sub/c.md", "sub/deep/b.md"]);
+        assert_eq!(into.vault.read("sub/deep/b.md").unwrap(), "b");
+        assert_eq!(fs::read(into.vault.root().join("sub/pic.png")).unwrap(), [0, 255]);
+        assert_eq!(into.vault.folders().unwrap(), ["empty", "sub", "sub/deep"]);
+        assert!(from.vault.is_empty().unwrap(), "nothing is left behind");
+    }
+
+    #[test]
+    fn moving_a_vault_replaces_nothing() {
+        let from = Fixture::new("move-clash-from");
+        let into = Fixture::new("move-clash-into");
+        for (name, mine, theirs) in [("same", "x", "x"), ("other", "mine", "theirs"), ("twice", "new", "old")] {
+            from.put(&format!("{name}.md"), mine);
+            into.put(&format!("{name}.md"), theirs);
+        }
+        into.put("twice 2.md", "older");
+
+        move_into(from.vault.root(), into.vault.root()).unwrap();
+        assert_eq!(
+            into.vault.list().unwrap(),
+            ["other 2.md", "other.md", "same.md", "twice 2.md", "twice 3.md", "twice.md"],
+        );
+        assert_eq!(into.vault.read("other.md").unwrap(), "theirs");
+        assert_eq!(into.vault.read("other 2.md").unwrap(), "mine");
+        assert_eq!(into.vault.read("twice 3.md").unwrap(), "new");
+        assert!(from.vault.is_empty().unwrap());
+    }
+
+    #[test]
+    fn what_cannot_be_moved_stays_and_the_rest_moves() {
+        let from = Fixture::new("move-stuck-from");
+        let into = Fixture::new("move-stuck-into");
+        from.put("a.md", "a");
+        from.put("taken/b.md", "b");
+        from.put("z.md", "z");
+        // A file where a folder has to go.
+        fs::write(into.vault.root().join("taken"), "").unwrap();
+
+        assert!(move_into(from.vault.root(), into.vault.root()).is_err());
+        assert_eq!(into.vault.list().unwrap(), ["a.md", "z.md"]);
+        assert_eq!(from.vault.list().unwrap(), ["taken/b.md"]);
     }
 
     #[test]

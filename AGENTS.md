@@ -89,8 +89,9 @@ no boot. It holds 2 to 3 GB of memory meanwhile. The process that holds it,
 killed; `waydroid session stop` ends it sooner.
 `bun run check:android keyboard` runs one group of its checks alone, after
 those that nib starts, which is enough while working on it: `shortcuts`,
-`notes`, `bar` (the bar on the keyboard, find, composed text) or `keyboard`
-(a long note scrolled and typed in with Android's keyboard up). Run all of them
+`notes`, `bar` (the bar on the keyboard, find, composed text), `keyboard`
+(a long note scrolled and typed in with Android's keyboard up) or `access`
+(notes written without all-files access, and then with it). Run all of them
 before committing. The check
 leaves a screenshot and Android's log, whose paths it prints at the end. It
 keeps the last three APKs it built in `src-tauri/target/check-android`, each

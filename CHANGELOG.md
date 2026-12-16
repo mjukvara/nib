@@ -7,6 +7,12 @@ line along.
 
 ## 2026-12-16
 
+- On Android, notes written before nib was given all-files access move to
+  `/sdcard/nib/notes` once it is. They stayed in the app's own storage, where
+  nib no longer showed them and uninstalling deletes them. Notes left there
+  earlier move the next time nib starts, if `/sdcard/nib/notes` is the vault
+  it opens.
+
 - A note you left scrolled away from its cursor opens at the lines you were
   reading, also after going to another note and back. In a long note whose
   lines wrap, or with images, it opened at another part.

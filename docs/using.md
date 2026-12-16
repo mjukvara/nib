@@ -126,7 +126,9 @@ Granted, the notes are there; refused, the app keeps them in its own
 storage, where nothing else on the phone can see them and no permission is
 needed. That is not a dead end -- give it the access later, from Android's
 settings, and the vault moves the moment the app comes back to the front,
-saying so in the status line.
+saying so in the status line. The notes written meanwhile move with it. One
+whose name is taken in `/sdcard/nib/notes` by a different note gets a number
+after its name.
 
 The same button is there on a phone too, and browses the filesystem in the app
 itself: `/sdcard` at the top, a folder a tap, and the folder you are in is
