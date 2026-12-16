@@ -2,6 +2,7 @@ import { syntaxTree } from "@codemirror/language"
 import type { EditorState } from "@codemirror/state"
 import { EditorView, WidgetType } from "@codemirror/view"
 import type { SyntaxNode } from "@lezer/common"
+import { grewLate } from "./inSight"
 
 /**
  * Wrap a widget so its spacing can be padding.
@@ -56,8 +57,8 @@ export class ImageWidget extends WidgetType {
     // widget when it renders it. Without re-measuring afterwards the height
     // map stays wrong for as long as the note is open, and every coordinate
     // below the image maps to the wrong position -- clicks included.
-    img.addEventListener("load", () => view.requestMeasure())
-    img.addEventListener("error", () => view.requestMeasure())
+    img.addEventListener("load", () => grewLate(view))
+    img.addEventListener("error", () => grewLate(view))
     img.src = this.url
     return img
   }

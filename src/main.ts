@@ -14,6 +14,7 @@ import { MARKS, insertText, startLink, startWikiLink, toggleBold, toggleItalic, 
 import { codeHighlighting } from "./highlight"
 import { inThisVault, leaveVault, pushNote, renameEntry, restartHistory, startHistory } from "./history"
 import { imagePath, imageSource } from "./image"
+import { shownCursor } from "./inSight"
 import { continueListItem, deleteListMark, emptyItemOutdent, indentListItem } from "./indent"
 import { LINK_PREVIEW_CHARS, linkPreview, noteStartSource } from "./linkPreview"
 import { livePreview } from "./livePreview"
@@ -663,7 +664,12 @@ async function displayNote(path: string) {
   if (hitLine !== null) {
     // Arriving from a search hit: that line wins over where the note was left.
     const line = view.state.doc.line(Math.min(hitLine, view.state.doc.lines))
-    view.dispatch({ selection: { anchor: line.from }, effects: EditorView.scrollIntoView(line.from, { y: "center" }) })
+    view.dispatch({
+      selection: { anchor: line.from },
+      // Where the effect puts it; the flag is what `shownCursor` goes by.
+      effects: EditorView.scrollIntoView(line.from, { y: "center" }),
+      scrollIntoView: true,
+    })
   } else if (!held) {
     restorePosition(path, view)
   }
@@ -1666,6 +1672,7 @@ function buildState(doc: string) {
       syntaxHighlighting(codeHighlighting),
       noteIndex,
       livePreview,
+      shownCursor,
       steadyClick,
       findInNote,
       followLink,

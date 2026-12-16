@@ -2458,6 +2458,128 @@ try {
   rmSync(TOP_IMAGE, { force: true })
 }
 
+// An image has no height until it is read, which can be after a jump to the
+// cursor below it: the note grows above the cursor then, which has to stay in
+// sight. Each image is held until the jump is over, and has a file of its own,
+// since one read before would be drawn at once.
+const LATE_IMAGES = "browser-check-late-images"
+const lateDir = `${VAULT}/${LATE_IMAGES}`
+// More than half the window, so that it would push a hit in its middle out too.
+const LATE_HEIGHT = 700
+const lateImages = ["end", "wheel", "hit"]
+let lateHeld: Promise<void> = Promise.resolve()
+const holdLate = async (route: Route) => {
+  await lateHeld
+  await route.continue()
+}
+const isLateImage = (url: URL) => url.pathname === "/api/image" && (url.searchParams.get("path") ?? "").startsWith(LATE_IMAGES)
+try {
+  mkdirSync(lateDir)
+  const filler = Array.from({ length: 80 }, (_, i) => `Line ${i} of the note.\n`).join("\n")
+  for (const name of lateImages) {
+    writeFileSync(
+      `${lateDir}/${name}.svg`,
+      `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="${LATE_HEIGHT}"><rect width="200" height="${LATE_HEIGHT}" fill="teal"/></svg>`,
+    )
+    // Text under the hit, so that it can be shown in the middle of the window.
+    const after = name === "hit" ? `\n${filler}` : ""
+    writeFileSync(`${lateDir}/late-${name}.md`, `${filler}\n![late](${name}.svg)\n\nlate${name}word\n${after}`)
+  }
+  await indexed(`${LATE_IMAGES}/late-hit.md`)
+  await page.route(isLateImage, holdLate)
+
+  const image = () =>
+    page.evaluate(() => {
+      const img = document.querySelector<HTMLImageElement>("img.cm-md-image")
+      return img ? img.getBoundingClientRect().height : null
+    })
+  const caret = () =>
+    page.evaluate(() => {
+      const view = (window as any).__view
+      const box = view.coordsAtPos(view.state.selection.main.head)
+      return { top: Math.round(box?.top), bottom: Math.round(box?.bottom), scrolled: Math.round(scrollY), window: innerHeight }
+    })
+  const inSight = (at: Awaited<ReturnType<typeof caret>>) => at.top >= 0 && at.bottom <= at.window
+  /**
+   * Hold the images, do `jump`, then `meanwhile`, and let the one it drew be
+   * read. The jump opens its note itself: the note before may have been
+   * scrolled so far that opening it draws the image.
+   */
+  const jumpThenRead = async (jump: () => Promise<unknown>, meanwhile?: () => Promise<unknown>) => {
+    let release = () => {}
+    lateHeld = new Promise((resolve) => (release = resolve))
+    try {
+      await jump()
+      await until(async () => (await image()) !== null)
+      await caretStill()
+      await meanwhile?.()
+      const before = { ...(await caret()), image: await image() }
+      release()
+      await until(async () => (await image()) === LATE_HEIGHT)
+      await frames(6)
+      return { before, after: { ...(await caret()), image: await image() } }
+    } finally {
+      release()
+    }
+  }
+  // Not `noteOpen`, which waits for every call to the vault, the held one too.
+  const lateOpen = (name: string) =>
+    until(() =>
+      page.evaluate(
+        (title) =>
+          document.querySelector<HTMLInputElement>("#note-title")?.value === title && (window as any).__view.hasFocus,
+        `late-${name}`,
+      ),
+    )
+  const toEndOf = async (name: string) => {
+    await page.goto(`${APP_URL}#${encodeURIComponent(`${LATE_IMAGES}/late-${name}.md`)}`)
+    await lateOpen(name)
+    await page.keyboard.press("Control+End")
+  }
+
+  const end = await jumpThenRead(() => toEndOf("end"))
+  check(
+    inSight(end.before) && end.before.image! < LATE_HEIGHT && end.after.image === LATE_HEIGHT && inSight(end.after),
+    "an image read after a jump to the end leaves the cursor in sight",
+    JSON.stringify(end),
+  )
+
+  const wheel = await jumpThenRead(
+    () => toEndOf("wheel"),
+    async () => {
+      const from = await page.evaluate(() => scrollY)
+      // Inside the window, or the page scrolls without hearing of the wheel.
+      const { width, height } = page.viewportSize()!
+      await page.mouse.move(width / 2, height / 2)
+      await page.mouse.wheel(0, -200)
+      await until(async () => (await page.evaluate(() => scrollY)) <= from - 200)
+      await frames()
+    },
+  )
+  check(
+    wheel.before.image! < LATE_HEIGHT && wheel.after.image === LATE_HEIGHT && wheel.after.scrolled === wheel.before.scrolled,
+    "but does not scroll back to it once you have scrolled away",
+    JSON.stringify(wheel),
+  )
+
+  const hit = await jumpThenRead(async () => {
+    await page.keyboard.press("Control+Shift+f")
+    await until(() => page.evaluate(() => !!document.activeElement?.closest(".nib-search")))
+    await page.keyboard.type("latehitword")
+    await arrived(async () => (await textOf(".nib-search-line mark")) === "latehitword")
+    await page.keyboard.press("Enter")
+    await lateOpen("hit")
+  })
+  check(
+    inSight(hit.before) && hit.before.image! < LATE_HEIGHT && hit.after.image === LATE_HEIGHT && inSight(hit.after),
+    "an image read after a search hit under it is opened leaves the hit in sight",
+    JSON.stringify(hit),
+  )
+} finally {
+  await page.unroute(isLateImage, holdLate)
+  rmSync(lateDir, { recursive: true, force: true })
+}
+
 // Tags. A `#tag` in a note is drawn as a link, and following it lists the
 // notes that have it in the palette, where one is picked. A heading's `# `,
 // code, a URL's fragment and an issue number are not tags, in the editor or

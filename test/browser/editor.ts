@@ -56,8 +56,7 @@ await page.evaluate(() => {
   view.dispatch({ selection: { anchor: view.state.doc.length }, scrollIntoView: true })
 })
 // Scrolled to the end, CodeMirror draws and measures the lines on the way over
-// a few frames: wait until what it has measured holds still. Where the cursor
-// ends up is not the point; it can end up just below the window.
+// a few frames: wait until what it has measured holds still.
 {
   let last = ""
   let same = 0

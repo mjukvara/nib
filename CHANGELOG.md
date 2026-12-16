@@ -7,6 +7,11 @@ line along.
 
 ## 2026-12-16
 
+- The cursor stays in sight when an image above it loads after you jump to it,
+  such as with Ctrl-End or from a search hit. The image pushed it down, and
+  often out of the window. Once you scroll, click or press another key, the
+  note stays where you put it.
+
 - Find opened while a note is still opening goes on in that note, with what
   you typed. It closed when the note arrived, and the rest of what you typed
   went into the note. And Rename in the tree's menu leaves you where you are
