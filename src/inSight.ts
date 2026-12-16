@@ -3,12 +3,16 @@ import { EditorView, ViewPlugin, type ViewUpdate } from "@codemirror/view"
 /** What someone may scroll the page with, or have their eyes elsewhere after. */
 const TAKES_OVER = ["wheel", "touchmove", "mousedown", "keydown"] as const
 
+const showCursor = (view: EditorView) =>
+  view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head) })
+
 /**
- * Whether the note was last scrolled to show the cursor, as a jump to its end
- * does, and nobody has touched it since.
+ * How to scroll the note again to where it was last put, while nobody has
+ * touched it since: to the cursor after a jump to it, such as to the note's
+ * end, or to where the note was left after it is opened.
  */
 class ShownCursor {
-  following = false
+  again: ((view: EditorView) => void) | null = null
 
   constructor(readonly view: EditorView) {
     // Captured, so that a key is heard before the editor moves the cursor for
@@ -17,7 +21,7 @@ class ShownCursor {
   }
 
   update(update: ViewUpdate) {
-    if (update.transactions.some((tr) => tr.scrollIntoView)) this.following = true
+    if (update.transactions.some((tr) => tr.scrollIntoView)) this.again = showCursor
   }
 
   destroy() {
@@ -25,11 +29,22 @@ class ShownCursor {
   }
 
   letGo = () => {
-    this.following = false
+    this.again = null
   }
 }
 
 export const shownCursor = ViewPlugin.fromClass(ShownCursor)
+
+/** Have `again` put the note back in its place whenever it grows late. */
+export function holdPlace(view: EditorView, again: () => void) {
+  const shown = view.plugin(shownCursor)
+  if (shown) shown.again = again
+}
+
+/** Whether `again` is still what puts the note in its place. */
+export function holdsPlace(view: EditorView, again: () => void) {
+  return view.plugin(shownCursor)?.again === again
+}
 
 /**
  * Measure the note again after something drawn in it, such as an image, took
@@ -37,11 +52,10 @@ export const shownCursor = ViewPlugin.fromClass(ShownCursor)
  *
  * Where that is between the top of the window and a cursor just scrolled to,
  * it pushes the cursor down, and out of the window when that was near its
- * bottom. So the cursor is scrolled to once more, unless someone has scrolled
- * or gone on since: then what they look at stays where it is.
+ * bottom. So the note is scrolled to its place once more, unless someone has
+ * scrolled or gone on since: then what they look at stays where it is.
  */
 export function grewLate(view: EditorView) {
   view.requestMeasure()
-  if (view.plugin(shownCursor)?.following)
-    view.dispatch({ effects: EditorView.scrollIntoView(view.state.selection.main.head) })
+  view.plugin(shownCursor)?.again?.(view)
 }

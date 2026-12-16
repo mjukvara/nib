@@ -7,6 +7,10 @@ line along.
 
 ## 2026-12-16
 
+- A note opened where you left it stays there when an image above the cursor
+  loads late, unless the cursor was far out of sight. The image pushed the
+  cursor down, and often out of the window.
+
 - The cursor stays in sight when an image above it loads after you jump to it,
   such as with Ctrl-End or from a search hit. The image pushed it down, and
   often out of the window. Once you scroll, click or press another key, the

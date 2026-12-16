@@ -1,5 +1,6 @@
 import { forceParsing } from "@codemirror/language"
 import { EditorSelection } from "@codemirror/state"
+import { holdPlace, holdsPlace } from "./inSight"
 import { readStored, vaultKey, writeStored } from "./storage"
 import type { EditorView } from "@codemirror/view"
 
@@ -87,8 +88,8 @@ export function restorePosition(note: string, view: EditorView) {
 
   if (saved.caretTop !== null) {
     // Put the caret back where it was on screen. Anchoring to the caret
-    // rather than to a scroll offset means anything above it changing
-    // height -- an image loading, a widget drawing -- does not shift it.
+    // rather than to a scroll offset means the note above it having another
+    // height than it had then does not shift it.
     // Measure where the caret is and move by the difference, repeatedly.
     // The first measurement is against estimated heights for lines that have
     // never been rendered, so it lands close rather than right; once it is
@@ -97,23 +98,42 @@ export function restorePosition(note: string, view: EditorView) {
     //
     // Deliberately not `scrollIntoView`: its effect is applied in the next
     // measure cycle, after this one, and would overwrite the correction.
-    const settle = (rounds: number) => {
+    const drifted = (at: number) => {
+      const top = view.coordsAtPos(at)?.top
+      return top === undefined ? null : top - saved.caretTop!
+    }
+    const settle = (rounds: number, at: number, wanted = () => true) => {
       view.requestMeasure({
-        read: () => view.coordsAtPos(head)?.top ?? null,
-        write: (top) => {
-          if (top === null) return
-          const drift = top - saved.caretTop!
+        read: () => drifted(at),
+        write: (drift) => {
+          if (drift === null || !wanted()) return
           scrollViewportBy(view, drift)
           // Stop when it has stopped moving rather than after a set number
           // of goes. How many it takes depends on how much of the note had
           // never been drawn: a caret near the end of a long one is scrolled
           // towards a bottom that is still an estimate, so the move is
           // clamped short and the next round carries on from there.
-          if (rounds > 1 && Math.abs(drift) >= 1) settle(rounds - 1)
+          if (rounds > 1 && Math.abs(drift) >= 1) settle(rounds - 1, at, wanted)
         },
       })
     }
-    settle(8)
+    settle(8, head)
+    // An image above the caret may be read only after that, and push it down.
+    // Wherever it was left, out of sight too, is where it goes back to.
+    //
+    // After the measure that finds the new height, in the same frame: the
+    // editor ends that one by scrolling for what grew above the window, which
+    // would come on top of a scroll made during it.
+    const held = () => holdsPlace(view, again)
+    const again = () =>
+      requestAnimationFrame(() => {
+        if (!held()) return
+        // Where the caret is by now: the note can have been read again since.
+        const at = view.state.selection.main.head
+        scrollViewportBy(view, drifted(at) ?? 0)
+        settle(8, at, held)
+      })
+    holdPlace(view, again)
     return
   }
 

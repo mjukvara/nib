@@ -2466,7 +2466,7 @@ const LATE_IMAGES = "browser-check-late-images"
 const lateDir = `${VAULT}/${LATE_IMAGES}`
 // More than half the window, so that it would push a hit in its middle out too.
 const LATE_HEIGHT = 700
-const lateImages = ["end", "wheel", "hit"]
+const lateImages = ["end", "wheel", "hit", "left", "above", "moved"]
 let lateHeld: Promise<void> = Promise.resolve()
 const holdLate = async (route: Route) => {
   await lateHeld
@@ -2481,8 +2481,9 @@ try {
       `${lateDir}/${name}.svg`,
       `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="${LATE_HEIGHT}"><rect width="200" height="${LATE_HEIGHT}" fill="teal"/></svg>`,
     )
-    // Text under the hit, so that it can be shown in the middle of the window.
-    const after = name === "hit" ? `\n${filler}` : ""
+    // Text below, so that a hit can be shown in the middle of the window, and
+    // a reopened note scrolled to where it was left.
+    const after = !["end", "wheel"].includes(name) ? `\n${filler}` : ""
     writeFileSync(`${lateDir}/late-${name}.md`, `${filler}\n![late](${name}.svg)\n\nlate${name}word\n${after}`)
   }
   await indexed(`${LATE_IMAGES}/late-hit.md`)
@@ -2505,13 +2506,17 @@ try {
    * read. The jump opens its note itself: the note before may have been
    * scrolled so far that opening it draws the image.
    */
-  const jumpThenRead = async (jump: () => Promise<unknown>, meanwhile?: () => Promise<unknown>) => {
+  const jumpThenRead = async (
+    jump: () => Promise<unknown>,
+    meanwhile?: () => Promise<unknown>,
+    inPlace: () => Promise<unknown> = caretStill,
+  ) => {
     let release = () => {}
     lateHeld = new Promise((resolve) => (release = resolve))
     try {
       await jump()
       await until(async () => (await image()) !== null)
-      await caretStill()
+      await inPlace()
       await meanwhile?.()
       const before = { ...(await caret()), image: await image() }
       release()
@@ -2574,6 +2579,65 @@ try {
     inSight(hit.before) && hit.before.image! < LATE_HEIGHT && hit.after.image === LATE_HEIGHT && inSight(hit.after),
     "an image read after a search hit under it is opened leaves the hit in sight",
     JSON.stringify(hit),
+  )
+
+  /**
+   * Leave the note with the cursor under its image and `top` px below the
+   * window's top, and load the page again, with the image held once more.
+   */
+  const leaveAt = async (name: string, top: number) => {
+    await page.goto(`${APP_URL}#${encodeURIComponent(`${LATE_IMAGES}/late-${name}.md`)}`)
+    await lateOpen(name)
+    await page.evaluate((word) => {
+      const view = (window as any).__view
+      view.dispatch({ selection: { anchor: view.state.doc.toString().indexOf(word) }, scrollIntoView: true })
+    }, `late${name}word`)
+    await until(async () => (await image()) === LATE_HEIGHT)
+    await until(async () => {
+      const off = (await caret()).top - top
+      await page.evaluate((off) => window.scrollBy(0, off), off)
+      await frames()
+      return Math.abs((await caret()).top - top) <= 1
+    })
+    return caret()
+  }
+  const near = (a: number, b: number) => Math.abs(a - b) <= 2
+  const reopened = async (name: string, top: number, meanwhile?: () => Promise<unknown>) => {
+    const left = await leaveAt(name, top)
+    const read = await jumpThenRead(async () => {
+      await page.reload()
+      await lateOpen(name)
+      // `caretStill` waits for a cursor in sight, which it may not be.
+    }, meanwhile, () => until(async () => near((await caret()).top, top)))
+    return { left, ...read }
+  }
+
+  const left = await reopened("left", 780)
+  check(
+    near(left.left.top, 780) && left.before.image! < LATE_HEIGHT && near(left.before.top, 780) && near(left.after.top, 780),
+    "an image read after a note is opened where it was left leaves the cursor where it was",
+    JSON.stringify(left),
+  )
+
+  const above = await reopened("above", -150)
+  check(
+    near(above.left.top, -150) && above.before.image! < LATE_HEIGHT && near(above.after.top, -150),
+    "and a cursor left out of sight stays as far out of it",
+    JSON.stringify(above),
+  )
+
+  const moved = await reopened("moved", 780, async () => {
+    const from = await page.evaluate(() => scrollY)
+    const { width, height } = page.viewportSize()!
+    await page.mouse.move(width / 2, height / 2)
+    await page.mouse.wheel(0, 100)
+    await until(async () => (await page.evaluate(() => scrollY)) >= from + 100)
+    await frames()
+  })
+  check(
+    moved.before.image! < LATE_HEIGHT && near(moved.before.top, 680) && moved.after.scrolled === moved.before.scrolled,
+    "but a note scrolled since it was opened is left there",
+    JSON.stringify(moved),
   )
 } finally {
   await page.unroute(isLateImage, holdLate)
