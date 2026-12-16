@@ -14,7 +14,7 @@
 import { execFileSync } from "node:child_process"
 import { cpSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { chromium, type Page } from "playwright"
+import { chromium, type Locator, type Page } from "playwright"
 import { createServer } from "vite"
 import { vault } from "../server/vault.ts"
 
@@ -69,22 +69,108 @@ async function open(page: Page, note: string, port = PORT, fixed = true) {
   await page.waitForTimeout(500)
 }
 
+/** About how long the cursor is shown, and then hidden, as it blinks, in seconds. */
+const BLINK = 0.5
+/** The least a frame is held: the length of the steps in a movement. */
+const STEP = 0.08
+/** Set on the page's root while the cursor is in the dark half of a blink. */
+const CURSOR_HIDDEN = "film-cursor-hidden"
+const POINTER = "film-pointer"
+const PRESSED = "is-pressed"
+
 /**
  * The frames of `typing.gif`: a picture after every few keys, held for as
  * long as `hold` says, and `ffmpeg` joins them. One palette for every frame
  * keeps the picture typed in its colours, and a fine ordered dither keeps
  * its gradient smooth without speckling the text.
+ *
+ * The cursor is the browser's own, kept from blinking by itself, since the
+ * frames would catch it on or off at random: it is steady while keys are
+ * typed, and blinks in a frame held for longer. No screenshot shows the
+ * system's mouse pointer, so one is drawn over the page.
  */
 class Film {
   private frames: { file: string; hold: number }[] = []
-  constructor(private page: Page) {}
-  async frame(hold = 0.08) {
+  private constructor(private page: Page) {}
+  static async start(page: Page) {
+    await page.addStyleTag({
+      content: `
+        * { caret-animation: manual; }
+        .${CURSOR_HIDDEN} * { caret-color: transparent !important; }
+        #${POINTER} { position: fixed; left: 0; top: 0; z-index: 9999; pointer-events: none; }
+        #${POINTER} circle { display: none; }
+        #${POINTER}.${PRESSED} circle { display: inline; }
+      `,
+    })
+    return new Film(page)
+  }
+  /** Takes a picture, or one for each half of a blink when held that long. */
+  async frame(hold = STEP) {
+    const halves = Math.max(1, Math.round(hold / BLINK))
+    for (let i = 0; i < halves; i++) {
+      await this.page.evaluate(
+        ([name, hidden]) => document.documentElement.classList.toggle(name, hidden),
+        [CURSOR_HIDDEN, i % 2 === 1] as const,
+      )
+      await this.shoot(hold / halves)
+    }
+    await this.page.evaluate(name => document.documentElement.classList.remove(name), CURSOR_HIDDEN)
+  }
+  private async shoot(hold: number) {
     const file = `${SCRATCH}/frame-${String(this.frames.length).padStart(3, "0")}.png`
-    await this.page.screenshot({ path: file })
+    // Playwright hides the cursor unless told to leave it.
+    await this.page.screenshot({ path: file, caret: "initial" })
     this.frames.push({ file, hold })
   }
+  /** Brings the mouse pointer in from below the page, and clicks with it. */
+  async click(target: Locator) {
+    const box = await target.boundingBox()
+    const size = this.page.viewportSize()
+    if (!box || !size) throw new Error("nothing to click")
+    // Low in its right half, so the arrow leaves most of it to be seen.
+    const to = { x: box.x + box.width * 0.7, y: box.y + box.height * 0.7 }
+    const from = { x: size.width * 0.6, y: size.height }
+    // An arrow whose tip is at the middle of the picture, as is the ring
+    // that shows a press.
+    await this.page.evaluate(id => {
+      document.body.insertAdjacentHTML(
+        "beforeend",
+        `<svg id="${id}" width="60" height="60" viewBox="-30 -30 60 60">
+          <circle r="16" fill="var(--accent)" fill-opacity="0.25" stroke="var(--accent)" stroke-width="2"/>
+          <path d="M0 0V21L5 16.5L8.5 24.5L12 23L8.5 15.2H15Z" fill="#111" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/>
+        </svg>`,
+      )
+    }, POINTER)
+    const moves = 14
+    for (let i = 0; i <= moves; i++) {
+      // Slow at both ends, as a hand moves it.
+      const t = (1 - Math.cos((Math.PI * i) / moves)) / 2
+      const at = { x: from.x + (to.x - from.x) * t, y: from.y + (to.y - from.y) * t }
+      await this.page.mouse.move(at.x, at.y)
+      await this.page.evaluate(
+        ([id, x, y]) => {
+          document.getElementById(id)!.style.transform = `translate(${x}px, ${y}px) translate(-50%, -50%)`
+        },
+        [POINTER, at.x, at.y] as const,
+      )
+      await this.shoot(STEP)
+    }
+    await this.shoot(0.4)
+    // The ring comes before the press itself, which already ticks a box.
+    await this.ring(true)
+    await this.shoot(0.25)
+    await this.page.mouse.down()
+    await this.page.mouse.up()
+    await this.ring(false)
+  }
+  private async ring(shown: boolean) {
+    await this.page.evaluate(
+      ([id, name, on]) => document.getElementById(id)!.classList.toggle(name, on),
+      [POINTER, PRESSED, shown] as const,
+    )
+  }
   /** Types as a hand does, with a frame every other key. */
-  async type(text: string, hold = 0.08) {
+  async type(text: string, hold = STEP) {
     for (let i = 0; i < text.length; i += 2) {
       await this.page.keyboard.type(text.slice(i, i + 2))
       await this.page.waitForTimeout(40)
@@ -208,7 +294,7 @@ try {
   const typing = await browser.newContext({ viewport: { width: 960, height: 860 }, locale: "en-US" })
   const take = await typing.newPage()
   await open(take, "Daily/2026-10-10.md", PORT + 1, false)
-  const film = new Film(take)
+  const film = await Film.start(take)
   await take.locator(".cm-content").click()
   await take.keyboard.press("Control+End")
   await film.frame(1)
@@ -240,7 +326,7 @@ try {
   await take.keyboard.press("Enter")
   await take.keyboard.press("Enter")
   await film.frame(1.5)
-  await take.locator(".cm-line >> text=Sow the winter").locator(".cm-md-checkbox").click()
+  await film.click(take.locator(".cm-line >> text=Sow the winter").locator(".cm-md-checkbox"))
   await take.waitForTimeout(200)
   await film.frame(2.5)
   film.write(`${DOCS}/typing.gif`)

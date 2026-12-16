@@ -13,6 +13,9 @@ line along.
 - The name in the README's banner is drawn, not set in a font, so it looks
   the same everywhere and its "b" has a clean, round foot.
 
+- The README's picture of nib being typed in shows the cursor, and a mouse
+  pointer that comes in to tick the box.
+
 ## 2026-12-15
 
 - Typing on while another note opens no longer loses text. What you typed
