@@ -22,8 +22,13 @@ export const tap = async (page: Page, target: Locator, across = 0.5) => {
   const point = { x: box.x + box.width * across, y: box.y + box.height / 2 }
   const cdp = await page.context().newCDPSession(page)
   try {
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] })
-    await cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] })
+    // Lifted without waiting to hear that the press arrived: on a loaded
+    // machine the answer can take half a second, and nib takes a finger held
+    // that long on a row of the tree for a long press.
+    await Promise.all([
+      cdp.send("Input.dispatchTouchEvent", { type: "touchStart", touchPoints: [point] }),
+      cdp.send("Input.dispatchTouchEvent", { type: "touchEnd", touchPoints: [] }),
+    ])
   } finally {
     await cdp.detach()
   }
@@ -475,6 +480,26 @@ export const tappedMissingLinkIsWritten = async (page: Page, check: Check, name:
   const label = `${where}, a note a tapped link leads to that is not there yet is typed into`
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
   const link = page.locator(".cm-md-wikilink", { hasText: name }).first()
+  // Now and then in Waydroid the tap puts the cursor in the note shown instead,
+  // and why is not known. So a failure says what it landed on, and where the
+  // link was by then.
+  await page.evaluate((name) => {
+    const seen = window as any
+    seen.nibCheckTap = "no press"
+    const heard = (event: MouseEvent) => {
+      const on = event.target as HTMLElement
+      const links = [...document.querySelectorAll<HTMLElement>(".cm-md-wikilink")]
+      const box = links.find((l) => l.textContent?.includes(name))?.getBoundingClientRect()
+      seen.nibCheckTap = JSON.stringify({
+        at: [event.clientX, event.clientY].map(Math.round),
+        on: `${on.className || on.tagName}: ${on.textContent?.slice(0, 80)}`,
+        link: box && [box.left, box.top, box.right, box.bottom].map(Math.round),
+        slid: Math.round(visualViewport?.offsetTop ?? 0),
+        shrunk: Math.round(innerHeight - (visualViewport?.height ?? innerHeight)),
+      })
+    }
+    addEventListener("mousedown", heard, { capture: true, once: true })
+  }, name)
   // Failing here fails the check, not the suite, and says where it stopped.
   const tapped = await link
     .waitFor({ timeout: 10_000 })
@@ -484,7 +509,9 @@ export const tappedMissingLinkIsWritten = async (page: Page, check: Check, name:
   await shown(page, `${name}.md`)
   const showing = await page.evaluate(() => decodeURIComponent(location.hash.slice(1)))
   const focused = await focusedOn(page)
-  check(showing === `${name}.md` && focused === "the note", label, `${showing}, focused: ${focused}`)
+  const ok = showing === `${name}.md` && focused === "the note"
+  const landed = ok ? "" : `, the tap: ${await page.evaluate(() => (window as any).nibCheckTap)}`
+  check(ok, label, `${showing}, focused: ${focused}${landed}`)
 }
 
 /**
