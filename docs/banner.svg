@@ -26,8 +26,14 @@
     <rect x="22" y="74" width="44" height="9" rx="2" fill="#fbfaf8"/>
   </g>
 
+  <!-- "nib", drawn rather than set as text, so that it looks the same whatever fonts the viewer has -->
+  <g fill="none" stroke="#ffffff" stroke-width="15">
+    <path d="M233.5 178 V128.5 H251 a19 19 0 0 1 19 19 V178"/>
+    <path d="M294.5 178 V121 M294.5 113 V102"/>
+    <path d="M320 102 V149.5 a21 21 0 1 0 21 -21 a21 21 0 0 0 -21 21"/>
+  </g>
+
   <g font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" fill="#ffffff">
-    <text x="220" y="178" font-size="104" font-weight="800" letter-spacing="-3">nib</text>
     <text x="84" y="252" font-size="28" font-weight="500" opacity="0.95">A slim markdown editor for a folder of plain .md files.</text>
     <text x="84" y="292" font-size="22" opacity="0.8">Desktop and Android.</text>
   </g>

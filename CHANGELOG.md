@@ -10,6 +10,9 @@ line along.
 - The list of notes and tags offered while you type a link or a tag can be
   read in dark mode. It has nib's own colours now, in light mode too.
 
+- The name in the README's banner is drawn, not set in a font, so it looks
+  the same everywhere and its "b" has a clean, round foot.
+
 ## 2026-12-15
 
 - Typing on while another note opens no longer loses text. What you typed
