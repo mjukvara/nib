@@ -8,6 +8,13 @@
  * like on a phone is still the phone's to answer.
  *
  *   bun run check:android              # NIB_APK=<signed apk> takes that one
+ *   bun run check:android keyboard     # one group, while working on it
+ *
+ * Every run sees that nib starts, stays up and draws. The rest is in groups,
+ * run one after the other in the one app; name groups to run only those:
+ * `shortcuts`, what the home screen opens; `notes`, typing, saving and opening
+ * notes; `bar`, the bar on the keyboard, find and composed text; `keyboard`,
+ * a long note scrolled and typed in, with Android's own keyboard up.
  *
  * Needs `waydroid` initialised and `weston`; no root. A Waydroid session this
  * starts is stopped again at the end, or `NIB_KEEP_WAYDROID=<minutes>` after
@@ -44,6 +51,7 @@ import {
   panelsCloseOnBack,
   SAVE_LIMIT,
   searchHitIsRead,
+  tap,
   tappedLinkIsRead,
   tappedMissingLinkIsWritten,
   tappedRowIsRead,
@@ -72,6 +80,15 @@ const PACKAGE = `${NAMESPACE}.test`
 const ACTIVITY = `${PACKAGE}/${NAMESPACE}.MainActivity`
 /** How many minutes Waydroid is left running for the next check, once all has passed. */
 const KEEP = Number(process.env.NIB_KEEP_WAYDROID) || 0
+/** The groups of checks, in the order they run. */
+const GROUPS = ["shortcuts", "notes", "bar", "keyboard"] as const
+const asked = process.argv.slice(2)
+const unknown = asked.filter((name) => !(GROUPS as readonly string[]).includes(name))
+if (unknown.length) {
+  console.error(`no such group: ${unknown.join(", ")}; there are ${GROUPS.join(", ")}`)
+  process.exit(2)
+}
+const runs = (group: (typeof GROUPS)[number]) => !asked.length || asked.includes(group)
 const OUT = mkdtempSync(`${tmpdir()}/nib-android-`)
 
 const failures: string[] = []
@@ -408,15 +425,8 @@ check(crashes.length === 0, "nothing of nib's in the crash log", crashes.slice(0
 const SHORTCUT = (word: string) => [
   "shell", "am", "start", "-W", "-f", "0x10000000", "-n", ACTIVITY, "-a", `${NAMESPACE}.shortcut.${word}`,
 ]
-const published = adb("shell", "dumpsys", "shortcut")
-const offered = ["today", "new", "search"].filter((word) =>
-  new RegExp(`id=${word}\\b[^\\n]*`).test(published.slice(published.indexOf(`Package: ${PACKAGE}`))),
-)
-check(offered.length === 3, "the launcher is offered three shortcuts", offered.join(", "))
-// A released nib can be installed beside this one, with shortcuts of its own.
-const own = ownShortcuts(published)
-check(own.length === 3, "and each opens this app, not a released nib", own.join(", "))
-
+/** Opens a note as one pinned to the home screen does: its intent names the note by its path. */
+const pinned = (path: string) => [...SHORTCUT("note"), "--es", `${NAMESPACE}.note`, `'${path}'`]
 const noteThere = () => Bun.spawnSync([ADB, "-s", DEVICE, "shell", "ls", NOTE]).exitCode === 0
 const appears = (what: string) =>
   waitFor(what, SAVE_LIMIT / 1000, noteThere).then(() => true, () => false)
@@ -427,55 +437,66 @@ const shows = async (page: Page | void | undefined, what: (page: Page) => Locato
 const emptySearch = (page: Page) => page.locator(".nib-switcher", { hasText: "Type to search" })
 const newNoteAsked = (page: Page) => page.locator(".nib-ask .nib-choice-button", { hasText: "Create" })
 
-const before = pid()
-adb("shell", "rm", "-f", NOTE)
-adb(...SHORTCUT("today"))
-check(await appears("today's note"), "with nib open, today's shortcut writes today's note", NOTE)
-check(pid() === before, "in the same process", `${before} then ${pid()}`)
-adb(...SHORTCUT("search"))
-check(await shows(first, emptySearch), "the search shortcut opens search")
-adb(...SHORTCUT("new"))
-check(await shows(first, newNoteAsked), "the new-note shortcut asks for a name")
-check(!!first && (await emptySearch(first).count()) === 0, "in place of the search that was open")
+/** nib's page, as the checks so far leave it. */
+let reopened = first
+if (runs("shortcuts")) {
+  const published = adb("shell", "dumpsys", "shortcut")
+  const offered = ["today", "new", "search"].filter((word) =>
+    new RegExp(`id=${word}\\b[^\\n]*`).test(published.slice(published.indexOf(`Package: ${PACKAGE}`))),
+  )
+  check(offered.length === 3, "the launcher is offered three shortcuts", offered.join(", "))
+  // A released nib can be installed beside this one, with shortcuts of its own.
+  const own = ownShortcuts(published)
+  check(own.length === 3, "and each opens this app, not a released nib", own.join(", "))
 
-// A note pinned to the home screen: its intent names the note by its path.
-// The launcher's own question, which pins it, is not driven here.
-adb("shell", "sh", "-c", `'echo pinned > "${PINNED_FILE}"'`)
-const pinned = (path: string) => [...SHORTCUT("note"), "--es", `${NAMESPACE}.note`, `'${path}'`]
-adb(...pinned(`${PINNED}.md`))
-check(await shows(first, (page) => page.locator(".cm-line", { hasText: /^pinned$/ })), "a pinned note's shortcut opens that note")
-adb(...pinned("gone since pinned.md"))
-check(
-  await shows(first, (page) => page.locator("#status", { hasText: "gone since pinned.md is not in the vault any more" })),
-  "and one whose note has gone says so",
-)
-adb("shell", "rm", "-f", `"${PINNED_FILE}"`)
+  const before = pid()
+  adb("shell", "rm", "-f", NOTE)
+  adb(...SHORTCUT("today"))
+  check(await appears("today's note"), "with nib open, today's shortcut writes today's note", NOTE)
+  check(pid() === before, "in the same process", `${before} then ${pid()}`)
+  adb(...SHORTCUT("search"))
+  check(await shows(first, emptySearch), "the search shortcut opens search")
+  adb(...SHORTCUT("new"))
+  check(await shows(first, newNoteAsked), "the new-note shortcut asks for a name")
+  check(!!first && (await emptySearch(first).count()) === 0, "in place of the search that was open")
 
-adb("shell", "am", "force-stop", PACKAGE)
-adb("shell", "rm", "-f", NOTE)
-adb(...SHORTCUT("today"))
-check(await appears("today's note from a cold start"), "from a cold start too")
-adb("shell", "rm", "-f", NOTE)
+  // The launcher's own question, which pins a note, is not driven here.
+  adb("shell", "sh", "-c", `'echo pinned > "${PINNED_FILE}"'`)
+  adb(...pinned(`${PINNED}.md`))
+  check(await shows(first, (page) => page.locator(".cm-line", { hasText: /^pinned$/ })), "a pinned note's shortcut opens that note")
+  adb(...pinned("gone since pinned.md"))
+  check(
+    await shows(first, (page) => page.locator("#status", { hasText: "gone since pinned.md is not in the vault any more" })),
+    "and one whose note has gone says so",
+  )
+  adb("shell", "rm", "-f", `"${PINNED_FILE}"`)
 
-// Recents starts a task that has gone again with the intent that began it,
-// flagged FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY. Nobody picked anything then.
-adb("shell", "am", "force-stop", PACKAGE)
-adb(
-  "shell", "am", "start", "-W", "-f", "0x10100000", "-n", ACTIVITY, "-a", `${NAMESPACE}.shortcut.new`,
-)
-const reopened = device && (await nibsPage().catch(failed))
-// nib asks after a shortcut once the note it starts on is there, which the
-// path bar names. Not the status line, which names it too: a freeze is said
-// there as well, over the note's name, and a start on a busy machine can be
-// one. Nothing says that nib found no shortcut, so this gives it a second more
-// to ask for a name.
-const startNote = await shows(reopened, (page) => page.locator("#note-path .nib-crumb.is-current"))
-await sleep(1000)
-check(
-  !!reopened && startNote && (await newNoteAsked(reopened).count()) === 0,
-  "reopening from Recents does not act on the shortcut again",
-  !reopened ? why : startNote ? "" : "the note it starts on never opened",
-)
+  adb("shell", "am", "force-stop", PACKAGE)
+  adb("shell", "rm", "-f", NOTE)
+  adb(...SHORTCUT("today"))
+  check(await appears("today's note from a cold start"), "from a cold start too")
+  adb("shell", "rm", "-f", NOTE)
+
+  // Recents starts a task that has gone again with the intent that began it,
+  // flagged FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY. Nobody picked anything then.
+  adb("shell", "am", "force-stop", PACKAGE)
+  adb(
+    "shell", "am", "start", "-W", "-f", "0x10100000", "-n", ACTIVITY, "-a", `${NAMESPACE}.shortcut.new`,
+  )
+  reopened = device && (await nibsPage().catch(failed))
+  // nib asks after a shortcut once the note it starts on is there, which the
+  // path bar names. Not the status line, which names it too: a freeze is said
+  // there as well, over the note's name, and a start on a busy machine can be
+  // one. Nothing says that nib found no shortcut, so this gives it a second more
+  // to ask for a name.
+  const startNote = await shows(reopened, (page) => page.locator("#note-path .nib-crumb.is-current"))
+  await sleep(1000)
+  check(
+    !!reopened && startNote && (await newNoteAsked(reopened).count()) === 0,
+    "reopening from Recents does not act on the shortcut again",
+    !reopened ? why : startNote ? "" : "the note it starts on never opened",
+  )
+}
 
 // The page itself, over DevTools, as Playwright drives the browser checks:
 // type into a note as its user would, see the Rust vault write it to
@@ -488,7 +509,7 @@ adb("shell", "sh", "-c", `'echo "tagged #android-check-tag" > "${TAGGED_FILE}"'`
 // Screens of it, to scroll through.
 adb("shell", "sh", "-c", `'for i in $(seq 1 200); do echo "long line $i"; echo; done > "${LONG_FILE}"'`)
 // Today's note, there already, so its button opens it rather than makes it.
-adb("shell", "sh", "-c", `'echo written earlier today > "${NOTE}"'`)
+adb("shell", "sh", "-c", `'mkdir -p "${NOTE.slice(0, NOTE.lastIndexOf("/"))}"; echo written earlier today > "${NOTE}"'`)
 let todaysFile = NOTE
 adb(...pinned(`${BEFORE}.md`))
 await shows(reopened, (page) => page.locator(".cm-line", { hasText: "SHOWN BEFORE" }))
@@ -856,30 +877,34 @@ process.prependListener("exit", () => {
   } catch {}
 })
 try {
-  if (device) {
-    const opened = await openTyped().catch(failed)
-    check(!!opened, "and attaches to nib's page, with a note open in it", why)
-    if (opened) {
-      const { page } = opened
-      // The phone's WebView updates on its own, so a difference between the
-      // two starts with which version this was.
-      const agent = await page.evaluate(() => navigator.userAgent)
-      console.log(`      WebView ${agent.match(/Chrome\/([\d.]+)/)?.[1] ?? agent}`)
-      await page.locator(".cm-content").click()
-      await page.keyboard.press("Control+End")
-      await page.keyboard.type(TYPING)
-      const saved = await fileHolds(`first line\n${TYPING}`)
-      check(
-        saved,
-        "what is typed in the page is saved to Android's storage",
-        Bun.spawnSync([ADB, "-s", DEVICE, "shell", "cat", `"${TYPED_FILE}"`]).stdout.toString().trim().split("\n").join(" / "),
-      )
+  if (device && (runs("notes") || runs("bar") || runs("keyboard"))) {
+    if (runs("notes")) {
+      const opened = await openTyped().catch(failed)
+      check(!!opened, "and attaches to nib's page, with a note open in it", why)
+      if (opened) {
+        const { page } = opened
+        // The phone's WebView updates on its own, so a difference between the
+        // two starts with which version this was.
+        const agent = await page.evaluate(() => navigator.userAgent)
+        console.log(`      WebView ${agent.match(/Chrome\/([\d.]+)/)?.[1] ?? agent}`)
+        await page.locator(".cm-content").click()
+        await page.keyboard.press("Control+End")
+        await page.keyboard.type(TYPING)
+        const saved = await fileHolds(`first line\n${TYPING}`)
+        check(
+          saved,
+          "what is typed in the page is saved to Android's storage",
+          Bun.spawnSync([ADB, "-s", DEVICE, "shell", "cat", `"${TYPED_FILE}"`]).stdout.toString().trim().split("\n").join(" / "),
+        )
+      }
     }
+    // Started again whatever the group, so that its index has the notes written above.
     adb("shell", "am", "force-stop", PACKAGE)
     const again = await openTyped().catch(failed)
     const lines = (await again?.page.locator(".cm-line").allInnerTexts()) ?? []
-    check(lines.join("\n") === `first line\n${TYPING}`, "and is in the note when nib starts again", again ? lines.join(" / ") : why)
-    if (again) {
+    if (!runs("notes")) check(!!again, "nib starts again, with a note open in it", why)
+    else check(lines.join("\n") === `first line\n${TYPING}`, "and is in the note when nib starts again", again ? lines.join(" / ") : why)
+    if (again && runs("notes")) {
       const refused = await refusedImages(again.page)
       check(!refused.some((url) => url.startsWith("https:")), "in the app, an image from an https: address may load", JSON.stringify(refused))
       check(refused.some((url) => url.startsWith("http:")), "and one from a plain http: address is still refused", JSON.stringify(refused))
@@ -891,72 +916,83 @@ try {
       // The note shown since the cold start was opened on a mouse, which put
       // the cursor in it; on a phone a note opened to be read has none.
       await again.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-      adb(...pinned(`${TAGGED}.md`))
-      await again.page.locator(".cm-line", { hasText: "tagged" }).waitFor({ timeout: SAVE_LIMIT }).catch(() => {})
-      await tappedTagLists(again.page, check, TAGGED, "in the app")
-      await again.page.keyboard.press("Escape")
-      await pickedInPaletteIsRead(again.page, check, BEFORE, "in the app")
-      await tappedLinkIsRead(again.page, check, TYPED, "in the app")
-      // On Android every note opened takes a tab, so the palette's is one.
-      await tappedTileIsRead(again.page, check, BEFORE, "in the app")
-      await tappedRowIsRead(again.page, check, TYPED, "in the app")
-      await searchHitIsRead(again.page, check, "SHOWN BEFORE THE TYPED NOTE", BEFORE, "in the app")
-      await panelsCloseByTouch(again.page, check, "SHOWN BEFORE THE TYPED NOTE", "in the app")
-      // Android's own back, which goes to the page before Wry's history.
-      // Waydroid's page is wide, so the tree is no drawer there.
-      await panelsCloseOnBack(again.page, check, "SHOWN BEFORE THE TYPED NOTE", "in the app", androidBack, false)
-      check(inFront(), "and nib is still in front after it", androidInput())
-      // Opened here, not left by the search hit, so a failure there is not two.
-      // Not when it is showing already: there would be nothing to wait for, and
-      // Android's word of the shortcut, late on a busy machine, could reach nib
-      // after the tap below and open this note over the one tapped.
-      const left = await again.page.evaluate(() => decodeURIComponent(location.hash.slice(1)))
-      if (left !== `${BEFORE}.md`) adb(...pinned(`${BEFORE}.md`))
-      await again.page.locator(".cm-line", { hasText: "SHOWN BEFORE" }).waitFor({ timeout: SAVE_LIMIT }).catch(() => {})
-      await tappedMissingLinkIsWritten(again.page, check, MISSING, "in the app")
-      await newFromTreeIsWritten(again.page, check, NEW, "in the app")
-      await madeInPaletteIsWritten(again.page, check, MADE, "in the app")
-      // The note the palette made is at the root; the shortcut made Daily.
-      await newInChosenFolder(again.page, check, PLACED, "Daily", "in the app")
-      // The palette's note, at the root, into the folder made above.
-      await movedByTouch(again.page, check, MADE, "Daily", "in the app")
-      // The device's midnight may have passed since DAY was read; the check
-      // reads the day when it runs, so that day's note has to be there too.
-      const todaysNote = `Daily/${adb("shell", "date", "+%F").trim()}`
-      todaysFile = testNote(todaysNote)
-      adb("shell", "sh", "-c", `'[ -e "${todaysFile}" ] || echo written earlier today > "${todaysFile}"'`)
-      await todaysNoteIsWritten(again.page, check, "in the app")
-      // Today's note has the cursor now, and nothing typed into it yet.
-      await keyBarUndoesTyping(again.page, check, "in the app")
-      await keyBarMarksSelection(again.page, check, "in the app")
-      // "written earlier today", with the cursor at its end: two of "i".
-      await findInNote(again.page, check, "i", "in the app")
-      androidKeyboard(false)
-      // Turned off while up, the keyboard took the bar with it, as back does.
-      // Once the page has heard it go, the cursor leaves the note, so the
-      // checks below bring the bar out again as they put the cursor in.
-      await waitFor("the keyboard to go", 10, async () =>
-        (await again.page.evaluate(() => (window as any).nibAndroid?.keyboard?.() ?? 0)) < 100,
-      ).catch(() => {})
-      await again.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-      try {
-        await composedLinkLists(again.page, checkComposed, TYPED, "in the app")
-        await composedTagLists(again.page, checkComposed, "appcomposed", todaysNote, "in the app")
-        await composedTagSuggests(again.page, checkComposed, "android-check-tag", "in the app")
-        await composedKeyBar(again.page, checkComposed, TYPED, "in the app")
-      } finally {
-        // `typedLineInSight` types with it.
-        androidKeyboard(true)
+      if (runs("notes")) {
+        adb(...pinned(`${TAGGED}.md`))
+        await again.page.locator(".cm-line", { hasText: "tagged" }).waitFor({ timeout: SAVE_LIMIT }).catch(() => {})
+        await tappedTagLists(again.page, check, TAGGED, "in the app")
+        await again.page.keyboard.press("Escape")
+        await pickedInPaletteIsRead(again.page, check, BEFORE, "in the app")
+        await tappedLinkIsRead(again.page, check, TYPED, "in the app")
+        // On Android every note opened takes a tab, so the palette's is one.
+        await tappedTileIsRead(again.page, check, BEFORE, "in the app")
+        await tappedRowIsRead(again.page, check, TYPED, "in the app")
+        await searchHitIsRead(again.page, check, "SHOWN BEFORE THE TYPED NOTE", BEFORE, "in the app")
+        await panelsCloseByTouch(again.page, check, "SHOWN BEFORE THE TYPED NOTE", "in the app")
+        // Android's own back, which goes to the page before Wry's history.
+        // Waydroid's page is wide, so the tree is no drawer there.
+        await panelsCloseOnBack(again.page, check, "SHOWN BEFORE THE TYPED NOTE", "in the app", androidBack, false)
+        check(inFront(), "and nib is still in front after it", androidInput())
+        // Opened here, not left by the search hit, so a failure there is not two.
+        // Not when it is showing already: there would be nothing to wait for, and
+        // Android's word of the shortcut, late on a busy machine, could reach nib
+        // after the tap below and open this note over the one tapped.
+        const left = await again.page.evaluate(() => decodeURIComponent(location.hash.slice(1)))
+        if (left !== `${BEFORE}.md`) adb(...pinned(`${BEFORE}.md`))
+        await again.page.locator(".cm-line", { hasText: "SHOWN BEFORE" }).waitFor({ timeout: SAVE_LIMIT }).catch(() => {})
+        await tappedMissingLinkIsWritten(again.page, check, MISSING, "in the app")
+        await newFromTreeIsWritten(again.page, check, NEW, "in the app")
+        await madeInPaletteIsWritten(again.page, check, MADE, "in the app")
+        // The note the palette made is at the root; Daily is there already.
+        await newInChosenFolder(again.page, check, PLACED, "Daily", "in the app")
+        // The palette's note, at the root, into the folder made above.
+        await movedByTouch(again.page, check, MADE, "Daily", "in the app")
       }
-      adb(...pinned(`${LONG}.md`))
-      await again.page.locator(".cm-line", { hasText: "long line 1" }).first().waitFor({ timeout: SAVE_LIMIT })
-      await pathBarAwayOnScroll(again.page, check, BEFORE, "in the app")
-      adb(...pinned(`${LONG}.md`))
-      await again.page.locator(".cm-line", { hasText: "long line 1" }).first().waitFor({ timeout: SAVE_LIMIT })
-      await findBelowStatusBar(again.page, check, "in the app")
-      adb(...pinned(`${LONG}.md`))
-      await again.page.locator(".cm-line", { hasText: "long line 1" }).first().waitFor({ timeout: SAVE_LIMIT })
-      await typedLineInSight(again.page)
+      if (runs("bar")) {
+        // Opens today's note with the cursor in it, for the checks after it.
+        // The device's midnight may have passed since DAY was read; the check
+        // reads the day when it runs, so that day's note has to be there too.
+        const todaysNote = `Daily/${adb("shell", "date", "+%F").trim()}`
+        todaysFile = testNote(todaysNote)
+        adb("shell", "sh", "-c", `'[ -e "${todaysFile}" ] || echo written earlier today > "${todaysFile}"'`)
+        await todaysNoteIsWritten(again.page, check, "in the app")
+        // Today's note has the cursor now, and nothing typed into it yet.
+        await keyBarUndoesTyping(again.page, check, "in the app")
+        await keyBarMarksSelection(again.page, check, "in the app")
+        // "written earlier today", with the cursor at its end: two of "i".
+        await findInNote(again.page, check, "i", "in the app")
+        androidKeyboard(false)
+        // Turned off while up, the keyboard took the bar with it, as back does.
+        // Once the page has heard it go, the cursor leaves the note, so the
+        // checks below bring the bar out again as they put the cursor in.
+        await waitFor("the keyboard to go", 10, async () =>
+          (await again.page.evaluate(() => (window as any).nibAndroid?.keyboard?.() ?? 0)) < 100,
+        ).catch(() => {})
+        await again.page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+        try {
+          await composedLinkLists(again.page, checkComposed, TYPED, "in the app")
+          await composedTagLists(again.page, checkComposed, "appcomposed", todaysNote, "in the app")
+          await composedTagSuggests(again.page, checkComposed, "android-check-tag", "in the app")
+          await composedKeyBar(again.page, checkComposed, TYPED, "in the app")
+        } finally {
+          // `typedLineInSight` types with it.
+          androidKeyboard(true)
+        }
+      }
+      if (runs("keyboard")) {
+        // Beside an open tree on a page this wide, the tree's button stays when
+        // the path bar goes. Of the groups before, only `notes` closes the tree.
+        if (await again.page.evaluate(() => document.querySelector<HTMLElement>("#sidebar")?.hidden === false))
+          await tap(again.page, again.page.locator("#sidebar-toggle"))
+        adb(...pinned(`${LONG}.md`))
+        await again.page.locator(".cm-line", { hasText: "long line 1" }).first().waitFor({ timeout: SAVE_LIMIT })
+        await pathBarAwayOnScroll(again.page, check, BEFORE, "in the app")
+        adb(...pinned(`${LONG}.md`))
+        await again.page.locator(".cm-line", { hasText: "long line 1" }).first().waitFor({ timeout: SAVE_LIMIT })
+        await findBelowStatusBar(again.page, check, "in the app")
+        adb(...pinned(`${LONG}.md`))
+        await again.page.locator(".cm-line", { hasText: "long line 1" }).first().waitFor({ timeout: SAVE_LIMIT })
+        await typedLineInSight(again.page)
+      }
     }
   }
 } finally {
@@ -988,5 +1024,7 @@ if (KEEP && !failures.length) {
   console.log(`Waydroid is left running for ${KEEP} minutes`)
 }
 
+const skipped = GROUPS.filter((group) => !runs(group))
+if (skipped.length) console.log(`not run: ${skipped.join(", ")}`)
 console.log(failures.length ? `${failures.length} failing` : "all checks passed")
 process.exit(failures.length ? 1 : 0)
