@@ -22,8 +22,10 @@ import {
   pickedInPaletteIsRead,
   panelsCloseByTouch,
   panelsCloseOnBack,
+  pageStill,
   searchHitIsRead,
   shown as shownIn,
+  swipe,
   tapTile,
   tappedLinkIsRead,
   tappedMissingLinkIsWritten,
@@ -1126,6 +1128,30 @@ try {
   await scrolling.waitForSelector(".cm-content")
   await scrollingWaits.settled()
   await pathBarAwayOnScroll(scrolling, check, FORMAT, "on a phone")
+  // A note cut short while the bar is away has nothing left to scroll, so no
+  // finger could bring the bar back.
+  await scrolling.evaluate(() => {
+    const view = (window as any).__view
+    const lines = Array.from({ length: 80 }, (_, i) => `line ${i}`).join("\n")
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: lines } })
+  })
+  await pageStill(scrolling)
+  await swipe(scrolling, 400)
+  const pathBottom = () =>
+    scrolling.evaluate(() => Math.round(document.querySelector("#note-path")!.getBoundingClientRect().bottom))
+  const long = await pathBottom()
+  await scrolling.evaluate(() => {
+    const view = (window as any).__view
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "plain words here\n" } })
+  })
+  await pageStill(scrolling)
+  const short = await pathBottom()
+  check(
+    long <= 0 && short > 0,
+    "and a long note cut short while the path bar is away shows it again",
+    `the bar ends at ${long}, then at ${short}`,
+  )
+  await scrollingWaits.settled()
   await scrolling.close()
   await phone.close()
 } finally {

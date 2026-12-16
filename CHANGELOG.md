@@ -16,6 +16,10 @@ line along.
 - The README's picture of nib being typed in shows the cursor, and a mouse
   pointer that comes in to tick the box.
 
+- On a phone, the bar along the top comes back whenever the note is at its
+  top. After scrolling down it could stay away, with nothing left to scroll,
+  when most of the note was deleted or a search went to its first lines.
+
 ## 2026-12-15
 
 - Typing on while another note opens no longer loses text. What you typed

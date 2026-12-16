@@ -1497,7 +1497,7 @@ export const composedKeyBar = async (page: Page, check: Check, name: string, whe
  * and lifts it without a fling: negative drags it down again. Over CDP, as
  * `tap` is, for the same reason.
  */
-const swipe = async (page: Page, down: number) => {
+export const swipe = async (page: Page, down: number) => {
   const cdp = await page.context().newCDPSession(page)
   try {
     const { width, height } = await page.evaluate(() => ({ width: innerWidth, height: innerHeight }))
@@ -1606,6 +1606,18 @@ export const pathBarAwayOnScroll = async (page: Page, check: Check, other: strin
     back.y > 100 && back.y < scrolled.y && showing(back),
     `${where}, and scrolling up a little brings them back, still far from the top`,
     JSON.stringify(back),
+  )
+
+  // As a search hit or an Undo does, well after the finger has lifted.
+  await swipe(page, 300)
+  const before = await bars()
+  await page.evaluate(() => scrollTo(0, 0))
+  await pageStill(page)
+  const jumped = await bars()
+  check(
+    gone(before) && jumped.y === 0 && showing(jumped),
+    `${where}, and the top of the note shows them, also when nib moves the page there`,
+    JSON.stringify({ before, jumped }),
   )
 
   await swipe(page, 300)

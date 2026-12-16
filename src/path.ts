@@ -193,25 +193,29 @@ function followFinger() {
  *
  * Only the finger's scrolls, and the fling after it lifts: the page moved
  * by nib itself, to the place a note was left or to keep the line being
- * typed in sight, leaves the bar as it was. One class on the body, so the
+ * typed in sight, leaves the bar as it was. Near the top the bar comes back
+ * whatever moved the page: a note cut short there has nothing left to
+ * scroll, so no finger could bring it back. One class on the body, so the
  * bar and the tree's button that sits on it move together, in CSS.
  */
 function awayWhileScrollingDown() {
   const y = window.scrollY
   const moved = y - lastY
   lastY = y
+  if (!bar) return
+  const nearTop = y <= bar.offsetHeight
+  if (nearTop) setAway(false)
   const now = performance.now()
   if (!touching && now >= flingUntil) return
   if (!touching) flingUntil = now + FLING_MS
-  if (!bar || moved === 0) return
+  if (moved === 0) return
   if (moved > 0 === down) {
     travelled += Math.abs(moved)
   } else {
     down = moved > 0
     travelled = Math.abs(moved)
   }
-  if (y <= bar.offsetHeight) setAway(false)
-  else if (travelled >= SLACK_PX) setAway(down)
+  if (!nearTop && travelled >= SLACK_PX) setAway(down)
 }
 
 function setAway(away: boolean) {
