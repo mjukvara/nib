@@ -21,6 +21,9 @@ import {
   ROADMAP,
   check,
   page,
+  browser,
+  pageErrors,
+  waitsOn,
   openSwitcher,
   diskHolds,
   until,
@@ -1322,6 +1325,8 @@ const slowFile = `${VAULT}/${SLOW}.md`
 const COMING = "browser-check-coming"
 const comingFile = `${VAULT}/${COMING}.md`
 const renamedFile = `${VAULT}/browser-check-came.md`
+const FOUND = "browser-check-found"
+const findFile = `${VAULT}/${FOUND}.md`
 writeFileSync(slowFile, "slow to arrive\n")
 writeFileSync(comingFile, "coming\n")
 let slowRead = { start: Promise.resolve(false), release: () => {} }
@@ -1384,10 +1389,133 @@ try {
     "and the name typed is given to the note it was asked for",
     JSON.stringify([await docNow(), await hashNow()]),
   )
+
+  // Gone to the title above the text while waiting, which is still that of
+  // the note before: the name typed there is that note's.
+  await page.locator(".nib-tree-file", { hasText: SLOW }).first().click()
+  await until(async () => (await docNow()) === "slow to arrive\n")
+  await settled()
+  writeFileSync(comingFile, "coming\n")
+  await coming.waitFor({ timeout: 10000 })
+  slowRead = holdNextRead(COMING)
+  await coming.click({ button: "right" })
+  await page.locator(".nib-menu-item", { hasText: "Rename" }).click()
+  check(await slowRead.start, "a note is on its way when the title is gone to instead")
+  const titleAbove = page.locator("#note-title")
+  await titleAbove.click()
+  await page.keyboard.press("End")
+  await page.keyboard.type("-o")
+  slowRead.release()
+  await until(async () => (await docNow()) === "coming\n")
+  await frames()
+  await page.keyboard.type("n")
+  check(
+    (await titleAbove.inputValue()) === `${SLOW}-on`,
+    "a title gone to while Rename waits for its note is not selected when that arrives",
+    await titleAbove.inputValue(),
+  )
+  await page.keyboard.press("Escape")
+  await settled()
+
+  // Find opened while a note is on its way goes on in that note.
+  await page.locator(".nib-tree-file", { hasText: SLOW }).first().click()
+  await until(async () => (await docNow()) === "slow to arrive\n")
+  await settled()
+  writeFileSync(findFile, "zero\none two\none three\n")
+  const toFind = page.locator(".nib-tree-file", { hasText: FOUND }).first()
+  await toFind.waitFor({ timeout: 10000 })
+  slowRead = holdNextRead(FOUND)
+  await toFind.click()
+  check(await slowRead.start, "a note is on its way when find is opened")
+  await page.keyboard.press("Control+h")
+  await page.keyboard.type("one")
+  await page.keyboard.press("Tab")
+  await page.locator(".nib-replace-field").fill("four")
+  await page.locator(".nib-find-field").focus()
+  await page.keyboard.press("End")
+  await page.keyboard.type(" t")
+  slowRead.release()
+  await until(async () => (await docNow()).startsWith("zero"))
+  await frames()
+  await page.keyboard.type("h")
+  const found = await page.evaluate(() => {
+    const { state } = (window as any).__view
+    const value = (name: string) => document.querySelector<HTMLInputElement>(name)?.value ?? null
+    return {
+      find: value(".nib-find-field"),
+      replace: value(".nib-replace-field"),
+      at: state.doc.lineAt(state.selection.main.from).text,
+      doc: state.doc.toString(),
+    }
+  })
+  check(
+    found.find === "one th" && found.replace === "four" && found.doc === "zero\none two\none three\n",
+    "find opened while a note is on its way keeps the keyboard and what was typed",
+    JSON.stringify(found),
+  )
+  check(found.at === "one three", "and finds it in the note that arrived", JSON.stringify(found))
+
+  // A find left for another note gives the keyboard up, and so does one still
+  // open in a tab that is gone back to.
+  await page.keyboard.press("Control+f")
+  await page.locator(".nib-find-field").waitFor()
+  await page.locator(".nib-tree-file", { hasText: SLOW }).first().click({ button: "middle" })
+  await until(async () => (await docNow()) === "slow to arrive\n" && (await focusedOn(".cm-content")))
+  check(await focusedOn(".cm-content"), "find gives the keyboard up to a note opened from there")
+  check((await page.locator(".nib-find").count()) === 0, "and stays with the note it was opened in")
+  await page.keyboard.press("Control+w")
+  await until(async () => (await docNow()).startsWith("zero"))
+  await frames()
+  check(
+    (await page.locator(".nib-find").count()) === 1 && (await focusedOn(".cm-content")),
+    "a note gone back to with find open in it takes the keyboard",
+    await page.evaluate(() => document.activeElement?.className ?? ""),
+  )
+
+  // On a touch screen a note does not take the keyboard from the find it
+  // brings back, so Rename has to.
+  const touch = await browser.newContext({
+    viewport: { width: 960, height: 600 },
+    hasTouch: true,
+    isMobile: true,
+  })
+  try {
+    const tapped = await touch.newPage()
+    tapped.on("pageerror", (e) => pageErrors.push(`rename by touch: ${e}`))
+    const on = waitsOn(tapped)
+    const row = (name: string) => tapped.locator(".nib-tree-file", { hasText: name }).first()
+    const textNow = () => tapped.evaluate(() => (window as any).__view.state.doc.toString() as string)
+    await tapped.goto(`${APP_URL}#${encodeURIComponent(`${FOUND}.md`)}`)
+    await on.until(async () => (await textNow()).startsWith("zero"))
+    await on.settled()
+    await tapped.locator(".cm-content").focus()
+    await tapped.keyboard.press("Control+f")
+    await tapped.locator(".nib-find-field").waitFor()
+    await row(SLOW).click({ button: "middle" })
+    await on.until(async () => (await textNow()) === "slow to arrive\n")
+    await on.settled()
+    await row(FOUND).click({ button: "right" })
+    await tapped.locator(".nib-menu-item", { hasText: "Rename" }).click()
+    await on.until(async () => (await textNow()).startsWith("zero"))
+    await on.settled()
+    await on.frames()
+    const cursor = await tapped.evaluate(() => ({
+      coarse: matchMedia("(pointer: coarse)").matches,
+      find: document.querySelector(".nib-find") !== null,
+      at: document.activeElement?.id || (document.activeElement?.className ?? ""),
+    }))
+    check(
+      cursor.coarse && cursor.find && cursor.at === "note-title",
+      "by touch, rename from the menu puts the cursor in the title of a note with find open in it",
+      JSON.stringify(cursor),
+    )
+  } finally {
+    await touch.close()
+  }
 } finally {
   slowRead.release()
   readAgain.release()
-  for (const file of [slowFile, comingFile, renamedFile]) rmSync(file, { force: true })
+  for (const file of [slowFile, comingFile, renamedFile, findFile]) rmSync(file, { force: true })
 }
 
 // A note slow to be read leaves the one before it in the editor meanwhile.

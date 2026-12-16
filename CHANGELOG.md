@@ -7,6 +7,11 @@ line along.
 
 ## 2026-12-16
 
+- Find opened while a note is still opening goes on in that note, with what
+  you typed. It closed when the note arrived, and the rest of what you typed
+  went into the note. And Rename in the tree's menu leaves you where you are
+  if you go to another field before the note is there.
+
 - A title being edited renames the note it belongs to, also when another note
   is opened before you are done. It gave its name to the note just opened. And
   the title and the tree's filter keep the keyboard when you go to them while

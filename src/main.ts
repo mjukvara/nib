@@ -35,7 +35,7 @@ import {
 import { positionRenamed, restorePosition, savePosition } from "./position"
 import { openSearch } from "./search"
 import { canPinNotes, followShortcuts, pinNote } from "./shortcut"
-import { findInNote, openFind } from "./find"
+import { findInNote, findTyped, openFind, resumeFind } from "./find"
 import {
   applySidebarLayout,
   closeDrawer,
@@ -463,10 +463,10 @@ const keyboardOnScreen = () => matchMedia("(pointer: coarse)").matches
  */
 const askingSomething = () => document.querySelector(".nib-switcher-backdrop") !== null
 
-/** The title or the tree's filter, if that has the keyboard. */
+/** The title, the tree's filter or a field of find, if that has the keyboard. */
 function typingBesideNote(): Element | null {
   const focused = document.activeElement
-  return focused?.matches("#note-title, .nib-tree-filter") ? focused : null
+  return focused?.matches("#note-title, .nib-tree-filter, .nib-find input") ? focused : null
 }
 
 /** How many times one of those was gone to. */
@@ -623,7 +623,15 @@ async function displayNote(path: string) {
     else states.delete(loadedNote)
   }
 
+  // Asked before the new state is shown, which takes the find panel away, or
+  // brings back one left open there.
+  const taken = keyboardTaken(before)
+  const finding = taken ? findTyped(view) : null
+  // A find panel brought back takes the keyboard as it is drawn, which is not
+  // going to it.
+  const went = wentBeside
   showState(held ?? buildState(doc ?? ""))
+  wentBeside = went
   // setState discards the old field values, so the index has to be put back.
   view.dispatch({ effects: setNoteIndex.of(knownNotes) })
   loadedNote = path
@@ -640,11 +648,11 @@ async function displayNote(path: string) {
   // scroll position restored before it. Not where that raises a keyboard,
   // unless the note was opened to be written in -- one just made, or one
   // that does not exist yet -- since otherwise it is there to be read.
-  // Nor while the palette, search or a question is open, or the title or the
-  // tree's filter was gone to since: none of them waits for a note still
-  // being read, and what is typed is theirs.
+  // Nor while the palette, search or a question is open, or the title, the
+  // tree's filter or find was gone to since: none of them waits for a note
+  // still being read, and what is typed is theirs.
   const writing = opened || (doc === null && !held)
-  if (!keyboardTaken(before) && (writing || !keyboardOnScreen())) view.focus()
+  if (!taken && (writing || !keyboardOnScreen())) view.focus()
 
   if (held) {
     // A held state already has its selection; only the scroll needs putting
@@ -659,6 +667,8 @@ async function displayNote(path: string) {
   } else if (!held) {
     restorePosition(path, view)
   }
+  // Find opened while the note was read goes on in it, from where it opened.
+  if (finding) resumeFind(view, finding)
   status(doc === null && !held ? `${path} (new)` : path)
   // The index and the links are not read again here: on a phone's storage
   // that is a walk of the vault and a read of every note, seconds for a tab
@@ -1154,11 +1164,15 @@ async function renameFromMenu(path: string) {
     // Not a fixed wait: a note can take far longer than that to read on a
     // phone, and showing it gives the editor the cursor, after the title had it.
     const arrived = shown(path)
+    const before = wentBeside
     openNote(path)
     await arrived
     // Another note opened meanwhile, or this one failed to load: the title
     // on screen is not this note's.
     if (loadedNote !== path) return
+    // Something else was gone to while waiting, perhaps the title while it
+    // was still that of the note before: what is typed there is not this name.
+    if (keyboardTaken(before)) return
   }
   focusTitle()
 }

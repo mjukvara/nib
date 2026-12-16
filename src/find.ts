@@ -106,10 +106,22 @@ function jump(view: EditorView, query: SearchQuery, from: number) {
   })
 }
 
-/** What `openFind` needs of a panel that is already open. */
+/** What is typed in the find panel, and where the cursor is in it. */
+export interface FindTyped {
+  find: string
+  replace: string
+  replaceShown: boolean
+  inReplace: boolean
+  from: number
+  to: number
+}
+
+/** What is needed of a panel that is already open. */
 interface FindPanel {
   seed(text: string): void
   showReplace(): void
+  typed(): FindTyped | null
+  resume(typed: FindTyped): void
 }
 
 const panels = new WeakMap<EditorView, FindPanel>()
@@ -306,6 +318,31 @@ function findPanel(view: EditorView): Panel {
       view.dispatch({ effects: setSearchQuery.of(current()) })
     },
     showReplace,
+    typed() {
+      const into = [field, replaceField].find((each) => each === document.activeElement)
+      if (!into) return null
+      return {
+        find: field.value,
+        replace: replaceField.value,
+        replaceShown: !replaceRow.hidden,
+        inReplace: into === replaceField,
+        from: into.selectionStart ?? into.value.length,
+        to: into.selectionEnd ?? into.value.length,
+      }
+    },
+    resume(typed) {
+      field.value = typed.find
+      replaceField.value = typed.replace
+      if (typed.replaceShown) showReplace()
+      const into = typed.inReplace ? replaceField : field
+      into.focus()
+      into.setSelectionRange(typed.from, typed.to)
+      anchor = view.state.selection.main.from
+      const query = current()
+      view.dispatch({ effects: setSearchQuery.of(query) })
+      jump(view, query, anchor)
+      show()
+    },
   })
 
   return {
@@ -353,6 +390,17 @@ export function openFind(view: EditorView, withReplace = false) {
     panel?.seed(seed)
   }
   if (withReplace) panel?.showReplace()
+}
+
+/** What is being typed in the find panel, or null when it does not have the keyboard. */
+export function findTyped(view: EditorView): FindTyped | null {
+  return panels.get(view)?.typed() ?? null
+}
+
+/** Go on with what was being typed in the panel of the note shown before. */
+export function resumeFind(view: EditorView, typed: FindTyped) {
+  openSearchPanel(view)
+  panels.get(view)?.resume(typed)
 }
 
 /** The find panel, and the one key that reaches it from the note. */
