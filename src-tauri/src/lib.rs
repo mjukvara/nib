@@ -875,7 +875,7 @@ mod tests {
         };
         let (reading, started) = mpsc::channel();
         let (finish, finished) = mpsc::channel::<()>();
-        let (saved, done) = mpsc::channel();
+        let (saving, its_turn) = mpsc::channel();
         let notes = &notes;
         std::thread::scope(|scope| {
             // A long read, such as `note_links` over a big vault, stands in
@@ -888,11 +888,16 @@ mod tests {
             });
             started.recv().unwrap();
             scope.spawn(move || {
-                let _ = saved.send(change(notes, |open| open.write("note.md", "saved")));
+                change(notes, |open| {
+                    let _ = saving.send(());
+                    open.write("note.md", "saved").unwrap();
+                })
             });
-            let save = done.recv_timeout(Duration::from_secs(5));
+            // Only until the save has its turn: the write after that takes as
+            // long as the disk does, which says nothing about the lock.
+            let turn = its_turn.recv_timeout(Duration::from_secs(5));
             finish.send(()).unwrap();
-            assert!(save.expect("the save waited for the read").is_ok());
+            turn.expect("the save waited for the read");
         });
         assert_eq!(std::fs::read_to_string(root.join("note.md")).unwrap(), "saved");
         let _ = std::fs::remove_dir_all(&root);
@@ -912,7 +917,7 @@ mod tests {
         };
         let (writing, started) = mpsc::channel();
         let (finish, finished) = mpsc::channel::<()>();
-        let (renamed, done) = mpsc::channel();
+        let (renaming, its_turn) = mpsc::channel();
         let notes = &notes;
         std::thread::scope(|scope| {
             // A save whose write is still on a slow disk: it has started and
@@ -926,12 +931,15 @@ mod tests {
             });
             started.recv().unwrap();
             scope.spawn(move || {
-                let _ = renamed.send(change(notes, |open| open.rename("a.md", "b.md")));
+                change(notes, |open| {
+                    let _ = renaming.send(());
+                    open.rename("a.md", "b.md")
+                })
+                .unwrap();
             });
-            let early = done.recv_timeout(Duration::from_millis(300));
+            let early = its_turn.recv_timeout(Duration::from_millis(300));
             finish.send(()).unwrap();
             assert!(early.is_err(), "the rename went ahead of the write");
-            assert!(done.recv_timeout(Duration::from_secs(5)).unwrap().is_ok());
         });
         assert!(!root.join("a.md").exists(), "the renamed note came back");
         assert_eq!(std::fs::read_to_string(root.join("b.md")).unwrap(), "typed");
