@@ -7,34 +7,25 @@ line along.
 
 ## 2026-12-17
 
-- The b in the README's banner is drawn from the same shapes as the n, with
-  square corners on its left, instead of a circle.
-
 - On Android, what could not be saved, or was typed just before, is no longer
   lost or asked about when the notes move to `/sdcard/nib/notes`. nib saves it
   first, and the notes stay where they are until it can.
-
 - Opening another vault saves what you just typed first, in the vault you typed
   it in. It could go to the new vault instead, or be lost if a save had failed.
   If it cannot be saved, nib asks before it leaves the vault.
-
 - Closing the desktop app saves what you just typed first. What was typed in
   the last half second, or while a save was still under way, was lost. If the
   save fails, the window stays open and says so; closing it again a few seconds
   later closes it anyway.
-
 - The list of tags you get while typing one comes up also far down a long note
   just opened, or on a slow machine, such as a phone. It stayed away until the
   next letter, and one already showing could close.
-
 - Bold, italic and the other marks come off again, and Mod-Enter follows a
   link, also far down a long note just opened, or on a slow machine. `Mod-B` in
   bold text put more asterisks in, and `Mod-Enter` added a line.
-
 - One Ctrl-X cuts one line with WebKitGTK 2.54 on a slow or busy machine too.
   When nib took more than half a second over the first cut, the line after
   went with it.
-
 - A tap or click on a tag in the list you get while typing one picks it right
   after a letter too. For a moment after each letter it did nothing, longer in a
   long note just opened.
@@ -46,61 +37,44 @@ line along.
   nib no longer showed them and uninstalling deletes them. Notes left there
   earlier move the next time nib starts, if `/sdcard/nib/notes` is the vault
   it opens.
-
 - A note you left scrolled away from its cursor opens at the lines you were
   reading, also after going to another note and back. In a long note whose
   lines wrap, or with images, it opened at another part.
-
 - A note opened where you left it stays there when an image above what you see
   loads late. The image pushed the text and the cursor down, and often out of
   the window.
-
 - The cursor stays in sight when an image above it loads after you jump to it,
   such as with Ctrl-End or from a search hit. The image pushed it down, and
   often out of the window. Once you scroll, click or press another key, the
   note stays where you put it.
-
 - Find opened while a note is still opening goes on in that note, with what
   you typed. It closed when the note arrived, and the rest of what you typed
   went into the note. And Rename in the tree's menu leaves you where you are
   if you go to another field before the note is there.
-
 - A title being edited renames the note it belongs to, also when another note
   is opened before you are done. It gave its name to the note just opened. And
   the title and the tree's filter keep the keyboard when you go to them while
   a note is still opening, where the rest of what you typed went into the note.
   A title you are editing stays above the new note until you leave it.
   Rename in the tree's menu waits for a note still opening, too.
-
 - On macOS, nib's shortcuts are on Cmd alone, and Ctrl with a letter is left
   to the system's own editing keys. Ctrl-D deleted a character and then opened
   today's note as well, and Ctrl-B, F, H, N and O did two things too. The tabs
   stay on Ctrl-Tab.
-
 - Enter in a list, a checklist or a quote goes on with it also far down a long
   note just opened, or on a slow machine. Now and then it only broke the line.
   Backspace right after a list or quote mark takes the whole mark there, too,
   not one character of it.
-
 - A question or search opened while a note is still opening keeps the
   keyboard. The note took it once it was there, and the name you were typing
   for a new note went into its text. Dismissing a question, such as the one
   for a new note or the one before deleting, now puts the cursor back in the
   note.
-
 - Back and forward stay in the vault that is open. After switching vaults
   they went on to the notes of the vault before, opened as empty notes in the
   new one. Each switch now starts the history again.
-
 - The list of notes and tags offered while you type a link or a tag can be
   read in dark mode. It has nib's own colours now, in light mode too.
-
-- The name in the README's banner is drawn, not set in a font, so it looks
-  the same everywhere and its "b" has a clean, round foot.
-
-- The README's picture of nib being typed in shows the cursor, and a mouse
-  pointer that comes in to tick the box.
-
 - On a phone, the bar along the top comes back whenever the note is at its
   top. After scrolling down it could stay away, with nothing left to scroll,
   when most of the note was deleted or a search went to its first lines.
@@ -110,17 +84,13 @@ line along.
 - Typing on while another note opens no longer loses text. What you typed
   could be lost, and the note being opened could be written over with the text
   of the one before it. It is now saved to the note you typed it in.
-
 - When you open two notes in quick succession, the last one is the one that
   shows, also when the first takes longer to read.
-
 - On Android, an Enter is no longer lost when nib updates the editor at that
   moment, as it does just after a save.
-
 - Typing on while a save is slow to finish, as on a phone's storage, no
   longer asks whether to keep your change or the one on disk when both are
   yours. One save waits for the one before it.
-
 - nib no longer now and then stays at "loading…" when it starts, until it
   is closed and opened again. Seen on Android.
 
@@ -129,7 +99,6 @@ line along.
 - On Android, the bar with bold and the rest goes with the keyboard: back
   puts both away, and a tap into the note brings both back. It used to stay
   at the bottom of the screen while the note kept the cursor.
-
 - On Android, find in the note stays below the status bar when the note is
   scrolled down, where it can be read and closed. It used to slide up under
   the clock, its ✕ out of reach.
@@ -140,14 +109,9 @@ line along.
   palette, a menu or question, find in the note, and the tree's drawer.
   Only with nothing open does it go back to the note before, or leave nib.
   It used to change the note behind an open panel, or close nib.
-
 - On a touch screen, search, the open-note palette and the pickers built on
   it, such as moving a note or a tag's notes, have a ✕ that closes them. A phone has no Escape, and with the keyboard up and a list of hits
   there was little outside the panel to tap, so search could not be left.
-
-- The dev server, and the checks' servers, no longer watch `src-tauri`.
-  With Rust's `target` built there, the watch took tens of thousands of the
-  system's file watches, and the vault's own watch could then fail.
 
 ## 2026-12-12
 
@@ -171,20 +135,17 @@ line along.
 - The installed desktop app has the webview's inspector, on `Ctrl-Shift-I`,
   or `Cmd-Option-I` on macOS, so that a bug can be looked into where it
   shows up. The phone's app does not.
-- The README's *Install* section says how to install nib on Android with
-  Obtainium, which then offers each new release as an update. A QR code
-  beside the steps opens Obtainium on the phone with nib's address filled
-  in.
+- nib can be installed on Android with Obtainium, which then offers each new
+  release as an update. The README's *Install* section says how, and has a QR
+  code that opens Obtainium on the phone with nib's address filled in.
 
 ## 2026-12-11
 
 - A release has a file for every platform: an AppImage, a `deb` and an
   `rpm` for Linux, an `.exe` installer for Windows, a `.dmg` for Apple
-  silicon Macs, and the APK for Android. A version tag builds them all and
-  publishes the release with them.
-- The README's *Install* section lists a release's file for each
-  platform, and says how to open the unsigned ones on Windows and macOS
-  the first time.
+  silicon Macs, and the APK for Android. The README's *Install* section lists
+  them, and says how to open the unsigned ones on Windows and macOS the first
+  time.
 - A click puts the cursor on the line it was pressed on. When the click
   brought back hidden markup above the pointer, such as a code block's fence
   line, the slight move of a hand during the click could select up to the
@@ -204,10 +165,6 @@ line along.
 
 - On macOS, the tooltips that name a key say `Cmd` where they said `Mod`,
   such as "Today's note (Cmd-D)".
-- `bun run desktop:build` makes `nib.app` on macOS, with nib's icon, and
-  `docs/development.md` says how to build it there. Building nib needs
-  Node 22.12 or later when a `node` is installed, which `package.json` now
-  says under `engines`.
 - On macOS, `Option-Left` and `Option-Right` move by word, and with `Shift`
   select by word, as everywhere else there. nib took them for going back
   and forward through the notes and for moving tabs; going back and forward
@@ -223,9 +180,6 @@ line along.
 
 ## 2026-11-30
 
-- The README says nib does not take issues or pull requests for now. Its
-  *Contributing* section is now *Building it yourself*, with the checks and
-  the links to `docs/development.md` and `docs/direction.md`.
 - The window loads about a quarter less JavaScript before it shows a note
   (180 kB compressed, from 246 kB). HTML written in a note is no longer
   coloured as HTML and `<` no longer offers tag names; a fenced `html` block
@@ -240,22 +194,14 @@ line along.
   further the pointer moves from it. Letting go after moving stops it, and so
   does the next click or `Escape` after a click in place. A middle click in the
   text still pastes.
-
 - The `Mod-O` palette lists folders too, once something is typed. Picking
   one opens the tree at it and leaves the palette open.
-
-## 2026-11-28
-
-- `bun run check:unit` checks the front end's pure functions under `bun test`,
-  without a page, in well under a second. It starts with image paths and
-  rewriting links on a rename, and CI runs it with the types.
 
 ## 2026-11-27
 
 - `Mod-R` and `F5` save the note before reloading, so typing from the
   last half second is no longer lost. A reload from the browser's own button
   sends the save as the page goes.
-
 - In the desktop and phone app, an image from an `https:` address, such as
   `![](https://example.org/a.png)`, is shown, as it already was on the dev
   server. The app's content policy only let images from the vault through.
@@ -287,25 +233,7 @@ line along.
   thread. On Windows, a save that lands while another program is reading the
   note, as Syncthing and virus scanners do, writes it in place as before.
 
-## 2026-11-25
-
-- The README is a short tour with the pictures, where to download nib, what
-  it leaves out on purpose, sync among it, and a note that it is developed
-  with heavy AI assistance. How to use nib, key by key, is in
-  `docs/using.md`, and building it is in `docs/development.md`.
-
-## 2026-11-24
-
-- The dev server, and with it `bun run check:browser`, always runs on the
-  Rust vault the app ships, built with `cargo` as it starts. Its own copy of
-  the vault in TypeScript is gone, and ripgrep is no longer needed. The
-  `NIB_VAULT=rust` switch is gone with it.
-
 ## 2026-11-22
-
-- `NIB_VAULT=rust` runs the dev server, and with it `bun run check:browser`,
-  on the Rust vault the app ships, built with `cargo` as the server starts,
-  instead of the dev server's own copy of it in TypeScript.
 
 - A folder can be dragged onto another folder in the tree to move it there,
   or below the tree to the vault's root. Its notes, their tabs and the links
@@ -513,12 +441,8 @@ line along.
 
 ## 2026-10-17
 
-- The dev server gives an empty vault the welcome note the desktop app
-  does, so a fresh clone opens on a tour of what nib does instead of the
-  outline of its direction, which moves to `docs/direction.md`. The
-  welcome note now goes through the keys and the tree, and its `Mod-B`,
-  which is bold, is `Mod-Shift-B` for the tree.
-
+- The welcome note in an empty vault goes through the keys and the tree, and
+  its `Mod-B`, which is bold, is `Mod-Shift-B` for the tree.
 - The desktop app zooms with `Mod-+` and `Mod--`, in the steps a browser
   takes from half size to three times, and `Mod-0` goes back to full size.
   The level is kept for the next start.
@@ -528,14 +452,12 @@ line along.
 - Renaming a note updates the links pointing at it even when the vault was
   being read again at that moment, as it is just after a save. Before, the
   links could be left naming the old note.
-
 - The menu on a note in the tree moves it to a folder picked in the palette,
   and the menu on a selected note moves every selected note there.
 
 ## 2026-10-15
 
 - Dragging a selected note onto a folder moves every selected note there.
-
 - Notes in the tree can be selected with `Mod-click` and `Shift-click`, as in
   a file manager, and the menu on a selected note deletes them all after one
   question. `Mod-click` on a tree row used to open the note in a new tab;
@@ -558,8 +480,7 @@ line along.
 
 ## 2026-10-12
 
-- Pushing a tag such as `v0.2.0` makes a GitHub Release with the `deb` and
-  `rpm` for that version attached, built by CI.
+- A release on GitHub has a `deb` and an `rpm` for Linux.
 - A middle click on a note in the tree, the palette or search opens it
   without pasting the primary selection into it, and closing a tab or
   clicking beside the note no longer pastes either. A middle click in the
@@ -567,37 +488,16 @@ line along.
 
 ## 2026-10-11
 
-- CI builds the desktop app through `tauri build --no-bundle`, so Tauri's
-  npm packages and Rust crates on different minor releases fail a pull
-  request instead of the next build on a desktop.
-- The README is in three parts: using nib, installing it, and working on
-  it.
-- How to look into a freeze, `__stalls()` and the slow vault operations on
-  stderr, and how the vault is watched are in `CLAUDE.md` rather than the
-  README.
-- The desktop app builds again. Tauri's npm packages are on the same
-  minor releases as its Rust crates, which `tauri build` insists on.
 - A pointer resting on the palette or the search list no longer takes the
   highlight back while Up and Down move it. Only moving the pointer onto a
   row highlights that row.
 
 ## 2026-10-10
 
-- `notes/TODO.md` is a short outline of the direction, with the decisions
-  and the rendering check, instead of the whole roadmap. What was done is
-  in this file.
 - On the desktop, links open and "Show in file manager" works through the
   system's own `xdg-open` and `gdbus` (`explorer` on Windows) rather than
   Tauri's opener plugin, which leaves 44 crates out of the Linux build.
   The phone still opens links through the plugin.
-- CI checks that the desktop app compiles on Linux, and runs the checks
-  on pushes to `next` as well as `main`.
-- `bun run check:browser` starts its own dev server on a copy of a vault
-  kept in `test/vault`, instead of needing `bun run dev` and editing the
-  notes in `notes/`.
-- The README opens with what nib does, with pictures of the desktop and
-  the phone. `bun run screenshots` takes them again, from a demo vault in
-  `docs/vault`, so they never show anyone's own notes.
 - The path along the top ends with when the note last changed on disk:
   "edited 8:20 AM" today, "edited Oct 9" earlier in the year, "edited
   Mar 7, 2024" before that, with the full date on hover. It is hidden in a
@@ -619,15 +519,6 @@ line along.
 - The backlinks find notes through a map of their names, instead of
   searching the notes for every link, which took seconds a redraw in a
   large vault.
-- CI builds the phone's APK on every pull request, to download from the run.
-
-## 2026-10-06
-
-- `bun run check:android` checks that the app starts on Android, in Waydroid.
-
-## 2026-10-05
-
-- CI runs the checks on every pull request and every push to `main`.
 
 ## 2026-09-26
 
@@ -698,7 +589,7 @@ line along.
 - nib refuses to write over a note that changed on disk, and asks which
   version to keep.
 - Go back and forward through the notes opened, in the app as in a browser.
-- No AppImage is built; the README says why.
+- No AppImage is built.
 
 ## 2026-09-04
 

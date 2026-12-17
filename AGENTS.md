@@ -18,8 +18,11 @@ and any other agent should read it too when it is there.
 
 `CHANGELOG.md` says what changed, newest first under the day it was made. A
 change adds its line there in the same commit, so dropping the commit drops
-the line with it. Say what is different for someone using nib, or building
-it, not how the code got there; a fix to a check alone needs no line.
+the line with it. The app shows it after an update, so say what is different
+for someone using nib, not how the code got there. What a release offers and
+how to install or update nib, such as with Obtainium, belongs there too. Other
+changes to the README and the docs, the checks, CI, the dev server or how nib
+is built need no line.
 
 ## Building the Android app
 
