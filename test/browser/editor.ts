@@ -59,16 +59,22 @@ await page.evaluate(() => {
   view.dispatch({ selection: { anchor: view.state.doc.length }, scrollIntoView: true })
 })
 // Scrolled to the end, CodeMirror draws and measures the lines on the way over
-// a few frames: wait until what it has measured holds still.
+// a few frames, and the image near the end takes its height only once it has
+// loaded, which is measured in the frame after: wait for the image, and until
+// what has been measured holds still from one look to the next, with frames
+// drawn in between.
 {
   let last = ""
   let same = 0
   await until(async () => {
+    await frames()
     const now = await page.evaluate(() => {
       const view = (window as any).__view
+      const images = [...document.querySelectorAll<HTMLImageElement>(".cm-md-image")]
+      if (images.length === 0 || images.some((img) => !img.complete)) return ""
       return `${view.contentHeight},${scrollY},${view.coordsAtPos(view.state.selection.main.head)?.top}`
     })
-    same = now === last ? same + 1 : 0
+    same = now !== "" && now === last ? same + 1 : 0
     last = now
     return same >= 2
   })
