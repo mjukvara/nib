@@ -12,7 +12,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs"
-import type { Locator, Route } from "playwright"
+import type { Locator, Request, Route } from "playwright"
 import {
   APP_URL,
   LIMIT,
@@ -718,13 +718,23 @@ try {
 }
 
 // A reload drops nothing typed within the save debounce. By the keys, the
-// write comes first: it is held here, so a reload that did not wait for it
-// arrives to a file without the last word.
+// write comes first: it is held here, and a reload that did not wait for it
+// asks for the page meanwhile. The file alone does not tell: a page slow to
+// load can find the write landed by then.
 const RELOADED = "browser-check-reloaded"
 const reloadedFile = `${VAULT}/${RELOADED}.md`
+let writeHeld = false
+let reloadedEarly = false
 const slowWrite = async (route: Route) => {
-  if (route.request().method() === "PUT") await new Promise((done) => setTimeout(done, 700))
+  if (route.request().method() === "PUT") {
+    writeHeld = true
+    await new Promise((done) => setTimeout(done, 700))
+    writeHeld = false
+  }
   await route.continue()
+}
+const seeReload = (request: Request) => {
+  if (request.isNavigationRequest() && writeHeld) reloadedEarly = true
 }
 try {
   await openSwitcher()
@@ -738,7 +748,9 @@ try {
   for (const key of ["Control+r", "F5"]) {
     const word = key === "F5" ? " again" : " then"
     const before = await noteNow()
+    reloadedEarly = false
     await page.route("**/api/file?*", slowWrite)
+    page.on("request", seeReload)
     try {
       await page.keyboard.type(word)
       const loaded = page.waitForEvent("load", { timeout: LIMIT }).then(
@@ -749,11 +761,12 @@ try {
       const reloaded = await loaded
       const onDisk = existsSync(reloadedFile) ? readFileSync(reloadedFile, "utf8") : ""
       check(
-        reloaded && onDisk === before + word,
+        reloaded && !reloadedEarly && onDisk === before + word,
         `${key} reloads only once the last typing is written`,
-        JSON.stringify({ reloaded, onDisk }),
+        JSON.stringify({ reloaded, reloadedEarly, onDisk }),
       )
     } finally {
+      page.off("request", seeReload)
       await page.unroute("**/api/file?*", slowWrite)
     }
     await page.waitForSelector(".cm-content")
