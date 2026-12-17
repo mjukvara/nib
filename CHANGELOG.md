@@ -7,6 +7,9 @@ line along.
 
 ## 2026-12-17
 
+- The b in the README's banner is drawn from the same shapes as the n, with
+  square corners on its left, instead of a circle.
+
 - On Android, what could not be saved, or was typed just before, is no longer
   lost or asked about when the notes move to `/sdcard/nib/notes`. nib saves it
   first, and the notes stay where they are until it can.

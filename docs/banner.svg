@@ -30,7 +30,7 @@
   <g fill="none" stroke="#ffffff" stroke-width="15">
     <path d="M233.5 178 V128.5 H251 a19 19 0 0 1 19 19 V178"/>
     <path d="M294.5 178 V121 M294.5 113 V102"/>
-    <path d="M320 102 V149.5 a21 21 0 1 0 21 -21 a21 21 0 0 0 -21 21"/>
+    <path d="M320 102 V170.5 H337.5 a19 19 0 0 0 19 -19 V147.5 a19 19 0 0 0 -19 -19 H320"/>
   </g>
 
   <g font-family="Inter, -apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" fill="#ffffff">
