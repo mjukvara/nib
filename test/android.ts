@@ -51,10 +51,12 @@ import {
   panelsCloseOnBack,
   SAVE_LIMIT,
   searchHitIsRead,
+  shown,
   tap,
   tappedLinkIsRead,
   tappedMissingLinkIsWritten,
   tappedRowIsRead,
+  tappedAtCursorFollows,
   tappedTagLists,
   tappedTileIsRead,
   todaysNoteIsWritten,
@@ -370,6 +372,10 @@ const BEFORE = "shown before"
 const BEFORE_FILE = testNote(BEFORE)
 const TAGGED = "tagged check"
 const TAGGED_FILE = testNote(TAGGED)
+const TAG_FIRST = "tag first check"
+const TAG_FIRST_FILE = testNote(TAG_FIRST)
+const LINK_FIRST = "link first check"
+const LINK_FIRST_FILE = testNote(LINK_FIRST)
 const MISSING = "missing check"
 const MISSING_FILE = testNote(MISSING)
 const NEW = "new check"
@@ -555,6 +561,9 @@ if (runs("shortcuts")) {
 adb("shell", "sh", "-c", `'echo first line > "${TYPED_FILE}"'`)
 adb("shell", "sh", "-c", `'echo "SHOWN BEFORE THE TYPED NOTE, see [[${TYPED}]] and [[${MISSING}]]" > "${BEFORE_FILE}"'`)
 adb("shell", "sh", "-c", `'echo "tagged #android-check-tag" > "${TAGGED_FILE}"'`)
+// A tag and a link at the very start of a note, and again at the end of it.
+adb("shell", "sh", "-c", `'printf "%s\\n\\n%s\\n\\n%s\\n" "#first-check-tag at the start" "and at the end" "#first-check-tag" > "${TAG_FIRST_FILE}"'`)
+adb("shell", "sh", "-c", `'printf "%s\\n\\n%s\\n\\n%s\\n" "[[${TAGGED}]] at the start" "and at the end" "[[${TAGGED}]]" > "${LINK_FIRST_FILE}"'`)
 // Screens of it, to scroll through.
 adb("shell", "sh", "-c", `'for i in $(seq 1 200); do echo "long line $i"; echo; done > "${LONG_FILE}"'`)
 // Today's note, there already, so its button opens it rather than makes it.
@@ -1026,6 +1035,11 @@ try {
         await again.page.locator(".cm-line", { hasText: "tagged" }).waitFor({ timeout: SAVE_LIMIT }).catch(() => {})
         await tappedTagLists(again.page, check, TAGGED, "in the app")
         await again.page.keyboard.press("Escape")
+        const openPinned = async (name: string) => {
+          adb(...pinned(`${name}.md`))
+          await shown(again.page, `${name}.md`)
+        }
+        await tappedAtCursorFollows(again.page, check, openPinned, TAG_FIRST, LINK_FIRST, TAGGED, "in the app")
         await pickedInPaletteIsRead(again.page, check, BEFORE, "in the app")
         await tappedLinkIsRead(again.page, check, TYPED, "in the app")
         // On Android every note opened takes a tab, so the palette's is one.

@@ -122,8 +122,11 @@ export const followLink: Extension = [
 
       // A click inside a link the cursor is already in is for editing it,
       // not for following it. Otherwise a link could never be repositioned
-      // in with the mouse at all.
-      if (touchesSelection(view.state, link.from, link.to)) return false
+      // in with the mouse at all. Only while the note has the focus, where
+      // the cursor shows: a note just opened, or one a phone's keyboard has
+      // left, has its cursor out of sight, and a tag at the start of it could
+      // never be followed by a tap.
+      if (view.hasFocus && touchesSelection(view.state, link.from, link.to)) return false
 
       return follow(view, link, event.metaKey || event.ctrlKey)
     },

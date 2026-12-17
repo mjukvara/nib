@@ -26,6 +26,7 @@ import {
   searchHitIsRead,
   shown as shownIn,
   swipe,
+  tappedAtCursorFollows,
   tapTile,
   tappedLinkIsRead,
   tappedMissingLinkIsWritten,
@@ -1484,6 +1485,13 @@ try {
   const TAG = "browser-check-phone"
   const file = `${VAULT}/${TAGGED}.md`
   writeFileSync(file, `# Phone\n\ntagged #${TAG}\n`)
+  // A tag and a link at the very start of a note, and again at the end of it.
+  const TAG_FIRST = "browser-check-tag-first"
+  const tagFirstFile = `${VAULT}/${TAG_FIRST}.md`
+  writeFileSync(tagFirstFile, `#${TAG_FIRST} at the start\n\nand at the end\n\n#${TAG_FIRST}\n`)
+  const LINK_FIRST = "browser-check-link-first"
+  const linkFirstFile = `${VAULT}/${LINK_FIRST}.md`
+  writeFileSync(linkFirstFile, `[[${TAGGED}]] at the start\n\nand at the end\n\n[[${TAGGED}]]\n`)
   const phone = await browser.newContext({
     viewport: { width: 390, height: 844 },
     hasTouch: true,
@@ -1496,9 +1504,17 @@ try {
     app.on("pageerror", (e) => pageErrors.push(`phone tags: ${e}`))
     await app.goto(`${APP_URL}#${encodeURIComponent(`${TAGGED}.md`)}`)
     await tappedTagLists(app, check, TAGGED, "on a phone")
+    await app.keyboard.press("Escape")
+    const open = async (name: string) => {
+      await app.evaluate((p) => {
+        location.hash = encodeURIComponent(p)
+      }, `${name}.md`)
+      await shownIn(app, `${name}.md`)
+    }
+    await tappedAtCursorFollows(app, check, open, TAG_FIRST, LINK_FIRST, TAGGED, "on a phone")
   } finally {
     await phone.close()
-    if (existsSync(file)) unlinkSync(file)
+    for (const made of [file, tagFirstFile, linkFirstFile]) if (existsSync(made)) unlinkSync(made)
   }
 }
 

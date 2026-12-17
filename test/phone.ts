@@ -322,6 +322,85 @@ export const tappedLinkIsRead = async (page: Page, check: Check, name: string, w
 }
 
 /**
+ * A tag or link the cursor touches is followed by a tap, unless the note has
+ * the keyboard: then the tap puts the cursor in it, to edit it. A note just
+ * opened has its cursor at the start, out of sight, and one the keyboard has
+ * left still has it where it was. `open` shows a note as the caller can.
+ * `tagFirst` starts with a tag no other note has and ends with it again;
+ * `linkFirst` starts with a link to `linked` and ends with it again. Each ends
+ * on a line of its own: in a wider font a longer line can reach the screen's
+ * edge, or wrap in the middle of the tag or link, and a tap then misses its mark.
+ */
+export const tappedAtCursorFollows = async (
+  page: Page,
+  check: Check,
+  open: (name: string) => Promise<void>,
+  tagFirst: string,
+  linkFirst: string,
+  linked: string,
+  where: string,
+) => {
+  const listed = () =>
+    page.evaluate((n) => [...document.querySelectorAll(".nib-switcher-item")].map((item) => item.textContent).join() === n, tagFirst)
+  const linkedShown = () => page.evaluate((p) => decodeURIComponent(location.hash.slice(1)) === p, `${linked}.md`)
+
+  await open(tagFirst)
+  await tappedTagLists(page, check, tagFirst, `${where}, at the start of a note just opened`)
+  await page.keyboard.press("Escape")
+  await leftAtFollows(page, check, page.locator(".cm-md-tag"), listed, "tag", where)
+  await page.keyboard.press("Escape")
+
+  await open(linkFirst)
+  await tappedLinkIsRead(page, check, linked, `${where}, at the start of a note just opened`)
+  await open(linkFirst)
+  await leftAtFollows(page, check, page.locator(".cm-md-wikilink", { hasText: linked }), linkedShown, "link", where)
+}
+
+/**
+ * Leaves the cursor against the last of `links`, the last thing on its line,
+ * by a tap right of the line, which brings up the keyboard. A tap on it then is for
+ * editing it; once the keyboard has gone, a tap follows it. `followed` says
+ * whether it was.
+ */
+const leftAtFollows = async (
+  page: Page,
+  check: Check,
+  links: Locator,
+  followed: () => Promise<boolean>,
+  what: string,
+  where: string,
+) => {
+  const label = `${where}, a tapped ${what} the cursor was left at is followed once the keyboard is down`
+  const line = page.locator(".cm-line").filter({ has: links }).last()
+  // Within the line: the brackets the cursor shows make another span of it.
+  const link = line.locator(links).last()
+  // Failing here fails the check, not the suite, and says where it stopped.
+  const typing = await link
+    .waitFor({ timeout: 10_000 })
+    .then(() => tap(page, line, 0.97))
+    .then(() => page.waitForFunction(() => document.activeElement?.closest(".cm-editor"), undefined, { timeout: 10_000 }))
+    .then(() => "", (e: Error) => e.message.split("\n")[0])
+  if (typing) return check(false, label, typing)
+
+  await tap(page, link)
+  // Long enough for a tag's list or a note to come, were it followed.
+  await page.waitForTimeout(700)
+  const kept = !(await followed())
+  const editing = await focusedOn(page)
+  check(kept && editing === "the note", `${where}, while the keyboard is up, a tapped ${what} at the cursor takes the cursor instead`, `followed: ${!kept}, focused: ${editing}`)
+  // As the keyboard going down leaves it, and so before returning too, lest the
+  // next check fail for this one.
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  if (!kept) return
+
+  await tap(page, link)
+  for (const end = Date.now() + 10_000; Date.now() < end && !(await followed()); ) await page.waitForTimeout(50)
+  const was = await followed()
+  const focused = await focusedOn(page)
+  check(was && focused === "", label, `followed: ${was}, focused: ${focused}`)
+}
+
+/**
  * Opens the open note `name` from its tile. A phone's tabs are behind the
  * count of them, which opens a grid of tiles.
  */

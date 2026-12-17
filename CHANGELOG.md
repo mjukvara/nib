@@ -5,6 +5,14 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-12-18
+
+- A tap on a tag or a link follows it whenever the note is not being typed in.
+  On a phone, one at the very start of a note just opened, or one the cursor
+  was left at before the keyboard went down, put the cursor in it and raised
+  the keyboard instead. While typing, a tap on the one the cursor is at still
+  puts the cursor in it, to edit it.
+
 ## 2026-12-17
 
 - Find in the note can be read in dark mode: its bar was near white, with light
