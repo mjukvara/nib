@@ -22,6 +22,7 @@ import {
   VITE_CACHE,
   APP_URL,
   scratch,
+  LIMIT,
   VAULT,
   PROBE,
   probeFile,
@@ -30,6 +31,7 @@ import {
   page,
   pageErrors,
   openSwitcher,
+  watchMarks,
   diskHolds,
   waitsOn,
   until,
@@ -128,7 +130,7 @@ check(
 const external = page.locator(".cm-md-link").first()
 await external.scrollIntoViewIfNeeded()
 const [popup] = await Promise.all([
-  page.waitForEvent("popup", { timeout: 3000 }).catch(() => null),
+  page.waitForEvent("popup", { timeout: LIMIT }).catch(() => null),
   external.click({ modifiers: ["Control"] }),
 ])
 check(popup !== null, "ctrl-click opens a link in a new tab", popup ? popup.url() : "(no window opened)")
@@ -141,7 +143,7 @@ await middleTarget.scrollIntoViewIfNeeded()
 const pastesBeforeMiddle = await pastes()
 const box = (await middleTarget.boundingBox())!
 const [middlePopup] = await Promise.all([
-  page.waitForEvent("popup", { timeout: 3000 }).catch(() => null),
+  page.waitForEvent("popup", { timeout: LIMIT }).catch(() => null),
   page.mouse.click(box.x + box.width / 2, box.y + box.height / 2, { button: "middle" }),
 ])
 // A paste would come with the release, which the click has sent.
@@ -587,19 +589,12 @@ const paletteRows = await page.locator(".nib-switcher-item").allTextContents()
 const folderAt = paletteRows.indexOf("test/")
 check(folderAt >= 0, "a typed query offers the folders it matches", JSON.stringify(paletteRows))
 for (let i = 0; i < folderAt; i++) await page.keyboard.press("ArrowDown")
+const markedRows = await watchMarks()
 await page.keyboard.press("Enter")
-// The mark lasts 1.4 s, so a fixed wait under load could read it gone.
-await until(
-  async () =>
-    (await page.locator("#sidebar").isVisible()) &&
-    (await page.locator(".nib-tree-dir.is-revealed").allTextContents()).some((row) => row.includes("test")),
-)
+await until(async () => (await page.locator("#sidebar").isVisible()) && (await markedRows()).length > 0)
 check(await page.locator("#sidebar").isVisible(), "picking a folder in the palette shows the tree")
-check(
-  (await page.locator(".nib-tree-dir.is-revealed").allTextContents()).some((row) => row.includes("test")),
-  "opened and marked at that folder",
-  JSON.stringify(await page.locator(".nib-tree-dir.is-revealed").allTextContents()),
-)
+const marked = await markedRows()
+check(marked.length === 1 && marked[0] === "test", "opened and marked at that folder", JSON.stringify(marked))
 check(
   (await page.locator(".nib-switcher-input:focus").count()) === 1 &&
     (await page.locator(".nib-switcher-input").inputValue()) === "test",
@@ -1430,7 +1425,7 @@ try {
       (name) =>
         [...document.querySelectorAll(".nib-tree-file")].some((row) => row.textContent === name),
       RENAMED,
-      { timeout: 5000 },
+      { timeout: LIMIT },
     )
     .catch(() => {})
   check(existsSync(renamedFile) && !existsSync(sourceFile), "editing the title renames the file")
@@ -1489,7 +1484,7 @@ try {
       .waitForFunction(
         (name) => (document.querySelector("#note-title") as HTMLInputElement | null)?.value === name,
         RENAMED,
-        { timeout: 5000 },
+        { timeout: LIMIT },
       )
       .catch(() => {})
 
@@ -1528,7 +1523,7 @@ try {
 
     await page.fill("#note-title", FINAL)
     reread = page
-      .waitForResponse((r) => r.url().includes("/api/index"), { timeout: 5000 })
+      .waitForResponse((r) => r.url().includes("/api/index"), { timeout: LIMIT })
       .then(() => {
         indexReread = true
       })
@@ -1536,7 +1531,7 @@ try {
     await page.route("**/api/links", holdLinks)
     await page.keyboard.press("Enter")
     const expected = `see [[${FINAL}]] and [[${FINAL}|a label]]`
-    await diskHolds(referrerFile, expected, 5000)
+    await diskHolds(referrerFile, expected)
     await linksReleased
     await page.unroute("**/api/links", holdLinks)
     check(indexReread, "the notes are read again while a rename looks for links")

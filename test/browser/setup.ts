@@ -103,14 +103,40 @@ export const openSwitcher = async () => {
   await page.waitForSelector(".nib-switcher-input:focus")
 }
 
+/**
+ * How long the checks wait for what a save, a move or a load brings about.
+ * The vault flushes each save to the disk, which takes many seconds when other
+ * programs keep the disk busy. Only a check that fails waits this long.
+ */
+export const LIMIT = 30_000
+
 /** Wait for `file` to hold `text`, for up to `ms`; the save goes out after a debounce. */
-export const diskHolds = async (file: string, text: string, ms = 3000) => {
+export const diskHolds = async (file: string, text: string, ms = LIMIT) => {
   const until = Date.now() + ms
   while (Date.now() < until) {
     if (existsSync(file) && readFileSync(file, "utf8") === text) return true
     await page.waitForTimeout(100)
   }
   return false
+}
+
+/**
+ * Note the folders the tree marks from here on, and return what reads their
+ * names. The mark lasts 1.4 s, which a look from here can miss on a slow
+ * machine, so the page notes each as it appears.
+ */
+export const watchMarks = async () => {
+  await page.evaluate(() => {
+    const w = window as any
+    w.__markWatch?.disconnect()
+    const marked = new Set<string>()
+    w.__marked = marked
+    w.__markWatch = new MutationObserver(() => {
+      for (const row of document.querySelectorAll(".nib-tree-dir.is-revealed")) marked.add(row.textContent ?? "")
+    })
+    w.__markWatch.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] })
+  })
+  return (): Promise<string[]> => page.evaluate(() => [...(window as any).__marked])
 }
 
 /**
@@ -143,7 +169,7 @@ export const waitsOn = (p: Page) => {
    * something does not happen, wait for what does happen and then for
    * `settled()`, whose quiet moment would see a stray write or open.
    */
-  const until = async (test: () => boolean | Promise<boolean>, ms = 5000) => {
+  const until = async (test: () => boolean | Promise<boolean>, ms = LIMIT) => {
     const from = (new Error().stack ?? "")
       .split("\n")
       .slice(2)
@@ -178,7 +204,7 @@ export const waitsOn = (p: Page) => {
    * that a wait that has turned into a fixed one shows. Not for a read a check
    * holds on purpose, which keeps a call open.
    */
-  const settled = async (ms = 5000) => {
+  const settled = async (ms = LIMIT) => {
     const end = Date.now() + ms
     await p
       .waitForFunction(() => document.querySelector("#status")?.getAttribute("data-state") !== "pending", null, {
@@ -211,7 +237,7 @@ export const waitsOn = (p: Page) => {
    * set off has landed: for a note or folder made or removed outside the app,
    * which the page hears of from the watch. Gives up after `ms` and says so.
    */
-  const indexed = async (path: string, gone = false, ms = 5000) => {
+  const indexed = async (path: string, gone = false, ms = LIMIT) => {
     const end = Date.now() + ms
     const listed = () => lastIndex.notes.includes(path) || lastIndex.folders.includes(path)
     if (!(await poll(() => listed() !== gone, ms)))
@@ -225,7 +251,7 @@ export const waitsOn = (p: Page) => {
    * `settled()`. Gives up on the test after `ms`, so the check is what fails,
    * and says so.
    */
-  const arrived = async (test: () => boolean | Promise<boolean>, ms = 5000) => {
+  const arrived = async (test: () => boolean | Promise<boolean>, ms = LIMIT) => {
     if (!(await poll(test, ms))) console.log(`arrived() gave up after ${ms} ms`)
     await settled()
   }

@@ -25,6 +25,7 @@ import {
   pageErrors,
   waitsOn,
   openSwitcher,
+  watchMarks,
   diskHolds,
   until,
   settled,
@@ -1799,8 +1800,9 @@ try {
     await page.keyboard.press("Control+Shift+b")
     await until(async () => !(await page.locator("#sidebar").isVisible()))
   }
+  const markedRows = await watchMarks()
   await page.locator("#note-path .nib-crumb", { hasText: CRUMB_DIR }).first().click()
-  await until(async () => (await page.locator(".nib-tree-dir.is-revealed").count()) === 1)
+  await until(async () => (await markedRows()).length > 0)
   await settled()
 
   check(await page.locator("#sidebar").isVisible(), "clicking a folder shows the tree")
@@ -1811,9 +1813,11 @@ try {
     "opened at that folder",
     (await page.locator('.nib-tree-dir[aria-expanded="true"]').allTextContents()).join(", "),
   )
+  const marked = await markedRows()
   check(
-    (await page.locator(".nib-tree-dir.is-revealed").count()) === 1,
+    marked.length === 1 && marked[0] === CRUMB_DIR,
     "with the folder marked, so it can be found on a long tree",
+    JSON.stringify(marked),
   )
   check(
     await page.evaluate(() => (window as any).__view.hasFocus),
@@ -1903,6 +1907,13 @@ try {
   await page.evaluate(() => localStorage.removeItem(`md:notes:stalls`))
   const before = await page.evaluate(() => (window as any).__stalls().length)
   await page.evaluate(async () => {
+    // All that the status line says from here on: it names the freeze, and
+    // then "saved" takes that place once the save has landed.
+    const w = window as any
+    const line = document.querySelector("#status")!
+    w.__said = []
+    w.__saidWatch = new MutationObserver(() => w.__said.push(line.textContent))
+    w.__saidWatch.observe(line, { childList: true, characterData: true, subtree: true })
     // A save is outstanding while the window goes away, so the record has
     // something to name. `write_note` is the call it goes out as.
     const view = (window as any).__view
@@ -1929,11 +1940,11 @@ try {
     "and what the app was doing",
     String(last?.doing),
   )
-  check(
-    (await page.locator("#status").textContent())?.startsWith("froze "),
-    "and the status line says so",
-    String(await page.locator("#status").textContent()),
-  )
+  const said: string[] = await page.evaluate(() => {
+    ;(window as any).__saidWatch.disconnect()
+    return (window as any).__said
+  })
+  check(said.some((text) => text.startsWith("froze ")), "and the status line says so", JSON.stringify(said))
   // Undo the character typed to give the save something to do.
   await page.evaluate(() => {
     const view = (window as any).__view
@@ -2156,7 +2167,10 @@ const findShut = () => until(async () => (await page.locator(".nib-find").count(
   await page.keyboard.press("Control+z")
   await until(async () => (await docText()) === original)
   check((await docText()) === original, "and one more the first replacement")
-  check(await diskHolds(ROADMAP, original, 5000), "and the note is saved as it was")
+  // First for the saves of what was undone: until then the disk may hold the
+  // text from before any of it.
+  await settled()
+  check(await diskHolds(ROADMAP, original), "and the note is saved as it was")
 
   // A selection seeds the search. A panel just opened has no replacement
   // left from before; one already open keeps what was typed in it.
@@ -2199,7 +2213,8 @@ const findShut = () => until(async () => (await page.locator(".nib-find").count(
   await page.keyboard.press("Control+z")
   await until(async () => (await docText()) === original)
   check((await docText()) === original, "one undo puts that back")
-  check(await diskHolds(ROADMAP, original, 5000), "and the note is saved as it was again")
+  await settled()
+  check(await diskHolds(ROADMAP, original), "and the note is saved as it was again")
 
   // The editor still holds that search and replacement after the panel
   // closed; a panel opened again shows neither, so it uses neither.

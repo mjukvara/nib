@@ -15,6 +15,7 @@ import {
 import type { Locator, Route } from "playwright"
 import {
   APP_URL,
+  LIMIT,
   VAULT,
   check,
   page,
@@ -26,6 +27,7 @@ import {
   indexed,
   arrived,
   activeTitle,
+  hashNow,
   noteOpen,
   offered,
   menuItems,
@@ -141,7 +143,8 @@ try {
     `.nib-tree-file:text-is("${DRAGGED}")`,
     `.nib-tree-dir:has-text("${SHELF}")`,
   )
-  await settled()
+  // For the move itself, not for a quiet moment, which can come before it.
+  await arrived(() => existsSync(`${shelfDir}/${DRAGGED}.md`))
   check(
     existsSync(`${shelfDir}/${DRAGGED}.md`) && !existsSync(`${VAULT}/${DRAGGED}.md`),
     "dragging a note onto a folder moves it",
@@ -150,7 +153,7 @@ try {
   await page.dragAndDrop(`.nib-tree-file:text-is("${DRAGGED}")`, ".nib-tree-pane", {
     targetPosition: { x: 60, y: 300 },
   })
-  await settled()
+  await arrived(() => existsSync(`${VAULT}/${DRAGGED}.md`))
   check(
     readFileSync(`${VAULT}/${POINTER}.md`, "utf8") === `points at [[${DRAGGED}]]`,
     "a link naming it still names it",
@@ -162,7 +165,7 @@ try {
   const inFolder = page.locator(`.nib-tree-file:text-is("inside")`)
   await inFolder.scrollIntoViewIfNeeded()
   await page.dragAndDrop(`.nib-tree-file:text-is("${DRAGGED}")`, `.nib-tree-file:text-is("inside")`)
-  await settled()
+  await arrived(() => existsSync(`${shelfDir}/${DRAGGED}.md`))
   check(
     existsSync(`${shelfDir}/${DRAGGED}.md`),
     "dropping over an open folder's contents lands in that folder",
@@ -173,7 +176,7 @@ try {
   await page.dragAndDrop(`.nib-tree-file:text-is("${DRAGGED}")`, ".nib-tree-pane", {
     targetPosition: { x: 60, y: 300 },
   })
-  await settled()
+  await arrived(() => existsSync(`${VAULT}/${DRAGGED}.md`))
   check(
     existsSync(`${VAULT}/${DRAGGED}.md`) && !existsSync(`${shelfDir}/${DRAGGED}.md`),
     "and dropping below the tree moves it back to the root",
@@ -284,7 +287,7 @@ try {
     view.dispatch({ changes: { from: view.state.doc.length, insert: " typed" } })
     document.querySelector<HTMLButtonElement>(".nib-ask .nib-choice-button")!.click()
   })
-  await settled()
+  await arrived(() => existsSync(`${VAULT}/${SHELVED}/rack-two.md`))
 
   check(
     !existsSync(`${VAULT}/${RACK}`) &&
@@ -330,7 +333,7 @@ try {
   await page.locator(".nib-menu-item", { hasText: "Rename folder" }).click()
   await page.locator(".nib-ask-field").fill(SHELVED_CASE)
   await page.keyboard.press("Enter")
-  await settled()
+  await arrived(() => readdirSync(VAULT).includes(SHELVED_CASE))
   check(
     readdirSync(VAULT).includes(SHELVED_CASE) && !readdirSync(VAULT).includes(SHELVED),
     "a folder can be renamed to change only its case",
@@ -368,7 +371,7 @@ try {
     `${intoInner} lit; ${JSON.stringify(readdirSync(VAULT).filter((name) => name.startsWith("browser-check-")))}`,
   )
   const intoTaken = await lit(page.locator(`.nib-tree-dir[data-path="${TAKEN}"]`))
-  await settled()
+  await arrived(() => existsSync(`${VAULT}/${TAKEN}/${SHELVED_CASE}/rack-two.md`))
   check(
     intoTaken === 1 &&
       !existsSync(`${VAULT}/${SHELVED_CASE}`) &&
@@ -396,7 +399,7 @@ try {
   await page.dragAndDrop(`.nib-tree-dir[data-path="${TAKEN}/${SHELVED_CASE}"]`, ".nib-tree-pane", {
     targetPosition: { x: 60, y: pane.height - 8 },
   })
-  await settled()
+  await arrived(() => existsSync(`${VAULT}/${SHELVED_CASE}/rack-one.md`))
   check(
     existsSync(`${VAULT}/${SHELVED_CASE}/rack-one.md`) && readdirSync(`${VAULT}/${TAKEN}`).length === 0,
     "and dropping a folder below the tree moves it to the root",
@@ -422,7 +425,7 @@ const tabNamed = (path: string) =>
   page.waitForFunction(
     (wanted) => [...document.querySelectorAll<HTMLElement>(".nib-tab-label")].some((el) => el.title === wanted),
     path,
-    { timeout: 5000 },
+    { timeout: LIMIT },
   ).then(() => true, () => false)
 /** Open `notes` in tabs of their own; the last one shows. */
 const openInTabs = async (notes: string[]) => {
@@ -437,7 +440,7 @@ const openInTabs = async (notes: string[]) => {
 /** Do `move` with its look for links held until the vault was read again. */
 const movedDuringReread = async (move: () => Promise<void>) => {
   const reread = page
-    .waitForResponse((r) => r.url().includes("/api/index"), { timeout: 5000 })
+    .waitForResponse((r) => r.url().includes("/api/index"), { timeout: LIMIT })
     .then(() => true, () => false)
   const holdLinks = async (route: Route) => {
     await reread
@@ -738,7 +741,7 @@ try {
     await page.route("**/api/file?*", slowWrite)
     try {
       await page.keyboard.type(word)
-      const loaded = page.waitForEvent("load", { timeout: 5000 }).then(
+      const loaded = page.waitForEvent("load", { timeout: LIMIT }).then(
         () => true,
         () => false,
       )
@@ -756,7 +759,7 @@ try {
     await page.waitForSelector(".cm-content")
     await page
       .waitForFunction((text) => (window as any).__view?.state.doc.toString() === text, before + word, {
-        timeout: 5000,
+        timeout: LIMIT,
       })
       .catch(() => {})
   }
@@ -970,6 +973,8 @@ try {
   // on is the pane behind it, which is the vault's root.
   const root = `.nib-tree-pane > .nib-tree > li > .nib-tree-file:text-is("TODO")`
   const inPickDir = PICK.map((name) => `${pickDir}/${name}.md`)
+  /** Whether all of them are in the folder, and the window has followed the one open in it. */
+  const allInPickDir = () => inPickDir.every((f) => existsSync(f)) && hashNow() === `${PICK_DIR}/${PICK[0]}.md`
   const where = () =>
     PICK.map((name, i) => (existsSync(inPickDir[i]) ? `${PICK_DIR}/${name}` : existsSync(pickFiles[i]) ? name : "?"))
   await pickRow(1).click({ modifiers: ["Alt"] })
@@ -1015,7 +1020,8 @@ try {
   )
   check(handDrag.lit, "and the folder under it is still lit as the drop")
   check(!!handDrag.label && handDrag.after === 0, "and it is gone once the notes are dropped", `${handDrag.after} left`)
-  await settled()
+  // The notes move one at a time, so wait for the last and not for a pause.
+  await arrived(allInPickDir)
   check(
     inPickDir.every((f) => existsSync(f)) && pickFiles.every((f) => !existsSync(f)),
     "dragging a selected note onto a folder moves every selected note",
@@ -1038,14 +1044,14 @@ try {
     "a note dragged alone shows its name",
     JSON.stringify(aloneDrag.label),
   )
-  await settled()
+  await arrived(() => existsSync(pickFiles[2]))
   check(
     existsSync(pickFiles[2]) && existsSync(inPickDir[0]) && existsSync(inPickDir[1]),
     "dragging a note outside the selection moves that note alone",
     JSON.stringify(where()),
   )
   await page.dragAndDrop(`.nib-tree-pane .nib-tree-file:text-is("${PICK[1]}")`, root)
-  await settled()
+  await arrived(() => pickFiles.every((f) => existsSync(f)))
   check(
     pickFiles.every((f) => existsSync(f)),
     "and dropping the selection on the vault's root moves it back",
@@ -1155,7 +1161,7 @@ try {
   const dirY = Math.round(dirBox.y + dirBox.height / 2)
   await restAt(dirY)
   await page.mouse.up()
-  await settled()
+  await arrived(() => existsSync(inPickDir[2]))
   check(
     existsSync(inPickDir[2]) && !existsSync(pickFiles[2]),
     "and a drop there moves the note into it",
@@ -1163,7 +1169,7 @@ try {
   )
   await resize(viewportWas)
   await page.dragAndDrop(`.nib-tree-pane .nib-tree-file:text-is("${PICK[2]}")`, root)
-  await settled()
+  await arrived(() => existsSync(pickFiles[2]))
   check(existsSync(pickFiles[2]), "and it can be dragged back", JSON.stringify(where()))
 
   // With room to scroll for a while: how fast it goes, and what stops it.
@@ -1255,7 +1261,7 @@ try {
   await page.keyboard.type(PICK_DIR)
   await offered(PICK_DIR)
   await page.keyboard.press("Enter")
-  await settled()
+  await arrived(allInPickDir)
   check(
     inPickDir.every((f) => existsSync(f)) && pickFiles.every((f) => !existsSync(f)),
     "picking a folder moves every selected note there",
@@ -1280,7 +1286,7 @@ try {
     JSON.stringify(await choices()),
   )
   await page.keyboard.press("Enter")
-  await settled()
+  await arrived(() => existsSync(pickFiles[1]))
   check(
     existsSync(pickFiles[1]) && existsSync(inPickDir[0]) && existsSync(inPickDir[2]),
     "and picking it moves that note alone",
@@ -1303,7 +1309,7 @@ try {
   await page.keyboard.type(PICK_DIR)
   await offered(PICK_DIR)
   await page.keyboard.press("Enter")
-  await settled()
+  await arrived(allInPickDir)
   check(
     inPickDir.every((f) => existsSync(f)) && pickFiles.every((f) => !existsSync(f)),
     "and picking one moves the notes from the other into it",
@@ -1318,7 +1324,7 @@ try {
   await page.locator(".nib-menu-item", { hasText: "Move 3 notes to" }).click()
   await page.waitForSelector(".nib-switcher-input:focus")
   await page.keyboard.press("Enter")
-  await settled()
+  await arrived(() => pickFiles.every((f) => existsSync(f)))
   check(pickFiles.every((f) => existsSync(f)), "and they all move back to the root", JSON.stringify(where()))
   await openFirst()
 
@@ -1340,7 +1346,7 @@ try {
   await pickRow(2).click({ button: "right" })
   await page.locator(".nib-menu-item", { hasText: "Delete 3 notes" }).click()
   await page.locator(".nib-confirm-go").click()
-  await settled()
+  await arrived(() => pickFiles.every((f) => !existsSync(f)))
   check(pickFiles.every((f) => !existsSync(f)), "confirming deletes every selected note")
   const treeNow = await page.locator(".nib-tree-pane .nib-tree-file").allTextContents()
   check(
