@@ -2981,6 +2981,8 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
     const app = await context.newPage()
     app.on("pageerror", (e) => pageErrors.push(`leaving a vault: ${e}`))
     await app.addInitScript(() => {
+      let picked = () => {}
+      const folderPicked = new Promise<void>((resolve) => (picked = resolve))
       const shell = {
         root: "/one",
         error: "",
@@ -2996,16 +2998,23 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
         list_index: () => ({ notes: Object.keys(shell.vaults[shell.root]), folders: [] }),
         note_links: () => ({ links: {}, tags: {} }),
         read_note: ({ path }) => ({ text: shell.vaults[shell.root][path] ?? null, stamp: "1-1" }),
-        write_note: ({ path, text }) => {
+        write_note: async ({ path, text }) => {
           if (shell.error) throw shell.error
           if (shell.clash) {
             shell.clash = false
+            // The note saves itself half a second after the typing, which on a
+            // slow machine is before the click on the button. The question
+            // about the clash would then cover the button.
+            await folderPicked
             throw "changed on disk"
           }
           shell.vaults[shell.root][path] = text
           return "1-1"
         },
-        "plugin:dialog|open": () => "/two",
+        "plugin:dialog|open": () => {
+          picked()
+          return "/two"
+        },
         set_vault: ({ path }) => {
           shell.typing = !!document.activeElement?.closest(".cm-editor")
           return (shell.root = path)
