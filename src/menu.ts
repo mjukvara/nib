@@ -149,8 +149,18 @@ export function chooseAction(
   })
 }
 
-/** Ask before doing something that cannot be taken back. Resolves to the answer. */
-export function confirmAction(message: string, confirmLabel: string): Promise<boolean> {
+/**
+ * Ask before doing something that cannot be taken back. Resolves to the answer.
+ *
+ * Enter says yes, as the person has just asked for it. With `enterOnFocused`
+ * it answers with the button that has the focus, at first "Cancel": for a
+ * question that comes up by itself, which an Enter may not have been meant for.
+ */
+export function confirmAction(
+  message: string,
+  confirmLabel: string,
+  { enterOnFocused = false } = {},
+): Promise<boolean> {
   return new Promise((resolve) => {
     const backdrop = document.createElement("div")
     backdrop.className = "nib-switcher-backdrop"
@@ -186,7 +196,7 @@ export function confirmAction(message: string, confirmLabel: string): Promise<bo
         finish(false)
       } else if (event.key === "Enter") {
         event.preventDefault()
-        finish(true)
+        finish(!enterOnFocused || document.activeElement === confirm)
       }
     }
 

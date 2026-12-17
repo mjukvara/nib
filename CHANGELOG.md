@@ -7,6 +7,10 @@ line along.
 
 ## 2026-12-17
 
+- Opening another vault saves what you just typed first, in the vault you typed
+  it in. It could go to the new vault instead, or be lost if a save had failed.
+  If it cannot be saved, nib asks before it leaves the vault.
+
 - Closing the desktop app saves what you just typed first. What was typed in
   the last half second, or while a save was still under way, was lost. If the
   save fails, the window stays open and says so; closing it again a few seconds

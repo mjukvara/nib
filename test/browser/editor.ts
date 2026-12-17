@@ -2967,6 +2967,168 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
   }
 }
 
+// Another vault opens once what was typed is written to the one it was typed
+// in. The stand-in for the shell has a write go to the vault that is open when
+// it is asked for, as the real one does, and fails it while `error` is set.
+{
+  const context = await browser.newContext({ viewport: { width: 900, height: 1000 } })
+  try {
+    const app = await context.newPage()
+    app.on("pageerror", (e) => pageErrors.push(`leaving a vault: ${e}`))
+    await app.addInitScript(() => {
+      const shell = {
+        root: "/one",
+        error: "",
+        clash: false,
+        typing: false,
+        vaults: {
+          "/one": { "a.md": "one a", "b.md": "one b" },
+          "/two": { "a.md": "two a" },
+        } as Record<string, Record<string, string>>,
+      }
+      const answers: Record<string, (args: any) => unknown> = {
+        current_vault: () => shell.root,
+        list_index: () => ({ notes: Object.keys(shell.vaults[shell.root]), folders: [] }),
+        note_links: () => ({ links: {}, tags: {} }),
+        read_note: ({ path }) => ({ text: shell.vaults[shell.root][path] ?? null, stamp: "1-1" }),
+        write_note: ({ path, text }) => {
+          if (shell.error) throw shell.error
+          if (shell.clash) {
+            shell.clash = false
+            throw "changed on disk"
+          }
+          shell.vaults[shell.root][path] = text
+          return "1-1"
+        },
+        "plugin:dialog|open": () => "/two",
+        set_vault: ({ path }) => {
+          shell.typing = !!document.activeElement?.closest(".cm-editor")
+          return (shell.root = path)
+        },
+      }
+      Object.assign(window, {
+        __shell: shell,
+        __TAURI_INTERNALS__: {
+          metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } },
+          transformCallback: () => 0,
+          convertFileSrc: (path: string) => path,
+          invoke: async (command: string, args: unknown) => answers[command]?.(args) ?? null,
+        },
+      })
+    })
+    const { until } = waitsOn(app)
+    const shell = () =>
+      app.evaluate(() => {
+        const { root, vaults } = (window as any).__shell
+        return { root, one: vaults["/one"]["a.md"], two: vaults["/two"]["a.md"] } as Record<string, string>
+      })
+    const fail = (error: string) => app.evaluate((error) => void ((window as any).__shell.error = error), error)
+    const text = () => app.evaluate(() => (window as any).__view.state.doc.toString() as string)
+    const said = () => app.locator("#status").innerText()
+    const typed = async (words: string) => {
+      await app.evaluate(() => {
+        const view = (window as any).__view
+        view.focus()
+        view.dispatch({ selection: { anchor: view.state.doc.length } })
+      })
+      await app.keyboard.type(words)
+    }
+    const opened = async () => {
+      await app.goto("about:blank")
+      await app.goto(`${APP_URL}#a.md`)
+      await until(async () => (await text()) === "one a")
+    }
+    const openOther = () => app.getByTitle("Open another vault…").click()
+    const inOther = () => until(async () => (await text()) === "two a")
+    const question = app.locator(".nib-confirm-text")
+    const asked = () => until(async () => (await question.count()) > 0)
+
+    await opened()
+    await typed(" typed")
+    await openOther()
+    await inOther()
+    const switched = await shell()
+    check(switched.one === "one a typed", "opening another vault right after typing saves it first", JSON.stringify(switched))
+    check(
+      switched.two === "two a" && (await question.count()) === 0,
+      "and leaves the new vault's note of the same name alone",
+      JSON.stringify(switched),
+    )
+    check(
+      await until(async () => (await said()) === "vault is now /two"),
+      "the status line names the new vault, with its note shown",
+      await said(),
+    )
+
+    await opened()
+    await app.evaluate(() => void ((window as any).__shell.clash = true))
+    await typed(" typed")
+    await openOther()
+    await app.getByRole("button", { name: "Keep mine" }).click()
+    await inOther()
+    const kept = await shell()
+    check(
+      kept.one === "one a typed" && !(await app.evaluate(() => (window as any).__shell.typing)),
+      "a clash answered on the way out is saved in the old vault, and the note is not typed in while vaults change",
+      JSON.stringify(kept),
+    )
+
+    await opened()
+    await fail("disk full")
+    await typed(" typed")
+    await until(async () => (await said()).includes("disk full"))
+    await app.locator(".nib-tree-file", { hasText: "b" }).first().click()
+    await until(async () => (await text()) === "one b")
+    await fail("")
+    await openOther()
+    await inOther()
+    const retried = await shell()
+    check(
+      retried.root === "/two" && retried.one === "one a typed",
+      "a save that failed, in a note left since, is tried again before another vault opens",
+      JSON.stringify(retried),
+    )
+
+    await opened()
+    await fail("disk full")
+    await typed(" typed")
+    await openOther()
+    check(
+      (await asked()) && /"a\.md".*disk full/.test(await question.innerText()),
+      "if it fails again nib asks before it goes",
+    )
+    check((await shell()).root === "/one", "with the old vault still open meanwhile")
+    await app.keyboard.press("Escape")
+    await until(async () => (await question.count()) === 0)
+    await app.keyboard.type(" on")
+    check(
+      (await shell()).root === "/one" && (await text()) === "one a typed on",
+      "Escape stays in the old vault, with the text and the cursor where they were",
+      await text(),
+    )
+    await openOther()
+    await asked()
+    await app.keyboard.press("Enter")
+    await until(async () => (await question.count()) === 0)
+    await app.waitForTimeout(300)
+    check(
+      (await shell()).root === "/one" && (await text()) === "one a typed on",
+      "and so does Enter, with the focus on Cancel",
+      await text(),
+    )
+    await openOther()
+    await asked()
+    await app.getByRole("button", { name: "Open anyway" }).click()
+    check((await inOther()) && (await shell()).root === "/two", "and the other vault can be opened anyway")
+    await fail("")
+    await app.waitForTimeout(800)
+    const left = await shell()
+    check(left.two === "two a", "with nothing of the old note written to it", JSON.stringify(left))
+  } finally {
+    await context.close()
+  }
+}
+
 // After an update, the entries the changelog gained since the last start are
 // shown once, and never again once the box says so. The first start shows
 // nothing. Its own context, so its storage starts empty.

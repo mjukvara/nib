@@ -358,29 +358,30 @@ export function browseFolders(path?: string): Promise<Browse> {
   return invoke<Browse>("browse_folders", { path: path ?? null })
 }
 
-/** Open `path` as the vault and remember it. Returns where it landed. */
+/**
+ * Open `path` as the vault. Returns where it landed.
+ *
+ * The choice is remembered by the app, not here: it has to survive being
+ * asked for before the front end exists.
+ */
 export function openVaultAt(path: string): Promise<string> {
   return invoke<string>("set_vault", { path })
 }
 
 /**
- * Ask for a directory and open it as the vault.
+ * Ask for a directory to open as the vault, with `openVaultAt`.
  *
- * Returns the new root, or null if the picker was dismissed. The choice is
- * remembered by the app, not here: it has to survive being asked for before
- * the front end exists.
+ * Returns null if the picker was dismissed.
  *
  * The system's picker, which a phone does not have: Tauri's dialog plugin
  * answers `FolderPickerNotImplemented` on mobile, and Android's own picker
  * hands back a `content://` tree rather than a path. There the app browses
- * the filesystem itself instead -- `vaultPicker.ts`, ending in the same
- * `openVaultAt` this does.
+ * the filesystem itself instead -- `vaultPicker.ts`.
  */
 export async function chooseVault(): Promise<string | null> {
   if (!desktop || android) return null
   const picked = await openDialog({ directory: true, multiple: false, title: "Open vault" })
-  if (typeof picked !== "string") return null
-  return openVaultAt(picked)
+  return typeof picked === "string" ? picked : null
 }
 
 /**

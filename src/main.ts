@@ -179,14 +179,14 @@ function saveFailed(note: string, text: string, expected: string | null, err: un
 }
 
 /**
- * Write what is typed before the window closes, and say whether it may.
+ * Write everything that is not on disk yet, before something that would lose
+ * it. What could not be written is left in `unsaved`.
  *
  * What is typed while a slow save is under way goes too, and what an earlier
- * save failed to write is tried once more, in whichever note it was. If any
- * of it still fails the window stays, since the text is nowhere but in it.
+ * save failed to write is tried once more, in whichever note it was.
  */
-async function savedForClosing(): Promise<boolean> {
-  if (pending || saving || unsaved.size) status("saving before closing…", "pending")
+async function saveEverything(before: string) {
+  if (pending || saving || unsaved.size) status(`saving before ${before}…`, "pending")
   for (const [note, failed] of unsaved) {
     // In turn with other writes, and not where newer text of the note is to
     // be written, or was by then.
@@ -200,6 +200,14 @@ async function savedForClosing(): Promise<boolean> {
     await flushSave()
     await writing
   } while (pending)
+}
+
+/**
+ * Write what is typed before the window closes, and say whether it may. If
+ * any of it fails the window stays, since the text is nowhere but in it.
+ */
+async function savedForClosing(): Promise<boolean> {
+  await saveEverything("closing")
   for (const [note, { error }] of unsaved) {
     status(`not closed, as ${note} could not be saved: ${error}`, "error")
     return false
@@ -1377,33 +1385,51 @@ async function closeTab(path: string) {
 /**
  * Ask for another vault, and open what comes back.
  *
- * Two pickers, because a phone has no system one to ask: the desktop's
- * dialog sets the vault itself on the way out, while `pickVault` answers
- * with a directory and leaves the setting of it here. Either way the vault
- * is named in the status line afterwards, since a tree headed `notes` cannot
- * say which `notes` it is.
+ * Two pickers, because a phone has no system one to ask. Either way the
+ * vault is named in the status line afterwards, since a tree headed `notes`
+ * cannot say which `notes` it is.
+ *
+ * Everything is written before the shell is told: from then on a save goes
+ * to the new vault, under the old note's name.
  */
 async function switchVault() {
-  if (android) {
-    const chosen = await pickVault()
-    if (!chosen) {
-      // Dismissed: nothing else is going to take the focus back, since what
-      // usually does is a note being opened.
-      view.focus()
+  try {
+    const chosen = android ? await pickVault() : await chooseVault()
+    if (chosen && (await savedForSwitching())) {
+      const opened = await openVaultAt(chosen)
+      await openVault(opened, `vault is now ${opened}`)
       return
     }
-    try {
-      const opened = await openVaultAt(chosen)
-      await openVault(opened)
-      status(`vault is now ${opened}`)
-    } catch (err) {
-      status(String(err), "error")
-    }
-    return
+  } catch (err) {
+    status(String(err), "error")
   }
+  // Still in the old vault: nothing else is going to take the focus back,
+  // since what usually does is a note being opened.
+  view.focus()
+}
 
-  const chosen = await chooseVault()
-  if (chosen) await openVault(chosen)
+/**
+ * Write what is typed before another vault opens, and say whether it may.
+ *
+ * Unlike a window that is to close, a vault that cannot be written to has no
+ * second way out, so whether to leave the text behind is asked.
+ */
+async function savedForSwitching(): Promise<boolean> {
+  // Nothing typed from here on would have a vault to go to.
+  view.contentDOM.blur()
+  await saveEverything("opening the other vault")
+  // Again, as a clash answered meanwhile gives the note the focus back.
+  view.contentDOM.blur()
+  if (!unsaved.size) return true
+  const notes = [...unsaved.keys()].map((note) => `"${note}"`).join(", ")
+  const errors = [...new Set([...unsaved.values()].map(({ error }) => error))].join("; ")
+  const leave = await confirmAction(
+    `${notes} could not be saved: ${errors}. Opening another vault loses what you typed there.`,
+    "Open anyway",
+    { enterOnFocused: true },
+  )
+  if (!leave) status(`still in this vault, with ${notes} not saved`, "error")
+  return leave
 }
 
 /**
@@ -1415,8 +1441,11 @@ async function switchVault() {
  * belongs to the old vault too, so the new one opens at whatever it has: the
  * same path if it happens to exist, else its first note, else nothing yet
  * written.
+ *
+ * `said` goes in the status line once that note is shown, since showing it
+ * writes the note's name there. An error from reading it stays instead.
  */
-async function openVault(root: string) {
+async function openVault(root: string, said: string) {
   await flushSave()
   leaveVault()
   vaultRoot = root
@@ -1433,7 +1462,10 @@ async function openVault(root: string) {
   await refreshIndex()
   const next = knownNotes.includes(currentNote) ? currentNote : startupNote()
   await restartHistory(next)
+  const arrived = shown(next)
   openNote(next)
+  await arrived
+  if (loadedNote === next) status(said)
 }
 
 // The latest read of the index, settled once it is in `knownNotes`.
@@ -2097,12 +2129,10 @@ async function main() {
     const lookForTheVault = () =>
       void adoptSharedVault().then(async (root) => {
         if (!root) return
-        await openVault(root)
-        // After it, not before: opening a note in the new vault names that
-        // note in the status line. Both vaults are called `notes`, so the
-        // tree's heading cannot say which one this is, and this is the one
-        // moment where which of them is open is worth a line.
-        status(`vault moved to ${root}`)
+        // Both vaults are called `notes`, so the tree's heading cannot say
+        // which one this is, and this is the one moment where which of them
+        // is open is worth a line.
+        await openVault(root, `vault moved to ${root}`)
       })
     // Both events, because what a webview counts as hidden while a settings
     // screen is over it is not something to lean on. Asking twice costs a
