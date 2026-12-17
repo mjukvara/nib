@@ -132,7 +132,9 @@ needed. That is not a dead end -- give it the access later, from Android's
 settings, and the vault moves the moment the app comes back to the front,
 saying so in the status line. The notes written meanwhile move with it. One
 whose name is taken in `/sdcard/nib/notes` by a different note gets a number
-after its name.
+after its name. What is not saved yet is saved first. If that fails, the vault
+stays where it is, and the app tries again the next time it comes back to the
+front.
 
 The same button is there on a phone too, and browses the filesystem in the app
 itself: `/sdcard` at the top, a folder a tap, and the folder you are in is

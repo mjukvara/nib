@@ -1502,4 +1502,141 @@ try {
   }
 }
 
+// A phone's vault moves out of the app's own storage once nib comes back to
+// the front with all-files access, and the notes in it move along. What is not
+// on disk yet has to be written before, since the shell moves files. The
+// stand-in moves them as the shell does, a taken name getting a number, and
+// fails writes while `error` is set.
+{
+  const phone = await browser.newContext({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    userAgent:
+      "Mozilla/5.0 (Linux; Android 15; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36",
+  })
+  try {
+    const app = await phone.newPage()
+    app.on("pageerror", (e) => pageErrors.push(`moving to the shared vault: ${e}`))
+    await app.addInitScript(() => {
+      const shell = {
+        root: "/own",
+        access: false,
+        error: "",
+        asked: 0,
+        vaults: {
+          "/own": { "a.md": "own a", "b.md": "own b" },
+          "/shared": { "b.md": "shared b" },
+        } as Record<string, Record<string, string>>,
+      }
+      const stamp = (text: string | undefined) => (text === undefined ? null : `1-${text}`)
+      const answers: Record<string, (args: any) => unknown> = {
+        current_vault: () => shell.root,
+        list_index: () => ({ notes: Object.keys(shell.vaults[shell.root]), folders: [] }),
+        note_links: () => ({ links: {}, tags: {} }),
+        read_note: ({ path }) => {
+          const text = shell.vaults[shell.root][path]
+          return { text: text ?? null, stamp: stamp(text) }
+        },
+        write_note: ({ path, text, expected, check }) => {
+          if (shell.error) throw shell.error
+          const vault = shell.vaults[shell.root]
+          if (check && stamp(vault[path]) !== expected) throw "changed on disk"
+          vault[path] = text
+          return stamp(text)
+        },
+        adopt_shared_vault: () => {
+          shell.asked++
+          if (!shell.access || shell.root === "/shared") return null
+          const { "/own": own, "/shared": shared } = shell.vaults
+          for (const [path, text] of Object.entries(own))
+            shared[path in shared ? path.replace(".md", " 2.md") : path] = text
+          shell.vaults["/own"] = {}
+          return (shell.root = "/shared")
+        },
+      }
+      Object.assign(window, {
+        __shell: shell,
+        __TAURI_INTERNALS__: {
+          metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } },
+          transformCallback: () => 0,
+          convertFileSrc: (path: string) => path,
+          invoke: async (command: string, args: unknown) => answers[command]?.(args) ?? null,
+        },
+      })
+    })
+    const { until } = waitsOn(app)
+    const shell = () => app.evaluate(() => structuredClone((window as any).__shell)) as Promise<any>
+    const set = (to: object) => app.evaluate((to) => void Object.assign((window as any).__shell, to), to)
+    const text = () => app.evaluate(() => (window as any).__view.state.doc.toString() as string)
+    const said = () => app.locator("#status").innerText()
+    const opened = async (note: string) => {
+      await app.goto("about:blank")
+      await app.goto(`${APP_URL}#${note}.md`)
+      await until(async () => (await text()) === `own ${note}`)
+    }
+    const type = (words: string) =>
+      app.evaluate((words) => {
+        const view = (window as any).__view
+        view.dispatch({ changes: { from: view.state.doc.length, insert: words }, userEvent: "input.type" })
+      }, words)
+    // As when Android's settings, where the access is given, go away.
+    const toFront = () => app.evaluate(() => void window.dispatchEvent(new Event("focus")))
+    const moved = () => until(async () => (await said()) === "vault moved to /shared")
+
+    await opened("a")
+    await set({ error: "disk full" })
+    await type(" typed")
+    await until(async () => (await said()).includes("disk full"))
+    await set({ error: "", access: true })
+    await toFront()
+    await moved()
+    const retried = await shell()
+    check(
+      retried.vaults["/shared"]["a.md"] === "own a typed" && (await text()) === "own a typed",
+      "a save that failed is tried again before the vault moves to the shared one",
+      JSON.stringify(retried.vaults),
+    )
+
+    await opened("b")
+    await set({ access: true })
+    await app.evaluate(() => {
+      const view = (window as any).__view
+      view.dispatch({ changes: { from: view.state.doc.length, insert: " typed" }, userEvent: "input.type" })
+      window.dispatchEvent(new Event("focus"))
+    })
+    await moved()
+    const numbered = (await shell()).vaults["/shared"]
+    check(
+      numbered["b 2.md"] === "own b typed" && numbered["b.md"] === "shared b",
+      "what was just typed moves with its note, also where the note gets a number",
+      JSON.stringify(numbered),
+    )
+    check(
+      (await app.locator(".nib-confirm-text").count()) === 0,
+      "with no question about the other note of that name",
+    )
+
+    await opened("a")
+    await set({ error: "disk full", access: true })
+    await type(" typed")
+    await until(async () => (await said()).includes("disk full"))
+    await toFront()
+    await app.waitForTimeout(500)
+    const kept = await shell()
+    check(
+      kept.root === "/own" && (await text()) === "own a typed" && (await said()).includes("disk full"),
+      "while a save still fails the vault stays where it is, and the status line says why",
+      `${kept.root}, ${await text()}, ${await said()}`,
+    )
+    await set({ error: "" })
+    await toFront()
+    await moved()
+    const after = (await shell()).vaults["/shared"]
+    check(after["a.md"] === "own a typed", "and moves with the text once it can be saved", JSON.stringify(after))
+  } finally {
+    await phone.close()
+  }
+}
+
 await finish()

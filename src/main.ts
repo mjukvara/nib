@@ -183,10 +183,11 @@ function saveFailed(note: string, text: string, expected: string | null, err: un
  * it. What could not be written is left in `unsaved`.
  *
  * What is typed while a slow save is under way goes too, and what an earlier
- * save failed to write is tried once more, in whichever note it was.
+ * save failed to write is tried once more, in whichever note it was. `before`
+ * is what the status line says it waits for, if anything.
  */
-async function saveEverything(before: string) {
-  if (pending || saving || unsaved.size) status(`saving before ${before}…`, "pending")
+async function saveEverything(before?: string) {
+  if (before && (pending || saving || unsaved.size)) status(`saving before ${before}…`, "pending")
   for (const [note, failed] of unsaved) {
     // In turn with other writes, and not where newer text of the note is to
     // be written, or was by then.
@@ -2126,21 +2127,26 @@ async function main() {
   // settings rather than here. Coming back to the front is when that can
   // have changed, and is the only moment worth asking at.
   if (android) {
-    const lookForTheVault = () =>
-      void adoptSharedVault().then(async (root) => {
-        if (!root) return
-        // Both vaults are called `notes`, so the tree's heading cannot say
-        // which one this is, and this is the one moment where which of them
-        // is open is worth a line.
-        await openVault(root, `vault moved to ${root}`)
-      })
+    const lookForTheVault = async () => {
+      // Written first, as the shell moves the notes as they are on disk, and
+      // one whose name is taken there gets another. While something cannot be
+      // written the vault stays, since the text is nowhere but here; the next
+      // time nib comes to the front tries again.
+      await saveEverything()
+      if (unsaved.size) return
+      const root = await adoptSharedVault()
+      // Both vaults are called `notes`, so the tree's heading cannot say
+      // which one this is, and this is the one moment where which of them
+      // is open is worth a line.
+      if (root) await openVault(root, `vault moved to ${root}`)
+    }
     // Both events, because what a webview counts as hidden while a settings
     // screen is over it is not something to lean on. Asking twice costs a
     // syscall, and the second answer is that nothing changed.
     document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") lookForTheVault()
+      if (document.visibilityState === "visible") void lookForTheVault()
     })
-    window.addEventListener("focus", lookForTheVault)
+    window.addEventListener("focus", () => void lookForTheVault())
   }
 
   // Nothing below can say what is in the vault until it has been read, and
