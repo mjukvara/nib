@@ -42,6 +42,9 @@ export const tagSyntax: MarkdownConfig = {
   ],
 }
 
+/** Whether `name` is one a tag can have, as the parser above reads it. */
+export const isTagName = (name: string) => named(name) && [...name].every((char) => NAME_CHAR.test(char))
+
 /** A tag's name as the `#tag` text the editor holds, without the `#`. */
 export const tagName = (text: string) => text.replace(/^#/, "")
 

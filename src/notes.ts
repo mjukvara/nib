@@ -3,6 +3,7 @@ import { ensureSyntaxTree, syntaxTreeAvailable } from "@codemirror/language"
 import { Facet, StateEffect, StateField, type EditorState, type Extension } from "@codemirror/state"
 import type { SyntaxNode, Tree } from "@lezer/common"
 import type { LinkMap, TagMap } from "./backend"
+import { isTagName } from "./tags"
 
 /**
  * The list of notes in the vault, as editor state.
@@ -222,14 +223,31 @@ function tagsAt(context: CompletionContext, tree: Tree): CompletionResult | null
   if (node.name !== "Tag" || node.to !== context.pos) return null
   // In an unclosed `[[`, the text is a note's name, which the links offer.
   if (context.matchBefore(/\[\[[^\]\n]*/)) return null
-  const typed = context.state.sliceDoc(node.from + 1, context.pos).toLowerCase()
+  return tagsFrom(context, node.from + 1)
+}
+
+/** The tags to offer for the name typed from `from` to the cursor, in what is known to be a tag. */
+function tagsFrom(context: CompletionContext, from: number): CompletionResult | null {
+  const typed = context.state.sliceDoc(from, context.pos).toLowerCase()
   const options: Completion[] = []
   for (const { completion, starts } of ranked(context.state.facet(vaultTags)())) {
     if (starts[0] === typed) return null
     if (starts.some((start) => start.startsWith(typed))) options.push(completion)
   }
-  // Ordered here, by use; CodeMirror's own ranking would put case first.
-  return options.length ? { from: node.from + 1, options, filter: false } : null
+  if (!options.length) return null
+  return {
+    from,
+    options,
+    // Ordered here, by use; CodeMirror's own ranking would put case first.
+    filter: false,
+    // Narrows the list as the name is typed on. Without it, CodeMirror has no
+    // answer after each letter until it has asked again, a tenth of a second
+    // or more later, and a tap on a tag in the list does nothing till then.
+    update: (_, from, to, context) =>
+      context.state.sliceDoc(from - 1, from) === "#" && isTagName(context.state.sliceDoc(from, to))
+        ? tagsFrom(context, from)
+        : null,
+  }
 }
 
 export type { LinkMap } from "./backend"

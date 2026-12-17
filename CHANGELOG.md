@@ -19,6 +19,10 @@ line along.
   When nib took more than half a second over the first cut, the line after
   went with it.
 
+- A tap or click on a tag in the list you get while typing one picks it right
+  after a letter too. For a moment after each letter it did nothing, longer in a
+  long note just opened.
+
 ## 2026-12-16
 
 - On Android, notes written before nib was given all-files access move to

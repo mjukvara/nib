@@ -1087,17 +1087,14 @@ const compositionEnds = async (page: Page) => {
  * Waits until the list of completions offers only what has `start` in it. A
  * list that opened before `start` was typed offers everything at first, what
  * is looked for included, and is drawn again as it narrows: a tap on a row of
- * it then finds no row, or another one. CodeMirror asks for the list again a
- * moment after the last letter, and until it has the answer a tap on a row does
- * nothing, so this waits for that too.
+ * it then finds no row, or another one.
  */
 const narrowedTo = (page: Page, start: string) =>
   page
     .waitForFunction(
       (s) => {
         const names = [...document.querySelectorAll(".cm-tooltip-autocomplete li")].map((li) => li.textContent ?? "")
-        const asking = document.querySelector(".cm-tooltip-autocomplete-disabled")
-        return !asking && names.length > 0 && names.every((n) => n.toLowerCase().includes(s))
+        return names.length > 0 && names.every((n) => n.toLowerCase().includes(s))
       },
       start.toLowerCase(),
       { timeout: 5000 },

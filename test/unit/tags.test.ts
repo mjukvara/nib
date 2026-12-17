@@ -38,6 +38,21 @@ test("a tag is offered again once the parser got there, before the state has its
   expect(names(await ask(state))).toEqual(["garden"])
 })
 
+test("the list narrowed while typing is the one asking again would give", async () => {
+  const first = (await ask(noteOf("filed #g")))!
+  expect(names(first)).toEqual(["garden"])
+  // Typed on, deleted, typed in full, matching nothing, and no longer a tag.
+  for (const typed of ["ga", "GAR", "garde", "garden", "gx", "g!", "g ", "1", "h", "ho"]) {
+    const state = noteOf(`filed #${typed}`)
+    const context = new CompletionContext(state, state.doc.length, false)
+    const narrowed = first.update!(first, first.from, state.doc.length, context)
+    expect([typed, names(narrowed)]).toEqual([typed, names(await ask(state))])
+  }
+  // The whole tag replaced by a plain word, its `#` gone.
+  const plain = noteOf("filed ga")
+  expect(first.update!(first, 6, 8, new CompletionContext(plain, 8, false))).toBe(null)
+})
+
 test("no tag is offered in code the parser has not reached yet", async () => {
   expect(await ask(noteOf(above + "```\nx #gar"))).toBe(null)
 })

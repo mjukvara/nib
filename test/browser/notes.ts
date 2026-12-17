@@ -3061,6 +3061,23 @@ try {
     )
     await clear()
 
+    // The letter and the press go in together, before CodeMirror has asked for
+    // the list again, so the row pressed is one of the list not yet narrowed.
+    await typeAtEnd("filed", " #sg")
+    await page.locator(".cm-tooltip-autocomplete").waitFor({ timeout: 3000 }).catch(() => {})
+    const pressed = await page.evaluate(() => {
+      const view = (window as any).__view
+      view.dispatch(view.state.replaceSelection("m"), { userEvent: "input.type" })
+      const row = [...document.querySelectorAll(".cm-tooltip-autocomplete li")].find((li) =>
+        li.textContent?.includes("sgmid"),
+      )
+      row?.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }))
+      const { doc } = view.state
+      return `${row ? "" : "no row, "}${doc.line(doc.lines).text}`
+    })
+    check(pressed === "filed #sgmid", "a press on a tag in the list right after a letter picks it", JSON.stringify(pressed))
+    await clear()
+
     await typeAtEnd("filed", " #sgcommon")
     const fullTag = (await listed()) ? JSON.stringify(await labels()) : "[]"
     await clear()
@@ -3108,15 +3125,15 @@ try {
     // CodeMirror gives its parser 20 ms after each change, by `Date.now()`. A
     // clock that jumps 25 ms each time it is read is a machine too slow for
     // the parser to reach the cursor in that time.
-    await typeAtEnd("filed", " #sg")
-    await page.locator(".cm-tooltip-autocomplete").waitFor({ timeout: 3000 }).catch(() => {})
-    const before = await labels()
     await page.evaluate(() => {
       const w = window as any
       w.__realNow = Date.now
       let ahead = 0
       Date.now = () => w.__realNow.call(Date) + (ahead += 25)
     })
+    await typeAtEnd("filed", " #sg")
+    await page.locator(".cm-tooltip-autocomplete").waitFor({ timeout: 3000 }).catch(() => {})
+    const before = await labels()
     await page.keyboard.type("m")
     await until(async () => JSON.stringify(await labels()) === JSON.stringify(["sgmid"]))
     const behind = await labels()
@@ -3125,7 +3142,7 @@ try {
     })
     check(
       before.length === 5 && JSON.stringify(behind) === JSON.stringify(["sgmid"]),
-      "the list stays while you type on a machine too slow to parse the note at once",
+      "the list comes up and stays while you type on a machine too slow to parse the note at once",
       `${JSON.stringify(before)}, then ${JSON.stringify(behind)}`,
     )
     await clear()
