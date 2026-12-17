@@ -5,6 +5,12 @@ change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
 line along.
 
+## 2026-12-17
+
+- The list of tags you get while typing one comes up also far down a long note
+  just opened, or on a slow machine, such as a phone. It stayed away until the
+  next letter, and one already showing could close.
+
 ## 2026-12-16
 
 - On Android, notes written before nib was given all-files access move to

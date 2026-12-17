@@ -1,7 +1,7 @@
 import type { Completion, CompletionContext, CompletionResult } from "@codemirror/autocomplete"
-import { syntaxTree } from "@codemirror/language"
+import { ensureSyntaxTree, syntaxTreeAvailable } from "@codemirror/language"
 import { Facet, StateEffect, StateField, type EditorState, type Extension } from "@codemirror/state"
-import type { SyntaxNode } from "@lezer/common"
+import type { SyntaxNode, Tree } from "@lezer/common"
 import type { LinkMap, TagMap } from "./backend"
 
 /**
@@ -177,8 +177,48 @@ function ranked({ tags, note }: VaultTags): Known[] {
  * others, so that Enter after a finished tag breaks the line instead of
  * picking a longer one.
  */
-export function completeTag(context: CompletionContext): CompletionResult | null {
-  const node = syntaxTree(context.state).resolveInner(context.pos, -1)
+export function completeTag(context: CompletionContext): CompletionResult | null | Promise<CompletionResult | null> {
+  if (!context.matchBefore(/#[^\s#]+/)) return null
+  if (syntaxTreeAvailable(context.state, context.pos)) {
+    // Already parsed that far, so this gives the tree at once.
+    const tree = ensureSyntaxTree(context.state, context.pos)
+    return tree && tagsAt(context, tree)
+  }
+  return parsedToCursor(context).then((tree) => tree && tagsAt(context, tree))
+}
+
+/** How long the parser works at a time while a key may be waiting, in milliseconds. */
+const PARSE_SLICE = 20
+/** The longest a tag waits for the note to be parsed, in milliseconds. */
+const PARSE_LIMIT = 5000
+
+/**
+ * The syntax tree once it reaches the cursor, or null if it does not get there.
+ *
+ * CodeMirror parses a little at a time, so in a long note just opened, or on
+ * a slow machine, the tree may not reach a tag being typed yet. Asking only
+ * once would then offer nothing until the next letter, and would close a list
+ * already showing. The work is done in slices, so no key waits for all of it,
+ * and ends once the text changes: the completion asks again then, and the
+ * parser goes on from where it got to.
+ */
+async function parsedToCursor(context: CompletionContext): Promise<Tree | null> {
+  const { state, pos, view } = context
+  // Without this, CodeMirror would wait for this answer before asking again.
+  context.addEventListener("abort", () => {}, { onDocChange: true })
+  const end = performance.now() + PARSE_LIMIT
+  for (;;) {
+    // The state itself goes on holding the tree it was made with.
+    const tree = ensureSyntaxTree(state, pos, PARSE_SLICE)
+    if (tree || performance.now() > end) return tree
+    await new Promise((resume) => setTimeout(resume))
+    // Another note may have been opened, which aborts nothing.
+    if (context.aborted || (view && view.state.doc !== state.doc)) return null
+  }
+}
+
+function tagsAt(context: CompletionContext, tree: Tree): CompletionResult | null {
+  const node = tree.resolveInner(context.pos, -1)
   if (node.name !== "Tag" || node.to !== context.pos) return null
   // In an unclosed `[[`, the text is a note's name, which the links offer.
   if (context.matchBefore(/\[\[[^\]\n]*/)) return null

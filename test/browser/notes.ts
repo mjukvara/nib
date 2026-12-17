@@ -3105,6 +3105,31 @@ try {
     )
     await clear()
 
+    // CodeMirror gives its parser 20 ms after each change, by `Date.now()`. A
+    // clock that jumps 25 ms each time it is read is a machine too slow for
+    // the parser to reach the cursor in that time.
+    await typeAtEnd("filed", " #sg")
+    await page.locator(".cm-tooltip-autocomplete").waitFor({ timeout: 3000 }).catch(() => {})
+    const before = await labels()
+    await page.evaluate(() => {
+      const w = window as any
+      w.__realNow = Date.now
+      let ahead = 0
+      Date.now = () => w.__realNow.call(Date) + (ahead += 25)
+    })
+    await page.keyboard.type("m")
+    await until(async () => JSON.stringify(await labels()) === JSON.stringify(["sgmid"]))
+    const behind = await labels()
+    await page.evaluate(() => {
+      Date.now = (window as any).__realNow
+    })
+    check(
+      before.length === 5 && JSON.stringify(behind) === JSON.stringify(["sgmid"]),
+      "the list stays while you type on a machine too slow to parse the note at once",
+      `${JSON.stringify(before)}, then ${JSON.stringify(behind)}`,
+    )
+    await clear()
+
     for (const [where, before, typed] of [
       ["a heading", "", "# sg"],
       // An unclosed fence runs to the end of the note.
