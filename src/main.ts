@@ -503,6 +503,8 @@ let pendingLine: number | null = null
 // Consumed by the next note that opens: it was opened to be written in, so
 // the cursor goes into it even where that raises a keyboard.
 let pendingWrite = false
+// Lets the note be typed in again, once the first of a vault just opened shows.
+let noteArriving: (() => void) | null = null
 let view: EditorView
 
 /**
@@ -694,6 +696,8 @@ async function displayNote(path: string) {
   // setState discards the old field values, so the index has to be put back.
   view.dispatch({ effects: setNoteIndex.of(knownNotes) })
   loadedNote = path
+  // Before the note is given the focus, which it cannot take until then.
+  noteArriving?.()
   // A hash typed by hand can name a note no tab is holding.
   if (!tabs.includes(path)) tabs = [...tabs, path]
   closeOldTabs(path)
@@ -1394,9 +1398,12 @@ async function closeTab(path: string) {
  * to the new vault, under the old note's name.
  */
 async function switchVault() {
+  let release = () => {}
   try {
     const chosen = android ? await pickVault() : await chooseVault()
     if (chosen && (await savedForSwitching())) {
+      release = hold("page")
+      status(`opening ${chosen}…`, "pending")
       const opened = await openVaultAt(chosen)
       await openVault(opened, `vault is now ${opened}`)
       return
@@ -1404,10 +1411,63 @@ async function switchVault() {
   } catch (err) {
     status(String(err), "error")
   }
+  release()
   // Still in the old vault: nothing else is going to take the focus back,
   // since what usually does is a note being opened.
   view.focus()
 }
+
+/**
+ * What takes no typing, clicks or shortcuts while the vault changes.
+ *
+ * The `page` is all of it, from when the shell is told of another vault until
+ * it has changed: what is done to the old vault's notes would be done to the
+ * new one's. The `note` is the editor and what is above it, until the new
+ * vault has a note to show. The tree stays in reach then, since reading a
+ * vault too big to want open takes long, and its button is the way out.
+ *
+ * Nothing that may ask a question is to be waited for while the page is held,
+ * as it could not be answered.
+ */
+let held: "page" | "note" | null = null
+let holds: { what: "page" | "note" }[] = []
+
+/**
+ * Hold the page or the note until what this returns is called.
+ *
+ * Letting go of the page goes back to what was held before it: the note, when
+ * a folder is refused while another vault is still being read. A hold of the
+ * note ends all earlier ones, as it is for a vault opened in their place.
+ */
+function hold(what: "page" | "note"): () => void {
+  const mine = { what }
+  const set = (to: typeof holds) => {
+    holds = to
+    held = holds.at(-1)?.what ?? null
+    document.body.inert = held === "page"
+    for (const part of document.querySelectorAll<HTMLElement>("#tabs, #note-path, #app")) part.inert = held === "note"
+  }
+  set(what === "note" ? [mine] : [...holds, mine])
+  return () => set(holds.filter((other) => other !== mine))
+}
+
+// Ahead of every other listener, so registered as the module loads.
+window.addEventListener(
+  "keydown",
+  (event) => {
+    // Reloading harms nothing: all that was typed is saved before a hold.
+    if (!held || reloads(event)) return
+    // The tree's filter, and what its buttons open.
+    if (held === "note" && (askingSomething() || typingBesideNote())) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+  },
+  true,
+)
+
+/** Whether a key is one that reloads the page, hard or not. */
+const reloads = (event: KeyboardEvent) =>
+  event.key === "F5" || ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "r")
 
 /**
  * Write what is typed before another vault opens, and say whether it may.
@@ -1448,25 +1508,39 @@ async function savedForSwitching(): Promise<boolean> {
  */
 async function openVault(root: string, said: string) {
   await flushSave()
-  leaveVault()
-  vaultRoot = root
-  setStorageNamespace(root)
-  reloadSidebarState()
-  knownLinks = {}
-  knownTags = {}
-  loadedNote = null
-  states.clear()
-  unsaved.clear()
-  tabs = []
-  pinned = []
+  const release = hold("note")
+  try {
+    leaveVault()
+    // A note of the old vault still being read is not to be shown in this one.
+    opens++
+    vaultRoot = root
+    setStorageNamespace(root)
+    reloadSidebarState()
+    knownLinks = {}
+    knownTags = {}
+    loadedNote = null
+    states.clear()
+    unsaved.clear()
+    tabs = []
+    pinned = []
+    knownNotes = []
+    knownFolders = []
+    drawSidebar()
 
-  await refreshIndex()
-  const next = knownNotes.includes(currentNote) ? currentNote : startupNote()
-  await restartHistory(next)
-  const arrived = shown(next)
-  openNote(next)
-  await arrived
-  if (loadedNote === next) status(said)
+    await refreshIndex()
+    // Yet another vault was opened, rather than wait for this one.
+    if (vaultRoot !== root) return
+    const next = knownNotes.includes(currentNote) ? currentNote : startupNote()
+    await restartHistory(next)
+    const arrived = shown(next)
+    noteArriving = release
+    openNote(next)
+    await arrived
+    if (loadedNote === next) status(said)
+  } finally {
+    if (noteArriving === release) noteArriving = null
+    release()
+  }
 }
 
 // The latest read of the index, settled once it is in `knownNotes`.
@@ -1482,7 +1556,10 @@ async function readIndex() {
   // The notes and the folders come from one walk of the vault: on a phone's
   // storage a walk takes seconds, and this runs after every save.
   const tabsBefore = new Set(tabs)
+  const root = vaultRoot
   const index = await listIndex()
+  // A big vault can be left before it has been read.
+  if (root !== vaultRoot) return
   view.dispatch({ effects: setNoteIndex.of(index.notes) })
   knownNotes = view.state.field(noteIndexField)
   knownFolders = index.folders
@@ -1514,6 +1591,7 @@ async function readIndex() {
   void trackLinkRead(
     loadLinks(knownNotes)
       .then(({ links, tags }) => {
+        if (root !== vaultRoot) return
         knownLinks = keepNewer(links, knownLinks, readSince)
         knownTags = keepNewer(tags, knownTags, readSince)
         drawSidebar()
@@ -2089,10 +2167,7 @@ async function main() {
   window.addEventListener(
     "keydown",
     (event) => {
-      const reloadKey =
-        event.key === "F5" ||
-        ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "r")
-      if (!reloadKey) return
+      if (!reloads(event)) return
       event.preventDefault()
       event.stopPropagation()
       if (event.repeat) return

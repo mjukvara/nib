@@ -7,6 +7,9 @@ line along.
 
 ## 2026-12-17
 
+- While another vault opens, the note takes no typing until one of the new
+  vault is shown, and the status line says what is being opened. What was typed
+  in that moment could end up in the new vault, or be lost.
 - On Android, what could not be saved, or was typed just before, is no longer
   lost or asked about when the notes move to `/sdcard/nib/notes`. nib saves it
   first, and the notes stay where they are until it can.

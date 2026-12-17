@@ -2987,7 +2987,10 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
         root: "/one",
         error: "",
         clash: false,
+        pick: "/two",
         typing: false,
+        // What the shell is asked for is answered once this settles.
+        held: {} as Record<string, Promise<void> | undefined>,
         vaults: {
           "/one": { "a.md": "one a", "b.md": "one b" },
           "/two": { "a.md": "two a" },
@@ -3013,10 +3016,11 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
         },
         "plugin:dialog|open": () => {
           picked()
-          return "/two"
+          return shell.pick
         },
         set_vault: ({ path }) => {
           shell.typing = !!document.activeElement?.closest(".cm-editor")
+          if (!shell.vaults[path]) throw `not a directory: ${path}`
           return (shell.root = path)
         },
       }
@@ -3026,7 +3030,11 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
           metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } },
           transformCallback: () => 0,
           convertFileSrc: (path: string) => path,
-          invoke: async (command: string, args: unknown) => answers[command]?.(args) ?? null,
+          invoke: async (command: string, args: unknown) => {
+            const answer = await answers[command]?.(args)
+            await shell.held[command]
+            return answer ?? null
+          },
         },
       })
     })
@@ -3138,6 +3146,146 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
     await app.waitForTimeout(800)
     const left = await shell()
     check(left.two === "two a", "with nothing of the old note written to it", JSON.stringify(left))
+
+    // Typed at while the vault changes, as by someone who clicks back into the
+    // note: once the shell has changed it, and once its notes are being read.
+    const hold = (command: string) =>
+      app.evaluate((command) => {
+        const { held } = (window as any).__shell
+        let release = () => {}
+        held[command] = new Promise<void>((resolve) => (release = resolve))
+        ;((window as any).__release ??= {})[command] = release
+      }, command)
+    /** Later calls are answered at once from here on; those waiting, on `release`. */
+    const holdNoMore = (command: string) =>
+      app.evaluate((command) => void delete (window as any).__shell.held[command], command)
+    const release = async (command: string) => {
+      await holdNoMore(command)
+      await app.evaluate((command) => (window as any).__release[command](), command)
+    }
+    const inNote = () => app.evaluate(() => (window as any).__view.hasFocus as boolean)
+    const typeAnyway = async () => {
+      const box = (await app.locator(".cm-line").first().boundingBox())!
+      await app.mouse.click(box.x + 20, box.y + box.height / 2)
+      await app.keyboard.type("lost")
+    }
+    for (const [command, when] of [
+      ["set_vault", "while the shell changes vaults"],
+      ["list_index", "while the new vault is read"],
+      ["read_note", "while the new vault's note is read"],
+    ]) {
+      await opened()
+      await hold(command)
+      await openOther()
+      await until(async () => (await shell()).root === "/two")
+      // Past the steps before the one held, which answer at once.
+      await app.waitForTimeout(200)
+      await typeAnyway()
+      const during = await text()
+      // Longer than a note waits before it saves itself.
+      await app.waitForTimeout(700)
+      const written = await shell()
+      await release(command)
+      await inOther()
+      check(
+        during === "one a" && written.one === "one a" && written.two === "two a" && (await text()) === "two a",
+        `the note takes no typing ${when}`,
+        `${during}, ${JSON.stringify(written)}`,
+      )
+      await until(inNote)
+      await app.keyboard.type("x")
+      check(
+        await until(async () => (await shell()).two.length === "two a".length + 1),
+        "and the new vault's note has the cursor and takes it after",
+        JSON.stringify(await shell()),
+      )
+    }
+
+    await opened()
+    await hold("set_vault")
+    await openOther()
+    await until(async () => (await shell()).root === "/two")
+    await app.keyboard.press("Control+n")
+    await app.waitForTimeout(200)
+    check((await app.locator(".nib-switcher-backdrop").count()) === 0, "nor does a shortcut open anything meanwhile")
+    await release("set_vault")
+    await inOther()
+
+    await opened()
+    await hold("read_note")
+    await hold("list_index")
+    await app.locator(".nib-tree-file", { hasText: "b" }).first().click()
+    await openOther()
+    await until(async () => (await shell()).root === "/two")
+    await release("read_note")
+    await app.waitForTimeout(200)
+    const late = await text()
+    await release("list_index")
+    await inOther()
+    check(late === "one a", "a note of the old vault that arrives late is not shown in the new one", late)
+
+    // A vault too big to wait for: back to the first before it has been read.
+    await opened()
+    await hold("list_index")
+    await openOther()
+    await until(async () => (await shell()).root === "/two")
+    await holdNoMore("list_index")
+    await app.evaluate(() => void ((window as any).__shell.pick = "/one"))
+    await openOther()
+    const back = await until(async () => (await said()) === "vault is now /one")
+    await release("list_index")
+    await app.waitForTimeout(200)
+    const rows = await app.locator(".nib-tree-file").allInnerTexts()
+    check(
+      back && (await text()) === "one a" && rows.length === 2 && (await said()) === "vault is now /one",
+      "a vault still being read can be left for another, and changes nothing when it has been",
+      `${await text()}, ${rows.join(" ")}, ${await said()}`,
+    )
+    await until(inNote)
+    await app.keyboard.type("x")
+    check(
+      await until(async () => (await shell()).one.length === "one a".length + 1),
+      "which can be typed in",
+      JSON.stringify(await shell()),
+    )
+
+    // Refused a third vault while the second is being read: the note showing is
+    // still the first's, so it is not to be let go of yet.
+    await opened()
+    await hold("list_index")
+    await openOther()
+    await until(async () => (await shell()).root === "/two")
+    await app.evaluate(() => void ((window as any).__shell.pick = "/gone"))
+    await openOther()
+    const refused = await until(async () => (await said()).includes("not a directory"))
+    await typeAnyway()
+    const meanwhile = await text()
+    await release("list_index")
+    await inOther()
+    check(
+      refused && meanwhile === "one a" && (await text()) === "two a",
+      "a folder refused while a vault is read does not let the old note be typed in",
+      `${meanwhile}, ${await text()}`,
+    )
+    await until(inNote)
+    await app.keyboard.type("x")
+    check(
+      await until(async () => (await shell()).two.length === "two a".length + 1),
+      "and the note of the vault that was read can be",
+      JSON.stringify(await shell()),
+    )
+
+    await opened()
+    await app.evaluate(() => void ((window as any).__shell.pick = "/gone"))
+    await openOther()
+    await until(async () => (await said()).includes("not a directory"))
+    await until(inNote)
+    await app.keyboard.type("x")
+    check(
+      await until(async () => (await shell()).one.length === "one a".length + 1),
+      "a vault that cannot be opened leaves the old one to be typed in",
+      JSON.stringify(await shell()),
+    )
   } finally {
     await context.close()
   }
