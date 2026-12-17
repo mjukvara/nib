@@ -7,6 +7,11 @@ line along.
 
 ## 2026-12-17
 
+- Closing the desktop app saves what you just typed first. What was typed in
+  the last half second, or while a save was still under way, was lost. If the
+  save fails, the window stays open and says so; closing it again a few seconds
+  later closes it anyway.
+
 - The list of tags you get while typing one comes up also far down a long note
   just opened, or on a slow machine, such as a phone. It stayed away until the
   next letter, and one already showing could close.

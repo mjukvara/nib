@@ -2821,6 +2821,152 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
   }
 }
 
+// The app's window closes once what was typed is written. The page has a
+// stand-in for the shell again: it asks the page to close, and each write
+// waits until the check answers it.
+{
+  const context = await browser.newContext({ viewport: { width: 900, height: 1000 } })
+  try {
+    const app = await context.newPage()
+    app.on("pageerror", (e) => pageErrors.push(`closing: ${e}`))
+    await app.addInitScript(() => {
+      const callbacks: ((event: unknown) => void)[] = []
+      const shell = {
+        closed: false,
+        disk: { "a.md": "start", "b.md": "other" } as Record<string, string>,
+        writes: [] as { text: string; answer: (error?: string) => void }[],
+        askToClose: () => {},
+      }
+      const answers: Record<string, (args: any) => unknown> = {
+        current_vault: () => "/one",
+        list_index: () => ({ notes: ["a.md", "b.md"], folders: [] }),
+        note_links: () => ({ links: {}, tags: {} }),
+        read_note: ({ path }) => ({ text: shell.disk[path], stamp: "1-1" }),
+        write_note: ({ path, text }) =>
+          new Promise((resolve, reject) => {
+            const answer = (error?: string) => {
+              if (error) return reject(error)
+              // The real shell is gone with its window, and the write with it.
+              if (!shell.closed) shell.disk[path] = text
+              resolve("1-1")
+            }
+            shell.writes.push({ text, answer })
+          }),
+        "plugin:event|listen": ({ event, handler }) => {
+          if (event === "tauri://close-requested") {
+            shell.askToClose = () => callbacks[handler]({ event, id: handler, payload: null })
+          }
+          return handler
+        },
+        "plugin:window|destroy": () => void (shell.closed = true),
+      }
+      Object.assign(window, {
+        __shell: shell,
+        __TAURI_INTERNALS__: {
+          metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } },
+          transformCallback: (callback: (event: unknown) => void) => callbacks.push(callback) - 1,
+          convertFileSrc: (path: string) => path,
+          invoke: async (command: string, args: unknown) => answers[command]?.(args) ?? null,
+        },
+      })
+    })
+    const { until } = waitsOn(app)
+    const shell = () =>
+      app.evaluate(() => {
+        const { closed, disk, writes } = (window as any).__shell
+        return { closed, disk: disk["a.md"], other: disk["b.md"], waiting: writes.length } as {
+          closed: boolean
+          disk: string
+          other: string
+          waiting: number
+        }
+      })
+    const askToClose = () => app.evaluate(() => void (window as any).__shell.askToClose())
+    /** Answer the write that has waited longest, once there is one. */
+    const answer = async (error?: string) => {
+      await until(async () => (await shell()).waiting > 0)
+      await app.evaluate((error) => (window as any).__shell.writes.shift()?.answer(error), error)
+    }
+    const said = () => app.locator("#status").innerText()
+    const opened = async () => {
+      await app.goto("about:blank")
+      await app.goto(`${APP_URL}#a.md`)
+      await until(async () => (await app.locator(".cm-content").innerText()).includes("start"))
+      await app.evaluate(() => {
+        const view = (window as any).__view
+        view.focus()
+        view.dispatch({ selection: { anchor: view.state.doc.length } })
+      })
+    }
+
+    await opened()
+    await app.keyboard.type(" one")
+    await askToClose()
+    await until(async () => (await shell()).waiting > 0)
+    check(!(await shell()).closed, "closing the app's window right after typing waits for the save")
+    await app.keyboard.type(" two")
+    await answer()
+    await answer()
+    check(await until(async () => (await shell()).closed), "and closes it once that is written")
+    check((await shell()).disk === "start one two", "with what was typed meanwhile", (await shell()).disk)
+
+    await opened()
+    await askToClose()
+    check(await until(async () => (await shell()).closed), "with nothing typed the window closes at once")
+
+    await opened()
+    await app.keyboard.type(" one")
+    await askToClose()
+    await answer("disk full")
+    check(
+      await until(async () => (await said()).startsWith("not closed")),
+      "a save that fails keeps the window open, and the status line says so",
+      await said(),
+    )
+    check(!(await shell()).closed, "so the text is not lost with it")
+    await app.keyboard.type(" two")
+    await askToClose()
+    await answer()
+    check(
+      (await until(async () => (await shell()).closed)) && (await shell()).disk === "start one two",
+      "and it closes after a later save that works",
+      JSON.stringify(await shell()),
+    )
+
+    await opened()
+    await app.keyboard.type(" one")
+    await answer("disk full")
+    await until(async () => (await said()).includes("disk full"))
+    await askToClose()
+    await answer("still full")
+    check(
+      await until(async () => (await said()).includes("still full")),
+      "closing tries a save that failed once more, and stays if it fails again",
+      await said(),
+    )
+    await app.evaluate(() => void (location.hash = "b.md"))
+    await until(async () => (await app.locator(".cm-content").innerText()).includes("other"))
+    await app.evaluate(() => {
+      const view = (window as any).__view
+      view.focus()
+      view.dispatch({ selection: { anchor: view.state.doc.length } })
+    })
+    await app.keyboard.type(" two")
+    await answer()
+    await until(async () => (await shell()).other === "other two")
+    await askToClose()
+    await answer()
+    const left = (await until(async () => (await shell()).closed)) && (await shell())
+    check(
+      left && left.disk === "start one" && left.other === "other two",
+      "a save that failed in another note is not forgotten for one that worked since",
+      JSON.stringify(await shell()),
+    )
+  } finally {
+    await context.close()
+  }
+}
+
 // After an update, the entries the changelog gained since the last start are
 // shown once, and never again once the box says so. The first start shows
 // nothing. Its own context, so its storage starts empty.

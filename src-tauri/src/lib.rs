@@ -751,6 +751,34 @@ fn percent_decode(text: &str) -> Option<String> {
     String::from_utf8(bytes).ok()
 }
 
+/// When the window was first asked to close, while it has not.
+///
+/// Tauri leaves the closing to the page once the page listens for it, so that
+/// it can save first. A page that has frozen, or waits on a disk that does
+/// not answer, would then keep the window for good, so asking again closes it
+/// whatever the page is doing.
+#[derive(Default)]
+struct Closing(Option<Instant>);
+
+/// Sooner than this, a second request is the same one: a double click.
+const SAME_REQUEST: Duration = Duration::from_secs(2);
+/// Later than this, it is a new one, and the page gets to save again.
+const NEW_REQUEST: Duration = Duration::from_secs(15);
+
+impl Closing {
+    /// Take a request to close, and say whether to stop waiting for the page.
+    fn insisted(&mut self, now: Instant) -> bool {
+        match self.0.map(|first| now.duration_since(first)) {
+            Some(waited) if waited < SAME_REQUEST => false,
+            Some(waited) if waited < NEW_REQUEST => true,
+            _ => {
+                self.0 = Some(now);
+                false
+            }
+        }
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -758,7 +786,17 @@ pub fn run() {
     // desktop does it with `open_url`, without the plugin's dependencies.
     #[cfg(target_os = "android")]
     let builder = builder.plugin(tauri_plugin_opener::init());
+    let closing = Mutex::new(Closing::default());
     builder
+        .on_window_event(move |window, event| {
+            if !matches!(event, tauri::WindowEvent::CloseRequested { .. }) {
+                return;
+            }
+            let mut closing = closing.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+            if closing.insisted(Instant::now()) {
+                let _ = window.destroy();
+            }
+        })
         // The directory picker for choosing a vault.
         .plugin(tauri_plugin_dialog::init())
         .register_asynchronous_uri_scheme_protocol("vault", |context, request, responder| {
@@ -843,6 +881,18 @@ mod tests {
         for bad in ["%", "%2", "%zz.png", "%FF.png"] {
             assert_eq!(percent_decode(bad), None, "should have refused {bad:?}");
         }
+    }
+
+    #[test]
+    fn asking_again_closes_the_window_whatever_the_page_does() {
+        let start = Instant::now();
+        let after = |secs| start + Duration::from_secs(secs);
+        let mut closing = Closing::default();
+        assert!(!closing.insisted(start), "the first request is the page's to answer");
+        assert!(!closing.insisted(after(1)), "a double click is one request");
+        assert!(closing.insisted(after(3)), "asked again with no answer");
+        assert!(!closing.insisted(after(60)), "much later, the page gets to save again");
+        assert!(closing.insisted(after(63)));
     }
 
     #[test]

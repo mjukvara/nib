@@ -402,6 +402,21 @@ export async function nameWindow(title: string): Promise<void> {
 }
 
 /**
+ * Ask `ready` before the window closes, and leave it open on a no.
+ *
+ * The desktop app only. The shell ends as soon as its window is gone, and
+ * takes a save that has not reached the disk with it. Once this listens, the
+ * window closes only when told to from here, or when asked a second time
+ * while there is still no answer: see `Closing` in the shell.
+ */
+export async function beforeClosing(ready: () => Promise<boolean>): Promise<void> {
+  if (!desktop || android) return
+  await getCurrentWindow().onCloseRequested(async (event) => {
+    if (!(await ready())) event.preventDefault()
+  })
+}
+
+/**
  * Zoom the window's page, where the window is ours to zoom.
  *
  * Only the desktop app: a browser zooms with these keys itself, and a phone

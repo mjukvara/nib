@@ -155,3 +155,9 @@ A note is saved on its own half a second after typing stops. `Mod-R` or
 there is one. A reload from a browser's own button cannot wait: the save is
 sent as the page goes, up to the 64 kB a browser lets through, and a clash
 then goes unasked.
+
+Closing the app's window saves first too, with another try at any save that
+failed before, and the window goes once that is done. If a save fails, it stays
+open and the status line says why. Asking it to close again, 2 to 15 seconds
+after the first time, closes it without waiting any longer, and what was not
+saved by then is lost.

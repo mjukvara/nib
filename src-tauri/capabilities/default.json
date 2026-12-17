@@ -13,6 +13,10 @@
       "comment": "The window is named after the note showing. core:default carries the getter but not this."
     },
     {
+      "identifier": "core:window:allow-destroy",
+      "comment": "The page closes the window itself, once what was typed is saved."
+    },
+    {
       "identifier": "core:webview:allow-set-webview-zoom",
       "comment": "Mod-+, Mod-- and Mod-0 zoom the page, which core:default leaves out."
     }

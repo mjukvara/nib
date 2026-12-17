@@ -66,6 +66,7 @@ import { pickVault } from "./vaultPicker"
 import {
   adoptSharedVault,
   android,
+  beforeClosing,
   chooseVault,
   Conflict,
   currentVault,
@@ -130,6 +131,14 @@ let saving: string | null = null
  * through a slow save does ask for the next one early.
  */
 let writing: Promise<void> = Promise.resolve()
+/**
+ * What did not reach the disk, by note, until a later save of the note does.
+ *
+ * `expected` is what that write took the note on disk to look like. Opening
+ * the note again moves its stamp on, and trying again with that one would
+ * write over a change made elsewhere without asking.
+ */
+const unsaved = new Map<string, { text: string; expected: string | null; error: string }>()
 
 function flushSave(): Promise<void> {
   clearTimeout(saveTimer)
@@ -145,11 +154,12 @@ function flushSave(): Promise<void> {
   return writing
 }
 
-async function write(job: { note: string; text: string }) {
+async function write(job: { note: string; text: string }, expected = stamps.get(job.note) ?? null) {
   saving = job.note
   try {
-    const stamp = await saveNote(job.note, job.text, stamps.get(job.note) ?? null)
+    const stamp = await saveNote(job.note, job.text, expected)
     stamps.set(job.note, stamp)
+    unsaved.delete(job.note)
     showEdited()
     status(`saved ${new Date().toLocaleTimeString()}`)
     // A save can be the moment a note starts existing, and links to it stay
@@ -157,10 +167,44 @@ async function write(job: { note: string; text: string }) {
     if (!knownNotes.includes(job.note)) void refreshIndex()
   } catch (err) {
     if (err instanceof Conflict) await resolveConflict(job.note, job.text)
-    else status(String(err), "error")
+    else saveFailed(job.note, job.text, expected, err)
   } finally {
     if (saving === job.note) saving = null
   }
+}
+
+function saveFailed(note: string, text: string, expected: string | null, err: unknown) {
+  unsaved.set(note, { text, expected, error: String(err) })
+  status(String(err), "error")
+}
+
+/**
+ * Write what is typed before the window closes, and say whether it may.
+ *
+ * What is typed while a slow save is under way goes too, and what an earlier
+ * save failed to write is tried once more, in whichever note it was. If any
+ * of it still fails the window stays, since the text is nowhere but in it.
+ */
+async function savedForClosing(): Promise<boolean> {
+  if (pending || saving || unsaved.size) status("saving before closing…", "pending")
+  for (const [note, failed] of unsaved) {
+    // In turn with other writes, and not where newer text of the note is to
+    // be written, or was by then.
+    writing = writing.then(() =>
+      unsaved.get(note) === failed && pending?.note !== note
+        ? write({ note, text: failed.text }, failed.expected)
+        : undefined,
+    )
+  }
+  do {
+    await flushSave()
+    await writing
+  } while (pending)
+  for (const [note, { error }] of unsaved) {
+    status(`not closed, as ${note} could not be saved: ${error}`, "error")
+    return false
+  }
+  return true
 }
 
 /**
@@ -182,6 +226,7 @@ async function resolveConflict(note: string, text: string) {
   try {
     if (answer === "first") {
       stamps.set(note, await saveNote(note, text))
+      unsaved.delete(note)
       showEdited()
       status(`kept your ${note}`)
       // The dialog took the focus; typing should carry on where it left off.
@@ -191,6 +236,7 @@ async function resolveConflict(note: string, text: string) {
 
     const fresh = await loadNote(note)
     stamps.set(note, fresh.stamp)
+    unsaved.delete(note)
     showEdited()
     // Typed while the write that clashed was under way: part of what was just
     // given up, and no longer stopped by the stamp.
@@ -207,7 +253,7 @@ async function resolveConflict(note: string, text: string) {
     status(`loaded ${note} from disk`)
     view.focus()
   } catch (err) {
-    status(String(err), "error")
+    saveFailed(note, text, stamps.get(note) ?? null, err)
   }
 }
 
@@ -333,6 +379,9 @@ function followRename(from: string, to: string) {
   if (held) states.set(to, held)
   stamps.delete(from)
   stamps.set(to, null)
+  const failed = unsaved.get(from)
+  unsaved.delete(from)
+  if (failed) unsaved.set(to, failed)
   tabs = tabs.map((tab) => (tab === from ? to : tab))
   pinned = pinned.map((tab) => (tab === from ? to : tab))
 
@@ -1122,6 +1171,7 @@ async function removeFolder(path: string) {
   for (const note of held) {
     states.delete(note)
     stamps.delete(note)
+    unsaved.delete(note)
   }
   const index = tabs.findIndex((tab) => held.includes(tab))
   tabs = tabs.filter((tab) => !held.includes(tab))
@@ -1202,6 +1252,7 @@ async function removeNotes(paths: string[]) {
     await flushSave()
     for (const path of paths) {
       await deleteNote(path)
+      unsaved.delete(path)
       gone.push(path)
     }
   } catch (err) {
@@ -1375,6 +1426,7 @@ async function openVault(root: string) {
   knownTags = {}
   loadedNote = null
   states.clear()
+  unsaved.clear()
   tabs = []
   pinned = []
 
@@ -1994,6 +2046,9 @@ async function main() {
       pending = null
     }
   })
+  // The app's window closing is not left to `beforeunload`: the shell ends
+  // with its window, and takes a save handed over then with it.
+  void beforeClosing(savedForClosing)
   // Reloading by the keys waits for the note to be written first: up to
   // half a second of typing is still waiting on the save debounce, and a
   // reload that went ahead would drop it. In the capture phase and claimed
