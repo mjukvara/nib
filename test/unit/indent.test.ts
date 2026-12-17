@@ -4,6 +4,9 @@ import { EditorSelection, EditorState, Transaction, type TransactionSpec } from 
 import type { EditorView } from "@codemirror/view"
 import { continueListItem, deleteListMark, emptyItemOutdent, indentListItem } from "../../src/indent.ts"
 import { noteMarkdown } from "../../src/markdown.ts"
+import { holdClock } from "./clock.ts"
+
+holdClock()
 
 /**
  * Run a command on `doc` and give back the document it leaves.

@@ -10,6 +10,9 @@ import { noteIndexField, setNoteIndex } from "../../src/notes.ts"
 import { tagSyntax } from "../../src/tags.ts"
 import { ImageWidget } from "../../src/widgets.ts"
 import { wikiLink } from "../../src/wikilink.ts"
+import { holdClock } from "./clock.ts"
+
+holdClock()
 
 /**
  * The state for `doc`, parsed in full, as the editor sets it up.

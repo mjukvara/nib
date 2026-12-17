@@ -7,6 +7,9 @@ import { BOLD, CODE, ITALIC, STRIKE, toggleMark } from "../../src/format.ts"
 import { noteMarkdown } from "../../src/markdown.ts"
 import { tagSyntax } from "../../src/tags.ts"
 import { wikiLink } from "../../src/wikilink.ts"
+import { holdClock } from "./clock.ts"
+
+holdClock()
 
 /** Parsing a new state stops about 3000 characters in, as in a long note just opened. */
 const above = "A line of ordinary text.\n\n".repeat(400)
