@@ -26,6 +26,9 @@ import {
   waitsOn,
   openSwitcher,
   cursorOf,
+  coloursOf,
+  contrast,
+  textContrast,
   watchMarks,
   diskHolds,
   until,
@@ -1985,6 +1988,44 @@ const findShut = () => until(async () => (await page.locator(".nib-find").count(
   const first = (await page.locator(".nib-find-count").textContent()) ?? ""
   check(/^1 of \d+/.test(first), "the count says which match this is", first)
 
+  for (const scheme of ["dark", "light"] as const) {
+    await page.emulateMedia({ colorScheme: scheme })
+    const [note] = await coloursOf("body")
+    const [bar] = await coloursOf(".cm-panels")
+    const shown = {
+      bar: contrast(bar!.background, note!.background),
+      field: await textContrast(".nib-find-field"),
+      count: await textContrast(".nib-find-count"),
+      buttons: await textContrast(".nib-find-button"),
+    }
+    check(
+      shown.bar === 1 && shown.field >= 4.5 && shown.count >= 4.5 && shown.buttons >= 4.5,
+      `the find bar has the note's background in ${scheme} mode, and can be read`,
+      JSON.stringify(shown),
+    )
+    const [match] = await coloursOf(".cm-searchMatch:not(.cm-searchMatch-selected)")
+    const [current] = await coloursOf(".cm-searchMatch-selected")
+    const selection = await page.evaluate(() =>
+      getComputedStyle(document.documentElement)
+        .getPropertyValue("--selection")
+        .match(/[0-9a-f]{2}/gi)!
+        .map((pair) => parseInt(pair, 16)),
+    )
+    const matches = {
+      match: match!.background,
+      current: current!.background,
+      selection,
+    }
+    check(
+      String(current!.background) === String(selection) &&
+        contrast(current!.background, match!.background) > 1.1 &&
+        contrast(match!.background, note!.background) > 1.1,
+      `the matches are in the selection's colour in ${scheme} mode, the one it is on the stronger`,
+      JSON.stringify(matches),
+    )
+  }
+  await page.emulateMedia({ colorScheme: null })
+
   const selectedAt = () =>
     page.evaluate(() => (window as any).__view.state.selection.main.from as number)
   const wasAt = await selectedAt()
@@ -2962,36 +3003,17 @@ try {
    * lowest of the rows not picked and of their details, and the picked row's.
    * `pickedRow` is that of the picked row's background with the others'.
    */
-  const listContrast = () =>
-    page.evaluate(() => {
-      const luminance = (rgb: string) => {
-        const [r, g, b] = rgb.match(/\d+/g)!.slice(0, 3).map((n) => {
-          const c = Number(n) / 255
-          return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
-        })
-        return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
-      }
-      const ratio = (a: string, b: string) => {
-        const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p)
-        return Math.round(((x! + 0.05) / (y! + 0.05)) * 100) / 100
-      }
-      const behind = (el: Element): string => {
-        const { backgroundColor } = getComputedStyle(el)
-        return backgroundColor === "rgba(0, 0, 0, 0)" && el.parentElement ? behind(el.parentElement) : backgroundColor
-      }
-      // Nothing found is no contrast, not a pass.
-      const lowest = (selector: string) => {
-        const found = [...document.querySelectorAll(`.cm-tooltip-autocomplete ${selector}`)]
-        return found.length ? Math.min(...found.map((el) => ratio(getComputedStyle(el).color, behind(el)))) : 0
-      }
-      const list = document.querySelector(".cm-tooltip-autocomplete")!
-      return {
-        rows: lowest("li:not([aria-selected]) .cm-completionLabel"),
-        details: lowest("li:not([aria-selected]) .cm-completionDetail"),
-        picked: lowest("li[aria-selected] span"),
-        pickedRow: ratio(behind(list.querySelector("li[aria-selected]")!), behind(list)),
-      }
-    })
+  const listContrast = async () => {
+    const list = ".cm-tooltip-autocomplete"
+    const [picked] = await coloursOf(`${list} li[aria-selected]`)
+    const [others] = await coloursOf(list)
+    return {
+      rows: await textContrast(`${list} li:not([aria-selected]) .cm-completionLabel`),
+      details: await textContrast(`${list} li:not([aria-selected]) .cm-completionDetail`),
+      picked: await textContrast(`${list} li[aria-selected] span`),
+      pickedRow: contrast(picked!.background, others!.background),
+    }
+  }
   /** Put `text` on a line of its own at the end, then type `typed` after it. */
   const typeAtEnd = async (text: string, typed: string) => {
     await page.evaluate((text) => {

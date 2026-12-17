@@ -7,6 +7,10 @@ line along.
 
 ## 2026-12-17
 
+- Find in the note can be read in dark mode: its bar was near white, with light
+  text in it. In both modes the bar is the note's own colour now, its count and
+  buttons stand out more, and matches are in the selection's blue, not yellow
+  and orange.
 - While another vault opens, the note takes no typing until one of the new
   vault is shown, and the status line says what is being opened. What was typed
   in that moment could end up in the new vault, or be lost.

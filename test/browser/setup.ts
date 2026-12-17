@@ -364,6 +364,49 @@ export const activeTitle = () =>
   page.evaluate(() => document.querySelector(".nib-tab.is-active .nib-tab-label")?.getAttribute("title"))
 /** The text of the first element `selector` finds, without waiting for one. */
 export const textOf = (selector: string) => page.evaluate((s) => document.querySelector(s)?.textContent, selector)
+type Rgb = [number, number, number]
+
+/**
+ * The colour of the text of everything `selector` finds, and of what is
+ * painted behind it, with see-through backgrounds laid over those below.
+ */
+export const coloursOf = (selector: string) =>
+  page.evaluate((selector) => {
+    const canvas = new OffscreenCanvas(1, 1).getContext("2d", { willReadFrequently: true })!
+    const laid = (colours: string[]) => {
+      for (const colour of ["white", ...colours]) {
+        canvas.fillStyle = colour
+        canvas.fillRect(0, 0, 1, 1)
+      }
+      return [...canvas.getImageData(0, 0, 1, 1).data].slice(0, 3) as [number, number, number]
+    }
+    const behind = (el: Element | null): string[] =>
+      el ? [...behind(el.parentElement), getComputedStyle(el).backgroundColor] : []
+    return [...document.querySelectorAll(selector)].map((el) => {
+      const under = behind(el)
+      return { text: laid([...under, getComputedStyle(el).color]), background: laid(under) }
+    })
+  }, selector)
+
+/** The contrast of two colours as WCAG counts it, from 1 to 21. */
+export const contrast = (a: Rgb, b: Rgb) => {
+  const luminance = (rgb: Rgb) => {
+    const [r, g, b] = rgb.map((n) => {
+      const c = n / 255
+      return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4
+    })
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!
+  }
+  const [x, y] = [luminance(a), luminance(b)].sort((p, q) => q - p)
+  return Math.round(((x! + 0.05) / (y! + 0.05)) * 100) / 100
+}
+
+/** The lowest contrast of text with what is behind it. Nothing found is no contrast, not a pass. */
+export const textContrast = async (selector: string) => {
+  const found = await coloursOf(selector)
+  return found.length ? Math.min(...found.map(({ text, background }) => contrast(text, background))) : 0
+}
+
 /** The notes the sidebar shows, those linking to the open one included. */
 export const treeFiles = () => page.locator(".nib-tree-file").allTextContents()
 

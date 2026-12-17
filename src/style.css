@@ -1256,9 +1256,10 @@ body.nib-with-sidebar #tabs { left: var(--sidebar-width); padding-left: 0.35rem;
 /* --- find in the note ---------------------------------------------------- */
 
 /* CodeMirror draws the panel; everything it looks like is here. Its own
-   theme is a grey bar with a blue border, which belongs to a different
-   application. */
-.cm-panels {
+   theme is a near-white bar in either mode, as it is never told the page is
+   dark, which nib's light text cannot be read on. Inside `.cm-editor` so it
+   outranks that theme. */
+.cm-editor .cm-panels {
   background: var(--bg);
   color: var(--fg);
   border: 0;
@@ -1309,7 +1310,7 @@ body.nib-with-sidebar #tabs { left: var(--sidebar-width); padding-left: 0.35rem;
 .nib-find-count {
   flex: none;
   font-size: 12px;
-  color: var(--muted);
+  color: var(--tree-dir);
   /* The number changes with every keystroke, and a count that resized the
      field it sits beside would shift the buttons under the pointer. */
   min-width: 5.5rem;
@@ -1320,7 +1321,7 @@ body.nib-with-sidebar #tabs { left: var(--sidebar-width); padding-left: 0.35rem;
   flex: none;
   border: 0;
   background: none;
-  color: var(--muted);
+  color: var(--tree-dir);
   font: inherit;
   font-size: 15px;
   line-height: 1;
@@ -1359,7 +1360,7 @@ body.nib-with-sidebar #tabs { left: var(--sidebar-width); padding-left: 0.35rem;
   }
   /* A tap leaves `:hover` on what was tapped, so a pressed look that
      stays would stay after the thumb has gone. The press shows instead. */
-  .nib-find-button:hover { background: none; color: var(--muted); }
+  .nib-find-button:hover { background: none; color: var(--tree-dir); }
   .nib-find-button:active { background: var(--code-bg); color: var(--fg); }
   .nib-find-toggle { font-size: 17px; width: 2.6rem; }
   .nib-replace-row .nib-find-button { font-size: 15px; }
@@ -1367,9 +1368,10 @@ body.nib-with-sidebar #tabs { left: var(--sidebar-width); padding-left: 0.35rem;
 
 /* Every match, and the one the cursor is on. The selection colour is what
    the note already uses for text that has been picked out, so the match
-   under the cursor wears it and the rest are a wash of the same hue. */
-.cm-searchMatch { background: color-mix(in srgb, var(--selection) 40%, transparent); }
-.cm-searchMatch-selected { background: var(--selection); }
+   under the cursor wears it and the rest are a wash of the same hue. Inside
+   `.cm-editor` so it outranks CodeMirror's yellow and orange. */
+.cm-editor .cm-searchMatch { background: color-mix(in srgb, var(--selection) 40%, transparent); }
+.cm-editor .cm-searchMatch-selected { background: var(--selection); }
 
 /* --- context menu and confirmation --------------------------------------- */
 
