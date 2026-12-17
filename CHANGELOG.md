@@ -15,6 +15,10 @@ line along.
   link, also far down a long note just opened, or on a slow machine. `Mod-B` in
   bold text put more asterisks in, and `Mod-Enter` added a line.
 
+- One Ctrl-X cuts one line with WebKitGTK 2.54 on a slow or busy machine too.
+  When nib took more than half a second over the first cut, the line after
+  went with it.
+
 ## 2026-12-16
 
 - On Android, notes written before nib was given all-files access move to

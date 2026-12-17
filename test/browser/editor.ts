@@ -948,12 +948,14 @@ try {
   )
 
   // WebKitGTK 2.54 fires `cut` twice for one Ctrl-X, and with nothing
-  // selected each one cuts a whole line. A second `cut` with no key press
-  // since is that, so it cuts nothing; a second press cuts again. On the
-  // phone, Cut from the selection handles sends no press, so a `cut` well
-  // after the last one still cuts.
-  const cutTwice = async (presses: number, wait = 0) => {
-    await page.evaluate(() => {
+  // selected each one cuts a whole line. A second `cut` with no press since
+  // the shortcut is that, however late a slow machine gets to it, so it cuts
+  // nothing; a second press cuts again. On the phone, Cut from the selection
+  // handles sends no press, so there a `cut` well after the last one still
+  // cuts.
+  const PAST_THE_LIMIT = 600
+  const linesToCut = () =>
+    page.evaluate(() => {
       const view = (window as any).__view
       view.dispatch({
         changes: { from: 0, to: view.state.doc.length, insert: "one\n\ntwo\nthree\nfour" },
@@ -961,23 +963,45 @@ try {
       })
       view.focus()
     })
-    for (let i = 0; i < presses; i++) await page.keyboard.press("Control+x")
-    if (wait) await page.waitForTimeout(wait)
-    await page.evaluate(() => {
+  /** Fire `cut` this many times at once, with no press, and say what is left. */
+  const fireCuts = (times: number) =>
+    page.evaluate((times) => {
       const view = (window as any).__view
-      view.contentDOM.dispatchEvent(
-        new ClipboardEvent("cut", { clipboardData: new DataTransfer(), bubbles: true, cancelable: true }),
-      )
-    })
-    // Both cuts are handled before the key press, or `dispatchEvent`, returns.
-    return page.evaluate(() => (window as any).__view.state.doc.toString())
-  }
-  const once = await cutTwice(1)
-  check(once === "one\ntwo\nthree\nfour", "one Ctrl-X fired as two cuts cuts one line", JSON.stringify(once))
-  const twice = await cutTwice(2)
+      for (let i = 0; i < times; i++)
+        view.contentDOM.dispatchEvent(
+          new ClipboardEvent("cut", { clipboardData: new DataTransfer(), bubbles: true, cancelable: true }),
+        )
+      return view.state.doc.toString()
+    }, times)
+  await linesToCut()
+  await page.keyboard.press("Control+x")
+  await page.waitForTimeout(PAST_THE_LIMIT)
+  const once = await fireCuts(1)
+  check(once === "one\ntwo\nthree\nfour", "one Ctrl-X fired as two cuts cuts one line, also when the second is late", JSON.stringify(once))
+  await linesToCut()
+  await page.keyboard.press("Control+x")
+  await page.keyboard.press("Control+x")
+  const twice = await fireCuts(1)
   check(twice === "one\nthree\nfour", "two Ctrl-X presses cut two lines", JSON.stringify(twice))
-  const later = await cutTwice(1, 600)
-  check(later === "one\nthree\nfour", "a cut half a second after the last one still cuts", JSON.stringify(later))
+  await linesToCut()
+  await page.evaluate(() => window.dispatchEvent(new Event("touchstart")))
+  const touched = await fireCuts(2)
+  check(touched === "one\ntwo\nthree\nfour", "two cuts at once after a touch cut one line", JSON.stringify(touched))
+  await page.waitForTimeout(PAST_THE_LIMIT)
+  const later = await fireCuts(1)
+  check(later === "one\nthree\nfour", "a cut half a second after the last one still cuts, with no press between", JSON.stringify(later))
+  // Shift-Delete is a shortcut that cuts. Shift with another key only types.
+  const cutsAfterShiftAnd = async (key: string) => {
+    await linesToCut()
+    await page.evaluate((key) => window.dispatchEvent(new KeyboardEvent("keydown", { key, shiftKey: true })), key)
+    await fireCuts(1)
+    await page.waitForTimeout(PAST_THE_LIMIT)
+    return fireCuts(1)
+  }
+  const shiftDelete = await cutsAfterShiftAnd("Delete")
+  check(shiftDelete === "one\ntwo\nthree\nfour", "a late second cut after Shift-Delete cuts nothing", JSON.stringify(shiftDelete))
+  const capital = await cutsAfterShiftAnd("A")
+  check(capital === "one\nthree\nfour", "a later cut after a typed capital still cuts", JSON.stringify(capital))
 
   await settled() // before cleanup
 
