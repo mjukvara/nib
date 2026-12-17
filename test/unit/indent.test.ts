@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { ensureSyntaxTree, syntaxTree } from "@codemirror/language"
 import { EditorSelection, EditorState, Transaction, type TransactionSpec } from "@codemirror/state"
 import type { EditorView } from "@codemirror/view"
 import { continueListItem, deleteListMark, emptyItemOutdent, indentListItem } from "../../src/indent.ts"
@@ -217,4 +218,28 @@ test("leaving a list is only for an empty item with the cursor at its end", () =
   expect(run(emptyItemOutdent.run, "- a|").handled).toBe(false)
   expect(run(emptyItemOutdent.run, "-| ").handled).toBe(false)
   expect(run(emptyItemOutdent.run, "<- >").handled).toBe(false)
+})
+
+test("Enter and Backspace see a mark that only the list of tags had the note parsed to", () => {
+  const above = "A line of ordinary text.\n\n".repeat(400)
+  for (const [key, end, after] of [
+    [continueListItem, "- #milk", "- #milk\n- "],
+    [deleteListMark, "- ", ""],
+  ] as const) {
+    const text = above + end
+    let state = EditorState.create({ doc: text, selection: EditorSelection.cursor(text.length), extensions: [noteMarkdown()] })
+    // As `completeTag` does: the parser gets there, and the state keeps its old tree.
+    ensureSyntaxTree(state, text.length, 5000)
+    expect(syntaxTree(state).length).toBeLessThan(text.length)
+    const view = {
+      get state() {
+        return state
+      },
+      dispatch(spec: TransactionSpec | Transaction) {
+        state = spec instanceof Transaction ? spec.state : state.update(spec).state
+      },
+    } as unknown as EditorView
+    key.run(view)
+    expect(state.sliceDoc(above.length)).toBe(after)
+  }
 })

@@ -1,8 +1,18 @@
-import { forceParsing } from "@codemirror/language"
+import { ensureSyntaxTree, forceParsing, syntaxTree, syntaxTreeAvailable } from "@codemirror/language"
+import type { EditorState } from "@codemirror/state"
 import type { EditorView } from "@codemirror/view"
 
 /** The longest a command waits for the note to be parsed, in milliseconds. */
 const PARSE_LIMIT = 1000
+
+/**
+ * Whether the tree `state` holds reaches `pos`.
+ *
+ * `syntaxTreeAvailable` alone says how far the parser got, which can be
+ * further: the list of tags moves it on without giving the state its tree.
+ */
+export const parsedTo = (state: EditorState, pos: number) =>
+  syntaxTreeAvailable(state, pos) && ensureSyntaxTree(state, pos) === syntaxTree(state)
 
 /** Whether the text around `pos`, up to the blank lines above and below it, has a match for `what`. */
 function paragraphHas(view: EditorView, pos: number, what: RegExp): boolean {

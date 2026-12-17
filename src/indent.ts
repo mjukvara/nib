@@ -1,7 +1,8 @@
 import { deleteMarkupBackward, insertNewlineContinueMarkupCommand } from "@codemirror/lang-markdown"
-import { forceParsing, syntaxTree, syntaxTreeAvailable } from "@codemirror/language"
+import { forceParsing, syntaxTree } from "@codemirror/language"
 import { ChangeSet, type ChangeSpec, type EditorState, type Line, type Transaction } from "@codemirror/state"
 import { EditorView } from "@codemirror/view"
+import { parsedTo } from "./parse"
 
 /**
  * Tab indents, and on a list item it nests the item.
@@ -314,7 +315,7 @@ function inNumberedList(state: EditorState): boolean {
 function parseAroundCursor(view: EditorView) {
   const { state } = view
   const line = state.doc.lineAt(state.selection.main.head)
-  if (syntaxTreeAvailable(state, line.to) || !CONTINUES.test(line.text)) return
+  if (parsedTo(state, line.to) || !CONTINUES.test(line.text)) return
   const started = performance.now()
   if (!forceParsing(view, line.to, PARSE_LIMIT) || !inNumberedList(view.state)) return
   const left = PARSE_LIMIT - (performance.now() - started)
@@ -365,7 +366,7 @@ function deleteMark(view: EditorView): boolean {
   const { state } = view
   const { head, empty } = state.selection.main
   const line = state.doc.lineAt(head)
-  if (empty && !syntaxTreeAvailable(state, line.to) && AFTER_MARKS.test(line.text.slice(0, head - line.from))) {
+  if (empty && !parsedTo(state, line.to) && AFTER_MARKS.test(line.text.slice(0, head - line.from))) {
     forceParsing(view, line.to, PARSE_LIMIT)
   }
   return deleteMarkupBackward(view)
