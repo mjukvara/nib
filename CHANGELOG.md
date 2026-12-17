@@ -11,6 +11,10 @@ line along.
   just opened, or on a slow machine, such as a phone. It stayed away until the
   next letter, and one already showing could close.
 
+- Bold, italic and the other marks come off again, and Mod-Enter follows a
+  link, also far down a long note just opened, or on a slow machine. `Mod-B` in
+  bold text put more asterisks in, and `Mod-Enter` added a line.
+
 ## 2026-12-16
 
 - On Android, notes written before nib was given all-files access move to

@@ -3,6 +3,7 @@ import { syntaxTree } from "@codemirror/language"
 import { EditorSelection, type EditorState, type SelectionRange } from "@codemirror/state"
 import type { Command } from "@codemirror/view"
 import type { SyntaxNode } from "@lezer/common"
+import { parseFor } from "./parse"
 
 /**
  * Inline marks, put on and taken off again.
@@ -18,20 +19,23 @@ import type { SyntaxNode } from "@lezer/common"
 export interface Mark {
   /** What it is written with, on both sides. */
   marker: string
+  /** Any character it can be written with: `__bold__` is bold too. */
+  written: RegExp
   /** The node the parser makes of it. */
   node: string
   /** What that node calls the marker children it is made of. */
   markNode: string
 }
 
-export const BOLD: Mark = { marker: "**", node: "StrongEmphasis", markNode: "EmphasisMark" }
-export const ITALIC: Mark = { marker: "*", node: "Emphasis", markNode: "EmphasisMark" }
+export const BOLD: Mark = { marker: "**", written: /[*_]/, node: "StrongEmphasis", markNode: "EmphasisMark" }
+export const ITALIC: Mark = { marker: "*", written: /[*_]/, node: "Emphasis", markNode: "EmphasisMark" }
 export const STRIKE: Mark = {
   marker: "~~",
+  written: /~/,
   node: "Strikethrough",
   markNode: "StrikethroughMark",
 }
-export const CODE: Mark = { marker: "`", node: "InlineCode", markNode: "CodeMark" }
+export const CODE: Mark = { marker: "`", written: /`/, node: "InlineCode", markNode: "CodeMark" }
 
 /** The marks a note can be given, by the name a button asks for them under. */
 export const MARKS = { bold: BOLD, italic: ITALIC, strike: STRIKE, code: CODE }
@@ -56,6 +60,11 @@ function enclosing(state: EditorState, mark: Mark, range: SelectionRange): Synta
  */
 export function toggleMark(mark: Mark): Command {
   return (view) => {
+    parseFor(
+      view,
+      view.state.selection.ranges.map((range) => range.from),
+      mark.written,
+    )
     const { state } = view
 
     const spec = state.changeByRange((range) => {

@@ -4,6 +4,7 @@ import { EditorView, keymap } from "@codemirror/view"
 import type { SyntaxNode } from "@lezer/common"
 import { resolveTarget, notesOf, targetPath, wikiTarget } from "./notes"
 import { refuseThisPaste } from "./middle"
+import { parseFor } from "./parse"
 import { touchesSelection } from "./reveal"
 import { tagName } from "./tags"
 
@@ -37,6 +38,9 @@ const MIDDLE = 1
  * is followed as a link is, to the notes that have it.
  */
 const LINK_NODES = new Set(["Tag", "WikiLink", "Link", "Autolink", "URL"])
+
+/** What every one of them is written with: a bracket, a tag's `#`, or an address's `://`, `www.` or `@`. */
+const LINK_WRITTEN = /[[<#@]|:\/\/|www\./i
 
 function linkAt(state: EditorState, pos: number): SyntaxNode | null {
   for (const side of [1, -1] as const) {
@@ -84,6 +88,7 @@ function follow(view: EditorView, link: SyntaxNode, newTab: boolean): boolean {
 }
 
 function followAt(view: EditorView, pos: number, newTab: boolean): boolean {
+  parseFor(view, [pos], LINK_WRITTEN)
   const link = linkAt(view.state, pos)
   if (!link) return false
   return follow(view, link, newTab)

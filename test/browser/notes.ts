@@ -3153,7 +3153,64 @@ try {
     }
   } finally {
     await clear().catch(() => {})
+    // Removed with a save still to come, it would stand in the way of the next note.
+    await settled()
     for (const file of files) if (existsSync(file)) unlinkSync(file)
+  }
+}
+
+// Bold and Mod-Enter on a link go by the syntax tree, which in a long note
+// just opened does not reach the cursor yet. The text and the key go in
+// together, so that the parser gets no time in between, and the clock jumps
+// while the text does, so that a fast machine does not get there either.
+{
+  const LONG = "browser-check-unparsed"
+  const file = `${VAULT}/${LONG}.md`
+  try {
+    writeFileSync(file, "Short for now.\n")
+    await goTo(LONG)
+    await until(async () => (await page.evaluate(() => (window as any).__view.state.doc.toString())) === "Short for now.\n")
+    /** Press Ctrl and `key` with the cursor `back` characters from the end of a long note ending in `end`. */
+    const pressUnparsed = (end: string, back: number, key: string) =>
+      page.evaluate(
+        ({ end, back, key }) => {
+          const view = (window as any).__view
+          const insert = "Some ordinary text.\n\n".repeat(1000) + end
+          view.focus()
+          const now = Date.now
+          let ahead = 0
+          Date.now = () => now.call(Date) + (ahead += 25)
+          try {
+            view.dispatch({
+              changes: { from: 0, to: view.state.doc.length, insert },
+              selection: { anchor: insert.length - back },
+            })
+          } finally {
+            Date.now = now
+          }
+          view.contentDOM.dispatchEvent(new KeyboardEvent("keydown", { key, ctrlKey: true, bubbles: true, cancelable: true }))
+          return view.state.doc.toString().slice("Some ordinary text.\n\n".length * 1000) as string
+        },
+        { end, back, key },
+      )
+
+    const unbolded = await pressUnparsed("last **bold words**", 5, "b")
+    check(
+      unbolded === "last bold words",
+      "Mod-B takes bold off in a long note not parsed to the cursor yet",
+      JSON.stringify(unbolded),
+    )
+    const around = await pressUnparsed("see [[test2]]", 4, "Enter")
+    await until(() => page.evaluate(() => decodeURIComponent(location.hash.slice(1)) === "test2.md"))
+    const at = await page.evaluate(() => decodeURIComponent(location.hash.slice(1)))
+    check(
+      around === "see [[test2]]" && at === "test2.md",
+      "and Mod-Enter follows a link there",
+      `${JSON.stringify(around)}, at ${at}`,
+    )
+    await settled()
+  } finally {
+    if (existsSync(file)) unlinkSync(file)
   }
 }
 
