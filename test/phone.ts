@@ -61,6 +61,29 @@ export const composeText = async (page: Page, text: string) => {
 }
 
 /**
+ * Runs `act` with the page's clock held still. CodeMirror takes changes less
+ * than half a second apart for one undo step, so what is typed meanwhile is
+ * one step however slow the machine. Only `Date.now` is held, not timers.
+ */
+const atOneMoment = async <T>(page: Page, act: () => Promise<T>) => {
+  await page.evaluate(() => {
+    const now = Date.now()
+    const w = window as unknown as { __nibNow?: typeof Date.now }
+    w.__nibNow = Date.now
+    Date.now = () => now
+  })
+  try {
+    return await act()
+  } finally {
+    await page.evaluate(() => {
+      const w = window as unknown as { __nibNow?: typeof Date.now }
+      if (w.__nibNow) Date.now = w.__nibNow
+      delete w.__nibNow
+    })
+  }
+}
+
+/**
  * Makes `page` report a touch screen, `(pointer: coarse)` included, as a
  * Playwright context with `hasTouch` does. Waydroid's input is a mouse, so the
  * app there would otherwise take the desktop's path wherever it asks.
@@ -1382,8 +1405,10 @@ export const composedKeyBar = async (page: Page, check: Check, name: string, whe
     // Past the time CodeMirror joins changes into one undo step, so the
     // line break is a step of its own and the undo takes only the words.
     await page.waitForTimeout(700)
-    await composeText(page, "more words ")
-    await noteIs("more words ", COMPOSED)
+    await atOneMoment(page, async () => {
+      await composeText(page, "more words ")
+      await noteIs("more words ", COMPOSED)
+    })
     return before
   })().then(
     (before) => ({ before, error: "" }),
@@ -1430,19 +1455,16 @@ export const composedKeyBar = async (page: Page, check: Check, name: string, whe
 
   // Undo while `y` is composing takes back the space and `y`, a step of
   // their own after the wait, and the keyboard would put the next word it
-  // commits over where `y` was. Both have to go: with the space left, that
-  // place is still the right one. When the machine was slow between the two
-  // they are two steps, and it takes a second undo. Such a run proves less:
-  // the second undo can hide the wrong place, so only one undo is sure to
-  // catch it.
+  // commits over where `y` was. Both have to go in one undo: with the space
+  // left, that place is still the right one, and a second undo can hide the
+  // wrong one.
   await page.waitForTimeout(700)
   const undoBoth = async () => {
-    await composeText(page, " y")
-    await noteIs("more words so far w**x ** y")
-    await tap(page, bar.locator('[aria-label="Undo"]'))
-    const left = async () => (await line()).replace(/\n$/, "")
-    await comesTo(page, "the undo", async () => !(await left()).endsWith("y"))
-    return (await left()) === "more words so far w**x ** " ? press("Undo", "more words so far w**x **") : ""
+    await atOneMoment(page, async () => {
+      await composeText(page, " y")
+      await noteIs("more words so far w**x ** y")
+    })
+    return press("Undo", "more words so far w**x **")
   }
   const undo = lost || (await undoBoth().catch(failed))
   if (!undo) {
