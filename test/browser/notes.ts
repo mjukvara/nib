@@ -25,6 +25,7 @@ import {
   pageErrors,
   waitsOn,
   openSwitcher,
+  cursorOf,
   watchMarks,
   diskHolds,
   until,
@@ -138,9 +139,7 @@ try {
   const listed = await page.locator(".nib-backlinks .nib-tree-file").allTextContents()
   check(backlinked, "a note linking here is listed as a backlink", `${heading}: ${JSON.stringify(listed)}`)
 
-  const backlinkCursor = await page
-    .locator(".nib-backlinks .nib-tree-file", { hasText: LINKER })
-    .evaluate((el) => getComputedStyle(el).cursor)
+  const backlinkCursor = await cursorOf(page.locator(".nib-backlinks .nib-tree-file", { hasText: LINKER }))
   check(backlinkCursor === "pointer", "a backlink keeps the pointing hand", backlinkCursor)
 
   await page.locator(".nib-backlinks .nib-tree-file", { hasText: LINKER }).click()

@@ -31,6 +31,7 @@ import {
   page,
   pageErrors,
   openSwitcher,
+  cursorOf,
   watchMarks,
   diskHolds,
   waitsOn,
@@ -121,10 +122,8 @@ const link = page.locator(".cm-md-wikilink").first()
 await link.scrollIntoViewIfNeeded()
 
 // Links look followable.
-check(
-  (await link.evaluate((el) => getComputedStyle(el).cursor)) === "pointer",
-  "links show a pointer cursor",
-)
+const linkCursor = await cursorOf(link)
+check(linkCursor === "pointer", "links show a pointer cursor", linkCursor)
 
 // Ctrl-click on an inline link opens it in a new tab.
 const external = page.locator(".cm-md-link").first()

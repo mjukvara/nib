@@ -21,6 +21,7 @@ import {
   page,
   pageErrors,
   openSwitcher,
+  cursorOf,
   diskHolds,
   until,
   settled,
@@ -134,9 +135,7 @@ try {
   await page.keyboard.type(`points at [[${DRAGGED}]]`)
   await settled()
 
-  const noteCursor = await page
-    .locator(`.nib-tree-file:text-is("${DRAGGED}")`)
-    .evaluate((el) => getComputedStyle(el).cursor)
+  const noteCursor = await cursorOf(page.locator(`.nib-tree-file:text-is("${DRAGGED}")`))
   check(noteCursor === "default", "a note row that can be dragged has the regular cursor", noteCursor)
 
   await page.dragAndDrop(

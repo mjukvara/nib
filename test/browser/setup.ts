@@ -8,7 +8,7 @@
  */
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { chromium, type Page, type Request } from "playwright"
+import { chromium, type Locator, type Page, type Request } from "playwright"
 import { createServer } from "vite"
 import { vault } from "../../server/vault.ts"
 
@@ -328,6 +328,17 @@ export const waitsOn = (p: Page) => {
   return { until, settled, indexed, arrived, noteOpen, caretStill, listStill, frames }
 }
 export const { until, settled, indexed, arrived, noteOpen, caretStill, frames } = waitsOn(page)
+
+/**
+ * The mouse cursor `found` shows. Playwright finds an element in one step and
+ * reads from it in the next, and one that was drawn again in between is no
+ * longer in the page and has no style, so this looks again until it has one.
+ */
+export const cursorOf = async (found: Locator) => {
+  let cursor = ""
+  await until(async () => (cursor = await found.evaluate((el) => getComputedStyle(el).cursor)) !== "")
+  return cursor
+}
 
 /** The text of the note in the editor. */
 export const docNow = (): Promise<string> => page.evaluate(() => (window as any).__view.state.doc.toString())
