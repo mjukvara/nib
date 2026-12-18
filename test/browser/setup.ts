@@ -195,6 +195,36 @@ export const waitsOn = (p: Page) => {
       if (isVaultCall(request)) vaultCalls--, (vaultCalled = Date.now())
     })
 
+  // The page's own count as well: on a busy machine Playwright can tell of a
+  // call later than the quiet moment below lasts, and the page knows at once.
+  void p.addInitScript(() => {
+    const w = window as any
+    const real = window.fetch
+    w.__vaultCalls = 0
+    window.fetch = async (...call) => {
+      if (!String(call[0]).includes("/api/")) return real(...call)
+      w.__vaultCalls++
+      try {
+        return await real(...call)
+      } finally {
+        w.__vaultCalls--
+      }
+    }
+  })
+  // Fails after `ms`: a page that hangs does not answer, and `evaluate` has no
+  // limit of its own.
+  const pageCalls = async (ms: number) => {
+    let timer: ReturnType<typeof setTimeout> | undefined
+    const late = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("the page did not answer")), ms)
+    })
+    try {
+      return await Promise.race([p.evaluate(() => ((window as any).__vaultCalls as number) ?? 0), late])
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+
   /**
    * Wait until what the page set off has landed: what was typed is written,
    * and no call to the vault, such as a move and the reading of the tree after
@@ -213,11 +243,16 @@ export const waitsOn = (p: Page) => {
       .catch(() => {})
     // Counted from now as well: what was just pressed may not have called yet.
     const from = Date.now()
+    let inPage = 0
     const quiet = await poll(
-      () => vaultCalls === 0 && Date.now() - Math.max(vaultCalled, from) >= 150,
+      // The page is asked first, so that a call it has ended is one heard of here.
+      async () => {
+        inPage = await pageCalls(Math.max(end - Date.now(), 0))
+        return inPage === 0 && vaultCalls === 0 && Date.now() - Math.max(vaultCalled, from) >= 150
+      },
       Math.max(end - Date.now(), 0),
     )
-    if (!quiet) console.log(`settled() gave up after ${ms} ms with ${vaultCalls} vault calls under way`)
+    if (!quiet) console.log(`settled() gave up after ${ms} ms with ${Math.max(vaultCalls, inPage)} vault calls under way`)
   }
 
   /**
@@ -446,6 +481,8 @@ page.on("response", (r) => {
 
 await page.goto(APP_URL, { waitUntil: "networkidle" })
 await page.waitForSelector(".cm-content")
+// The editor is there before its first note is read.
+await settled()
 
 // Today's note, as the app names it: off the local clock, not off UTC.
 const pad = (part: number) => String(part).padStart(2, "0")
