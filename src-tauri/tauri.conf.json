@@ -39,6 +39,9 @@
       "icons/256x256.png",
       "icons/icon.png"
     ],
+    "macOS": {
+      "signingIdentity": "-"
+    },
     "android": {
       "debugApplicationIdSuffix": ".test"
     }

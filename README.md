@@ -96,8 +96,8 @@ Every release has a file for each platform under
 Or build it yourself, as [docs/development.md](docs/development.md#installing-from-source)
 says for each platform.
 
-The Windows and macOS files are not signed, so the system warns before
-opening them the first time.
+The Windows and macOS files are not signed with a certificate, so the system
+warns before opening them the first time.
 
 - **Windows.** SmartScreen says "Windows protected your PC", for the
   installer and the plain `.exe` alike. Click *More info*, then *Run
@@ -110,7 +110,9 @@ opening them the first time.
   nib is opened, macOS says it could not verify that nib is free of
   malware. Click *Done*, open *System Settings* › *Privacy & Security*,
   and click *Open Anyway* next to the line about nib. Or, in a terminal,
-  `xattr -dr com.apple.quarantine /Applications/nib.app`.
+  `xattr -dr com.apple.quarantine /Applications/nib.app`. Of a release up
+  to v2026.12.4, macOS says instead that nib is damaged, with no *Open
+  Anyway*; that command opens it too.
 - **Android.** Open the APK on the phone, and allow the app that opened
   it, such as the browser or the file manager, to install apps when asked.
 

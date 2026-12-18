@@ -204,7 +204,9 @@ version, which overrides the `0.1.0` in the manifests: the AppImage, the
 macOS (Apple silicon), and the phone's APK. Once all of them are built, it
 publishes a GitHub Release named after the tag with them; a failed job, such
 as `macos` with no Mac free, holds the release back until it is re-run on its
-own and passes. The desktop files are not code-signed. The APK is signed
+own and passes. The desktop files are not signed with a certificate;
+`nib.app` is signed ad hoc, and the `macos` job fails if that signature does
+not hold. The APK is signed
 with nib's release keystore, alias `nib`, from the `ANDROID_RELEASE_KEYSTORE`
 (base64) and `ANDROID_RELEASE_KEYSTORE_PASSWORD` secrets; without them the
 workflow fails before building anything. It also fails, before publishing, if

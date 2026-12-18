@@ -7,6 +7,10 @@ line along.
 
 ## 2026-12-18
 
+- A nib downloaded for macOS should no longer be called damaged. The app is now
+  signed, though not with an Apple certificate, so the first time it is opened
+  macOS still says it could not verify nib, and *Open Anyway* in *System
+  Settings* opens it.
 - A tap on a tag or a link follows it whenever the note is not being typed in.
   On a phone, one at the very start of a note just opened, or one the cursor
   was left at before the keyboard went down, put the cursor in it and raised
