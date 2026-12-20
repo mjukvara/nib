@@ -26,6 +26,12 @@ const REWIND_MS = 1000
 let here: Place = { opening: 0, index: 0 }
 /** Called on arriving at the first entry, while a switch is on its way there. */
 let rewound: (() => void) | null = null
+/**
+ * Set when arriving at the first entry changed the address, so that a
+ * `hashchange` follows. The note it names is the one `restartHistory` was
+ * given, which the vault being opened shows itself.
+ */
+let rewoundHash = false
 
 function placeNow(): Place | null {
   const state = window.history.state as Partial<Place> | null
@@ -67,6 +73,16 @@ export function inThisVault(): boolean {
   return !place || place.opening === here.opening
 }
 
+/**
+ * Whether a `hashchange` comes of `restartHistory` going back to the first
+ * entry, rather than of a note asked for. Call it on every one.
+ */
+export function rewoundHere(): boolean {
+  const rewinding = rewoundHash
+  rewoundHash = false
+  return rewinding
+}
+
 /** Add an entry for `path`. The `hashchange` that follows shows the note. */
 export function pushNote(path: string) {
   const index = here.index + 1
@@ -101,7 +117,11 @@ export async function restartHistory(path: string) {
       // A browser keeps only so many entries, so the first may be gone, and
       // then going to it does nothing at all.
       const timer = setTimeout(() => done(here.index), REWIND_MS)
-      rewound = () => done(0)
+      const from = location.hash
+      rewound = () => {
+        rewoundHash = location.hash !== from
+        done(0)
+      }
       window.history.go(-here.index)
     })
   } else mark(path)

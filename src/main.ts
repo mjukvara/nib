@@ -12,7 +12,7 @@ import { updateKeepingEnter } from "./enter"
 import { followLink, openNoteHandler, openTagHandler, openUrlHandler } from "./follow"
 import { MARKS, insertText, startLink, startWikiLink, toggleBold, toggleItalic, toggleMark, type MarkName } from "./format"
 import { codeHighlighting } from "./highlight"
-import { inThisVault, leaveVault, pushNote, renameEntry, restartHistory, startHistory } from "./history"
+import { inThisVault, leaveVault, pushNote, renameEntry, restartHistory, rewoundHere, startHistory } from "./history"
 import { imagePath, imageSource } from "./image"
 import { shownCursor } from "./inSight"
 import { continueListItem, deleteListMark, emptyItemOutdent, indentListItem } from "./indent"
@@ -2302,6 +2302,9 @@ async function main() {
 
   startHistory()
   window.addEventListener("hashchange", () => {
+    // The vault just opened shows its first note itself. Showing it again
+    // would put its name over what the status line says of the vault.
+    if (rewoundHere()) return
     // Another vault's note, which back and forward are already leaving.
     if (!inThisVault()) return
     // Empty means going back to an entry from before the app named the one

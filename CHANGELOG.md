@@ -33,6 +33,8 @@ own.
 
 - The page of each release on GitHub lists its important changes, where it only
   linked to this file.
+- After opening another vault, the status line keeps saying which vault is now
+  open, where the note's name could cover it.
 
 ## 2026-12-18
 

@@ -3158,6 +3158,21 @@ async function deleteBoth(app: Page) {
       await said(),
     )
 
+    // With a note of the old vault to go back to, the new vault's history
+    // starts by going back through it, which changes the address.
+    await opened()
+    await app.locator(".nib-tree-file", { hasText: "b" }).first().click()
+    await until(async () => (await text()) === "one b")
+    await openOther()
+    await inOther()
+    await until(async () => (await said()) === "vault is now /two")
+    await app.waitForTimeout(300)
+    check(
+      (await said()) === "vault is now /two",
+      "after going through notes of the old vault, the status line still names the new one once its note is shown",
+      await said(),
+    )
+
     await opened()
     await app.evaluate(() => void ((window as any).__shell.clash = true))
     await typed(" typed")
