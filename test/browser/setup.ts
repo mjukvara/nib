@@ -43,7 +43,15 @@ const CHROME = process.env.CHROME_PATH ?? chromium.executablePath()
 export const scratch = mkdtempSync(`${tmpdir()}/nib-browser-`)
 export const VAULT = `${scratch}/notes`
 cpSync(`${process.cwd()}/test/vault`, VAULT, { recursive: true })
-process.on("exit", () => rmSync(scratch, { recursive: true, force: true }))
+/**
+ * Chromium's own `TMPDIR`. It puts a socket there, whose whole path may be no
+ * longer than 107 characters, and aborts as it starts when it is. A `TMPDIR`
+ * some directories deep is too long for that, so this one is always in `/tmp`.
+ */
+const chromeTmp = mkdtempSync("/tmp/nib-chromium-")
+process.on("exit", () => {
+  for (const dir of [scratch, chromeTmp]) rmSync(dir, { recursive: true, force: true })
+})
 // A signal ends the process without "exit", so a Ctrl-C would leave the copy
 // behind. Exit through it instead.
 for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const)
@@ -81,7 +89,10 @@ export const check = (ok: boolean, label: string, detail = "") => {
   if (!ok) failures.push(label)
 }
 
-export const browser = await chromium.launch({ executablePath: CHROME })
+export const browser = await chromium.launch({
+  executablePath: CHROME,
+  env: { ...process.env, TMPDIR: chromeTmp },
+})
 export const page = await browser.newPage({ viewport: { width: 900, height: 1000 } })
 // Nothing off this machine is fetched: a link opened in a new tab gets an
 // empty page at once. A real one there could take longer than the popup
