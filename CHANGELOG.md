@@ -11,6 +11,9 @@ own.
 - When another vault cannot be read, the note of the old one takes no typing
   any more, as it was saved nowhere. The status line says what went wrong, and
   another vault, or another note in the tree, can be opened instead.
+- When nib starts and cannot read the vault, or the note it starts with, the
+  empty editor takes no typing any more, as it was saved nowhere. The status
+  line says what went wrong.
 
 ### Smaller changes
 

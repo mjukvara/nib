@@ -122,6 +122,10 @@ note of the new vault is shown, the note takes no typing and the shortcuts do
 nothing. The button stays in reach, for a vault that turns out too big to wait for,
 or that cannot be read.
 
+As nib starts, the editor takes no typing until a note is shown either. If the
+vault or the note cannot be read, the status line says so. The shortcuts, the
+tabs and the tree work meanwhile.
+
 In a browser the vault is fixed at `notes/`, so there is no picker.
 
 On Android the vault is `/sdcard/nib/notes` -- a real directory, so the

@@ -2983,16 +2983,20 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
     await app.addInitScript(() => {
       let picked = () => {}
       const folderPicked = new Promise<void>((resolve) => (picked = resolve))
+      // Which vault nib starts in, and what of the second cannot be read then.
+      const start = new URLSearchParams(location.search)
       const shell = {
-        root: "/one",
+        root: start.get("root") ?? "/one",
         error: "",
         clash: false,
         pick: "/two",
         typing: false,
         // What the shell is asked for is answered once this settles.
         held: {} as Record<string, Promise<void> | undefined>,
+        // How many times the vault has been listed.
+        listed: 0,
         // What the shell refuses in the second vault: a command, or a note.
-        unreadable: "",
+        unreadable: start.get("unreadable") ?? "",
         vaults: {
           "/one": { "a.md": "one a", "b.md": "one b" },
           "/two": { "a.md": "two a" },
@@ -3001,6 +3005,7 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
       const answers: Record<string, (args: any) => unknown> = {
         current_vault: () => shell.root,
         list_index: () => {
+          shell.listed++
           if (shell.root === "/two" && shell.unreadable === "list_index") throw "permission denied"
           return { notes: Object.keys(shell.vaults[shell.root]), folders: [] }
         },
@@ -3032,6 +3037,10 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
           return (shell.root = path)
         },
       }
+      // A command held from the start, before `hold` can be asked to.
+      const slow = start.get("slow")
+      if (slow)
+        shell.held[slow] = new Promise<void>((resolve) => void ((window as any).__release = { [slow]: resolve }))
       Object.assign(window, {
         __shell: shell,
         __TAURI_INTERNALS__: {
@@ -3359,6 +3368,95 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
       "and another one opened from the tree can be typed in",
       await text(),
     )
+
+    // The same as nib starts, with no note shown before: the editor is empty,
+    // and nothing typed in it would be saved.
+    const started = async (how: string) => {
+      await app.goto("about:blank")
+      await app.goto(`${APP_URL}?root=/two&${how}`)
+    }
+    const startedSaying = async (words: string) => {
+      const explained = await until(async () => (await said()) === words)
+      await typeAnyway()
+      return explained && (await text()) === "" && !(await inNote())
+    }
+    await app.evaluate(() => localStorage.clear())
+    await started("unreadable=list_index")
+    check(
+      await startedSaying("could not read /two: permission denied"),
+      "a vault that cannot be read as nib starts is named, and the empty editor takes no typing",
+      `${await said()}, ${await text()}`,
+    )
+    await unreadable("")
+    await openOther()
+    await inOther()
+    await until(inNote)
+    await app.keyboard.type("x")
+    check(
+      await until(async () => (await shell()).two.length === "two a".length + 1),
+      "and a vault opened from there can be typed in",
+      JSON.stringify(await shell()),
+    )
+
+    await started("unreadable=a.md#a.md")
+    check(
+      await startedSaying("could not read a.md: permission denied"),
+      "nor does it when the note nib starts with cannot be read",
+      `${await said()}, ${await text()}`,
+    )
+    await app.keyboard.press("Control+o")
+    check(
+      await until(async () => (await app.locator(".nib-switcher-backdrop").count()) > 0),
+      "where the shortcuts still work",
+    )
+    await app.keyboard.press("Escape")
+    await unreadable("")
+    await app.locator(".nib-tree-file", { hasText: "a" }).first().click()
+    await inOther()
+    await until(inNote)
+    await app.keyboard.type("x")
+    check(
+      await until(async () => (await shell()).two.length === "two a".length + 1),
+      "and it can be typed in once it opens from the tree",
+      JSON.stringify(await shell()),
+    )
+
+    await started("unreadable=list_index#a.md")
+    await inOther()
+    check(
+      await until(async () => (await said()) === "could not read /two: permission denied"),
+      "a vault that cannot be listed says so with its note open too",
+      await said(),
+    )
+    await until(inNote)
+    await app.keyboard.type("x")
+    check(
+      await until(async () => (await shell()).two.length === "two a".length + 1),
+      "and that note takes typing",
+      JSON.stringify(await shell()),
+    )
+
+    await app.evaluate(() => localStorage.clear())
+    await started("slow=list_index")
+    check(
+      await startedSaying("reading the vault…"),
+      "nor does the empty editor take typing while a slow vault is read as nib starts",
+      `${await said()}, ${await text()}`,
+    )
+    await release("list_index")
+    await inOther()
+    await until(inNote)
+    await app.keyboard.type("x")
+    check(
+      await until(async () => (await shell()).two.length === "two a".length + 1),
+      "and its first note can be typed in once it has been",
+      JSON.stringify(await shell()),
+    )
+    // The first note waits for it, seconds for a big vault on a phone.
+    await started("")
+    await inOther()
+    const listed = await app.evaluate(() => (window as any).__shell.listed as number)
+    check(listed === 1, "the vault is read once before the first note shows", String(listed))
   } finally {
     await context.close()
   }

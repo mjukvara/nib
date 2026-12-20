@@ -503,7 +503,8 @@ let pendingLine: number | null = null
 // Consumed by the next note that opens: it was opened to be written in, so
 // the cursor goes into it even where that raises a keyboard.
 let pendingWrite = false
-// Lets the note be typed in again, once the first of a vault just opened shows.
+// Lets the note be typed in, once the first of the vault shows: at startup, and
+// in a vault just opened.
 let noteArriving: (() => void) | null = null
 let view: EditorView
 
@@ -671,7 +672,7 @@ async function displayNote(path: string) {
     } catch (err) {
       // With the old vault's note still showing, which may have the same name,
       // the path alone would not say which of them it is.
-      const where = noteArriving ? `${vaultRoot}/${path}` : path
+      const where = oldNoteShows() ? `${vaultRoot}/${path}` : path
       if (turn === opens) status(`could not read ${where}: ${err}`, "error")
       return
     }
@@ -1430,26 +1431,34 @@ async function switchVault() {
  * vault has a note to show. The tree stays in reach then, since reading a
  * vault too big to want open takes long, and its button is the way out.
  *
+ * The `text` is the editor and the title alone, until nib has its first note
+ * to show: what is typed there has no note to be saved in. Tabs and shortcuts
+ * work, since no other vault's note is there for them to act on.
+ *
  * Nothing that may ask a question is to be waited for while the page is held,
  * as it could not be answered.
  */
-let held: "page" | "note" | null = null
-let holds: { what: "page" | "note" }[] = []
+type Held = "page" | "note" | "text"
+let held: Held | null = null
+let holds: { what: Held }[] = []
+/** Whether the note in the editor is still that of the vault before. */
+const oldNoteShows = () => held === "note"
 
 /**
- * Hold the page or the note until what this returns is called.
+ * Hold the page, the note or its text until what this returns is called.
  *
  * Letting go of the page goes back to what was held before it: the note, when
  * a folder is refused while another vault is still being read. A hold of the
  * note ends all earlier ones, as it is for a vault opened in their place.
  */
-function hold(what: "page" | "note"): () => void {
+function hold(what: Held): () => void {
   const mine = { what }
   const set = (to: typeof holds) => {
     holds = to
     held = holds.at(-1)?.what ?? null
     document.body.inert = held === "page"
-    for (const part of document.querySelectorAll<HTMLElement>("#tabs, #note-path, #app")) part.inert = held === "note"
+    for (const part of document.querySelectorAll<HTMLElement>("#tabs, #note-path")) part.inert = held === "note"
+    document.querySelector<HTMLElement>("#app")!.inert = held === "note" || held === "text"
   }
   set(what === "note" ? [mine] : [...holds, mine])
   return () => set(holds.filter((other) => other !== mine))
@@ -1460,7 +1469,7 @@ window.addEventListener(
   "keydown",
   (event) => {
     // Reloading harms nothing: all that was typed is saved before a hold.
-    if (!held || reloads(event)) return
+    if (!held || held === "text" || reloads(event)) return
     // The tree's filter, and what its buttons open.
     if (held === "note" && (askingSomething() || typingBesideNote())) return
     event.preventDefault()
@@ -1919,6 +1928,8 @@ async function main() {
   applySidebarLayout()
   const page = document.querySelector<HTMLElement>("#app")!
   view = new EditorView({ state: buildState(""), parent: page, dispatchTransactions: updateKeepingEnter })
+  // Empty, and nobody's text, until a note is shown, which may be never.
+  noteArriving = hold("text")
   clickPlacesCursor(view, page)
   pasteOnlyWhereClicked()
   // After it: the press that ends a scroll refuses its paste once that has reset.
@@ -2238,15 +2249,20 @@ async function main() {
   status("reading the vault…", "pending")
   drawSidebar()
 
+  const root = vaultRoot
+  const unreadable = (err: unknown) => {
+    // Another vault may have been opened rather than wait for this one.
+    if (vaultRoot === root) status(`could not read ${root}: ${err}`, "error")
+    return false
+  }
   const named = noteFromHash()
   if (named) {
     await showNote(named)
-    void refreshIndex()
-  } else {
+    void refreshIndex().catch(unreadable)
+  } else if (await refreshIndex().then(() => vaultRoot === root, unreadable)) {
     // Nothing named: which note to open depends on what the vault holds, so
     // the index has to be read before there is an answer. Only this branch
     // waits for it -- a named note is on screen sooner without it.
-    await refreshIndex()
     const opening = startupNote()
     // Name it in the address bar, so that coming back to this first history
     // entry later asks for a note rather than for nothing.
