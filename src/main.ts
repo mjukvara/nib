@@ -503,8 +503,8 @@ let pendingLine: number | null = null
 // Consumed by the next note that opens: it was opened to be written in, so
 // the cursor goes into it even where that raises a keyboard.
 let pendingWrite = false
-// Lets the note be typed in, once the first of the vault shows: at startup, and
-// in a vault just opened.
+// Lets the note be typed in, once one shows: at startup, in a vault just opened,
+// and after the one showing was closed or deleted.
 let noteArriving: (() => void) | null = null
 let view: EditorView
 
@@ -664,6 +664,8 @@ async function displayNote(path: string) {
     // one was read, is newer there than what is held for its tab.
     held = path === loadedNote ? view.state : states.get(path)
     if (held) continue
+    // The one in the editor was closed, so its text is nobody's.
+    if (loadedNote === null) holdText()
     try {
       const note = await loadNote(path)
       if (turn !== opens) return
@@ -673,7 +675,10 @@ async function displayNote(path: string) {
       // With the old vault's note still showing, which may have the same name,
       // the path alone would not say which of them it is.
       const where = oldNoteShows() ? `${vaultRoot}/${path}` : path
-      if (turn === opens) status(`could not read ${where}: ${err}`, "error")
+      if (turn !== opens) return
+      status(`could not read ${where}: ${err}`, "error")
+      // The tab of the note that was closed or deleted may still be drawn.
+      if (loadedNote === null) drawTabs(path)
       return
     }
   } while (pending)
@@ -1193,15 +1198,45 @@ async function removeFolder(path: string) {
   }
   const index = tabs.findIndex((tab) => held.includes(tab))
   tabs = tabs.filter((tab) => !held.includes(tab))
-  if (loadedNote !== null && held.includes(loadedNote)) loadedNote = null
+  if (loadedNote !== null && held.includes(loadedNote)) {
+    loadedNote = null
+    holdText()
+  }
 
-  await refreshIndex()
+  const failed = await indexWithout(held)
   if (showingWentAway) {
-    openNote(tabs[Math.max(0, index - 1)] ?? defaultNote())
+    await openAfterDelete(tabs[Math.max(0, index - 1)] ?? defaultNote(), failed)
   } else {
     drawTabs(currentNote)
   }
-  status(`deleted ${path}`)
+  if (!failed) status(`deleted ${path}`)
+  else if (!showingWentAway) status(failed, "error")
+}
+
+/**
+ * Read the vault again after `gone` were deleted. Returns what to say when it
+ * cannot be read: the next note is opened all the same, or nothing could be
+ * typed in, and that must not be one of those.
+ */
+async function indexWithout(gone: string[]): Promise<string> {
+  const root = vaultRoot
+  try {
+    await refreshIndex()
+    return ""
+  } catch (err) {
+    if (vaultRoot === root) knownNotes = knownNotes.filter((note) => !gone.includes(note))
+    return `could not read ${root}: ${err}`
+  }
+}
+
+/** Open the note after one deleted, and say what `failed` once its name would cover it. */
+async function openAfterDelete(next: string, failed: string) {
+  const arrived = shown(next)
+  openNote(next)
+  if (!failed) return
+  await arrived
+  // If it could not be read either, the status line says that.
+  if (loadedNote === next) status(failed, "error")
 }
 
 /** `name`, `name 2`, `name 3` -- the first that is not taken. */
@@ -1265,7 +1300,7 @@ async function removeNotes(paths: string[]) {
   // One at a time, and what went before a failure is still gone: the tabs
   // and the tree have to hear about those.
   const gone: string[] = []
-  let failed: unknown = null
+  let failed = ""
   try {
     await flushSave()
     for (const path of paths) {
@@ -1274,10 +1309,10 @@ async function removeNotes(paths: string[]) {
       gone.push(path)
     }
   } catch (err) {
-    failed = err
+    failed = String(err)
   }
   if (!gone.length) {
-    status(String(failed), "error")
+    status(failed, "error")
     return
   }
 
@@ -1288,16 +1323,21 @@ async function removeNotes(paths: string[]) {
   // The tab before the one showing, as closing it would, or else the first.
   const before = tabs.slice(0, Math.max(0, index)).filter((tab) => !gone.includes(tab))
   tabs = left
-  if (loadedNote !== null && gone.includes(loadedNote)) loadedNote = null
+  if (loadedNote !== null && gone.includes(loadedNote)) {
+    loadedNote = null
+    holdText()
+  }
 
-  await refreshIndex()
+  const unlisted = await indexWithout(gone)
+  failed ||= unlisted
   if (wasShowing) {
-    openNote(before.at(-1) ?? left[0] ?? defaultNote())
+    await openAfterDelete(before.at(-1) ?? left[0] ?? defaultNote(), failed)
   } else {
     drawTabs(currentNote)
   }
-  if (failed) status(String(failed), "error")
-  else status(gone.length === 1 ? `deleted ${gone[0]}` : `deleted ${gone.length} notes`)
+  if (failed) {
+    if (!wasShowing) status(failed, "error")
+  } else status(gone.length === 1 ? `deleted ${gone[0]}` : `deleted ${gone.length} notes`)
 }
 
 /**
@@ -1431,9 +1471,10 @@ async function switchVault() {
  * vault has a note to show. The tree stays in reach then, since reading a
  * vault too big to want open takes long, and its button is the way out.
  *
- * The `text` is the editor and the title alone, until nib has its first note
- * to show: what is typed there has no note to be saved in. Tabs and shortcuts
- * work, since no other vault's note is there for them to act on.
+ * The `text` is the editor and the title alone, until nib has a note to show,
+ * its first or the one after a note closed or deleted: what is typed there has
+ * no note to be saved in. Tabs and shortcuts work, since no other vault's note
+ * is there for them to act on.
  *
  * Nothing that may ask a question is to be waited for while the page is held,
  * as it could not be answered.
@@ -1462,6 +1503,11 @@ function hold(what: Held): () => void {
   }
   set(what === "note" ? [mine] : [...holds, mine])
   return () => set(holds.filter((other) => other !== mine))
+}
+
+/** Hold the text until a note is shown, unless one is waited for already. */
+function holdText() {
+  noteArriving ??= hold("text")
 }
 
 // Ahead of every other listener, so registered as the module loads.
@@ -1929,7 +1975,7 @@ async function main() {
   const page = document.querySelector<HTMLElement>("#app")!
   view = new EditorView({ state: buildState(""), parent: page, dispatchTransactions: updateKeepingEnter })
   // Empty, and nobody's text, until a note is shown, which may be never.
-  noteArriving = hold("text")
+  holdText()
   clickPlacesCursor(view, page)
   pasteOnlyWhereClicked()
   // After it: the press that ends a scroll refuses its paste once that has reset.

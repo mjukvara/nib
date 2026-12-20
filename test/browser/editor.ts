@@ -2999,7 +2999,7 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
         unreadable: start.get("unreadable") ?? "",
         vaults: {
           "/one": { "a.md": "one a", "b.md": "one b" },
-          "/two": { "a.md": "two a" },
+          "/two": { "a.md": "two a", ...(start.has("both") && { "b.md": "two b" }), ...(start.has("folder") && { "f/c.md": "two c" }) },
         } as Record<string, Record<string, string>>,
       }
       const answers: Record<string, (args: any) => unknown> = {
@@ -3007,7 +3007,8 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
         list_index: () => {
           shell.listed++
           if (shell.root === "/two" && shell.unreadable === "list_index") throw "permission denied"
-          return { notes: Object.keys(shell.vaults[shell.root]), folders: [] }
+          const notes = Object.keys(shell.vaults[shell.root])
+          return { notes, folders: notes.includes("f/c.md") ? ["f"] : [] }
         },
         note_links: () => ({ links: {}, tags: {} }),
         read_note: ({ path }) => {
@@ -3027,6 +3028,8 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
           shell.vaults[shell.root][path] = text
           return "1-1"
         },
+        delete_note: ({ path }) => void delete shell.vaults[shell.root][path],
+        delete_folder: ({ path }) => void delete shell.vaults[shell.root][`${path}/c.md`],
         "plugin:dialog|open": () => {
           picked()
           return shell.pick
@@ -3457,6 +3460,121 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
     await inOther()
     const listed = await app.evaluate(() => (window as any).__shell.listed as number)
     check(listed === 1, "the vault is read once before the first note shows", String(listed))
+
+    // The note showing is closed or deleted, and the next one is slow to come
+    // or cannot be read: the text left in the editor is no note's.
+    // The next one's tab is from before a restart, so it is still to be read.
+    const strip = () => app.locator(".nib-tab-label").allInnerTexts()
+    const beside = async () => {
+      await app.evaluate(() => localStorage.clear())
+      await started("both#a.md")
+      await inOther()
+      await app.locator(".nib-tree-file", { hasText: "b" }).first().click({ modifiers: ["Control"] })
+      await until(async () => (await text()) === "two b" && (await strip()).join() === "a,b")
+      await started("both#b.md")
+      await until(async () => (await text()) === "two b" && (await strip()).join() === "a,b")
+      await until(async () => (await app.locator(".nib-tree-file").count()) === 2)
+    }
+    const close = () => app.keyboard.press("Control+w")
+    const removed = async (row: ReturnType<typeof app.locator>, path: string) => {
+      await row.first().click({ button: "right" })
+      await app.locator(".nib-menu-item", { hasText: "Delete" }).click()
+      await app.getByRole("button", { name: "Delete" }).click()
+      await until(() => app.evaluate((path) => !(path in (window as any).__shell.vaults["/two"]), path))
+    }
+    const remove = () => removed(app.locator(".nib-tree-file", { hasText: "b" }), "b.md")
+    const removeFolder = () => removed(app.locator(".nib-tree-dir", { hasText: "f" }), "f/c.md")
+    const takesNone = async (left = "two b") => {
+      await typeAnyway()
+      return (await text()) === left && !(await inNote())
+    }
+    // Asked once the next note has the focus, as its name is said right then.
+    const stillSaid = async (what: string) => {
+      await until(inNote)
+      check(await until(async () => (await said()) === "could not read /two: permission denied"), what, await said())
+    }
+    const nextTakesTyping = async (what: string) => {
+      await inOther()
+      await until(inNote)
+      await app.keyboard.type("x")
+      check(
+        await until(async () => (await shell()).two.length === "two a".length + 1),
+        what,
+        JSON.stringify(await shell()),
+      )
+    }
+    for (const [how, leave] of [
+      ["closed", close],
+      ["deleted", remove],
+    ] as const) {
+      await beside()
+      await unreadable("a.md")
+      await leave()
+      const told = await until(async () => (await said()) === "could not read a.md: permission denied")
+      check(
+        (await takesNone()) && told,
+        `a note ${how} takes no typing when the next one cannot be read`,
+        `${await said()}, ${await text()}`,
+      )
+      const tabs = await strip()
+      check(!tabs.includes("b"), "and its tab is gone", tabs.join())
+      await unreadable("")
+      await app.locator(".nib-tree-file", { hasText: "a" }).first().click()
+      await nextTakesTyping("which can be typed in once it opens from there")
+    }
+
+    await beside()
+    await hold("read_note")
+    await close()
+    // Past the steps before the read, which answer at once.
+    await app.waitForTimeout(200)
+    check(await takesNone(), "nor does a closed note while the next one is read", await text())
+    await release("read_note")
+    await nextTakesTyping("and the next one does once it shows")
+
+    await beside()
+    await hold("list_index")
+    await remove()
+    await app.waitForTimeout(200)
+    check(await takesNone(), "nor does a deleted note while the vault is read", await text())
+    await release("list_index")
+    await nextTakesTyping("and the next one does after that")
+
+    await beside()
+    await unreadable("list_index")
+    await remove()
+    await inOther()
+    await stillSaid("a vault that cannot be listed after a delete is named, with the next note open")
+    await nextTakesTyping("and that note can be typed in")
+
+    // With no tab left, the next note comes from the list read before.
+    await app.evaluate(() => localStorage.clear())
+    await started("both#a.md")
+    await inOther()
+    await until(async () => (await app.locator(".nib-tree-file").count()) === 2)
+    await unreadable("list_index")
+    await removed(app.locator(".nib-tree-file", { hasText: "a" }), "a.md")
+    check(await until(async () => (await text()) === "two b"), "and it is never the note just deleted", await text())
+
+    const inFolder = async () => {
+      await app.evaluate(() => localStorage.clear())
+      await started(`folder#${encodeURIComponent("f/c.md")}`)
+      await until(async () => (await text()) === "two c" && (await app.locator(".nib-tree-dir").count()) === 1)
+    }
+    await inFolder()
+    await hold("list_index")
+    await removeFolder()
+    await app.waitForTimeout(200)
+    check(await takesNone("two c"), "nor does a note take typing once its folder is deleted", await text())
+    await release("list_index")
+    await nextTakesTyping("and the next one does after that too")
+
+    await inFolder()
+    await unreadable("list_index")
+    await removeFolder()
+    await inOther()
+    await stillSaid("a vault that cannot be listed is named after a folder is deleted too")
+    await nextTakesTyping("and the next note can be typed in")
   } finally {
     await context.close()
   }

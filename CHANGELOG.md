@@ -14,6 +14,9 @@ own.
 - When nib starts and cannot read the vault, or the note it starts with, the
   empty editor takes no typing any more, as it was saved nowhere. The status
   line says what went wrong.
+- A note that was closed or deleted takes no typing any more while the next one
+  is read, or when that one cannot be read. Its text stayed in the editor, and
+  what was typed there was saved nowhere.
 
 ### Smaller changes
 
