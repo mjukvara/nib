@@ -119,10 +119,11 @@ What was just typed is saved in the old vault before another opens, with
 another try at any save that failed before. If it still cannot be saved, nib
 asks whether to open the other vault anyway, which loses it. Notes still being
 deleted, moved or renamed are finished with first too, as they are before the
-window closes. From then until a
-note of the new vault is shown, the note takes no typing and the shortcuts do
-nothing. The button stays in reach, for a vault that turns out too big to wait for,
-or that cannot be read.
+window closes, and a name being typed in the title is given to the note. A
+question, menu or palette still open is closed, with nothing done. From then
+until a note of the new vault is shown, the note takes no typing and the
+shortcuts do nothing. The button stays in reach, for a vault that turns out too
+big to wait for, or that cannot be read.
 
 As nib starts, the editor takes no typing until a note is shown either, nor
 once the note showing was closed or deleted, until the next one is shown. If the

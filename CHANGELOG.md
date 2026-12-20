@@ -20,6 +20,10 @@ own.
 - Opening another vault while notes are being deleted, moved or renamed waits
   until that is done. The rest of it was done in the new vault, where a note of
   the same name could be deleted. Closing the window waits for it too.
+- Opening another vault closes a question, menu or palette that is still open,
+  with nothing done. A "Delete?" asked about a note of the old vault could
+  delete the new one's note of the same name. A name being typed in the title
+  renames the note in the old vault, where it could rename the new one's.
 
 ### Smaller changes
 

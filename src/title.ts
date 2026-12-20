@@ -87,6 +87,11 @@ export function focusTitle() {
   field?.select()
 }
 
+/** Take the cursor out of the title, which renames the note if its name was changed. */
+export function leaveTitle() {
+  field?.blur()
+}
+
 export function titleIsFocused(): boolean {
   return !!field && document.activeElement === field
 }

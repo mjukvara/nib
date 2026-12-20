@@ -7,6 +7,8 @@
  * nib was open arrives as an event saying to look. Elsewhere there is no
  * bridge and this does nothing.
  */
+import { clearPanels } from "./menu"
+
 declare global {
   interface Window {
     nibAndroid?: {
@@ -30,22 +32,12 @@ export function followShortcuts(actions: Record<string, (argument: string) => vo
     const colon = taken.indexOf(":")
     const word = colon < 0 ? taken : taken.slice(0, colon)
     const action = Object.hasOwn(actions, word) ? actions[word] : undefined
+    // It comes from outside the page, so unlike the path bar's buttons it can
+    // arrive with a panel up. It gives way to a question with no way out.
     if (action && clearPanels()) action(colon < 0 ? "" : taken.slice(colon + 1))
   }
   window.addEventListener("nib-shortcut", take)
   take()
-}
-
-/**
- * Close what is open, as a tap beside it would: a shortcut comes from outside
- * the page, so unlike the path bar's buttons it can arrive with a panel up.
- * Says whether the way is clear. A question with no way out ignores the tap
- * and stays, and the shortcut gives way to it.
- */
-function clearPanels(): boolean {
-  const open = () => document.querySelectorAll(".nib-switcher-backdrop")
-  open().forEach((backdrop) => backdrop.dispatchEvent(new MouseEvent("mousedown")))
-  return open().length === 0
 }
 
 /** Whether a note can be put on the home screen here: Android, with a launcher that takes it. */

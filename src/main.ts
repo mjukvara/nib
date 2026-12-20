@@ -50,7 +50,7 @@ import {
 import { noteOpened, noteRenamed, recentNotes } from "./recent"
 import { setStorageNamespace } from "./storage"
 import { describeStall, watchForStalls } from "./stall"
-import { askText, chooseAction, confirmAction, openMenu } from "./menu"
+import { askText, chooseAction, clearPanels, confirmAction, openMenu } from "./menu"
 import { showChangelog } from "./changelog"
 import { rewriteWikiLinks } from "./rewrite"
 import { tagSyntax, taggedWith } from "./tags"
@@ -60,7 +60,7 @@ import { mountPath, showModified, showPath } from "./path"
 import { cycleHeading, toggleList, toggleTask } from "./prefix"
 import { keyBarMargin, keyBarSpace, mountKeyBar, showHistory, showKeyBar } from "./keybar"
 import { dailyNote, dateAndTime } from "./daily"
-import { focusTitle, mountTitle, restoreTitle, showTitle, titleMoved } from "./title"
+import { focusTitle, leaveTitle, mountTitle, restoreTitle, showTitle, titleIsFocused, titleMoved } from "./title"
 import { openSwitcher } from "./switcher"
 import { pickVault } from "./vaultPicker"
 import {
@@ -899,14 +899,17 @@ const ROOT = "/"
  * every note is already in is left out, since moving there does nothing.
  */
 async function moveFromMenu(paths: string[]) {
+  const root = vaultRoot
   let folders: string[]
   try {
     // Fetched now, as the palette fetches the notes: the tree's can be behind.
     folders = await listFolders()
   } catch (err) {
-    status(String(err), "error")
+    if (vaultRoot === root) status(String(err), "error")
     return
   }
+  // Another vault was opened meanwhile, and these are not its notes.
+  if (vaultRoot !== root) return
   const from = new Set(paths.map(folderOf))
   const choices = [ROOT, ...folders].filter(
     (folder) => !(from.size === 1 && from.has(folder === ROOT ? "" : folder)),
@@ -989,6 +992,7 @@ async function newNoteIn(folder: string) {
  * would go. Escape in the palette keeps the folder there was.
  */
 async function askNewIn(what: "note" | "folder", folder: string) {
+  const root = vaultRoot
   let typed = ""
   for (;;) {
     const answer = await askText(`New ${what} in`, "Create", typed, folder || ROOT)
@@ -996,20 +1000,24 @@ async function askNewIn(what: "note" | "folder", folder: string) {
     if (!answer.elsewhere) return { ...answer, folder }
     typed = answer.text
     const picked = await pickFolder(`New ${what} in…`, folder)
+    // Closed as another vault opened: not to be asked again in that one.
+    if (vaultRoot !== root) return null
     if (picked !== null) folder = picked
   }
 }
 
 /** Pick a folder in the palette, the one given first. Null if dismissed. */
 async function pickFolder(placeholder: string, current: string): Promise<string | null> {
+  const root = vaultRoot
   let folders: string[]
   try {
     // Fetched now, as moving to a folder does: the tree's can be behind.
     folders = await listFolders()
   } catch (err) {
-    status(String(err), "error")
+    if (vaultRoot === root) status(String(err), "error")
     return null
   }
+  if (vaultRoot !== root) return null
   return new Promise((resolve) =>
     openSwitcher({
       notes: [ROOT, ...folders],
@@ -1582,7 +1590,12 @@ const reloads = (event: KeyboardEvent) =>
 async function savedForSwitching(): Promise<boolean> {
   // Nothing typed from here on would have a vault to go to.
   view.contentDOM.blur()
-  await saveEverything("opening the other vault")
+  do {
+    // A name typed there renames the note once it is left, which has to be in
+    // this vault too. It can be gone to again while a slow save is waited for.
+    leaveTitle()
+    await saveEverything("opening the other vault")
+  } while (titleIsFocused())
   // Again, as a clash answered meanwhile gives the note the focus back.
   view.contentDOM.blur()
   if (!unsaved.size) return true
@@ -1607,6 +1620,9 @@ async function savedForSwitching(): Promise<boolean> {
  * same path if it happens to exist, else its first note, else nothing yet
  * written.
  *
+ * A question, menu or palette still open is closed with nothing done: it is
+ * about the old vault's notes, and its answer would be carried out in the new.
+ *
  * `said` goes in the status line once that note is shown, since showing it
  * writes the note's name there. An error from reading it, or the vault, stays
  * instead, and so does the hold: the text in the editor is still the old
@@ -1620,6 +1636,7 @@ async function openVault(root: string, said: string) {
   // A note of the old vault still being read is not to be shown in this one.
   opens++
   vaultRoot = root
+  clearPanels()
   setStorageNamespace(root)
   reloadSidebarState()
   knownLinks = {}

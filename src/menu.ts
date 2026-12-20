@@ -21,6 +21,18 @@ export function menuIsOpen(): boolean {
 }
 
 /**
+ * Close the pointer menu and every panel that is open, as a tap beside them
+ * would: questions are answered with no, and the palette picks nothing. Says
+ * whether the way is clear, as a question with no way out ignores the tap.
+ */
+export function clearPanels(): boolean {
+  dismissMenu?.()
+  const open = () => document.querySelectorAll(".nib-switcher-backdrop")
+  open().forEach((backdrop) => backdrop.dispatchEvent(new MouseEvent("mousedown")))
+  return open().length === 0
+}
+
+/**
  * How long a menu ignores a press outside itself.
  *
  * A long press opens the menu under the finger, and if the menu had to be

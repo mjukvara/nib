@@ -3769,6 +3769,119 @@ async function deleteBoth(app: Page) {
         `${await text()}, ${await said()}`,
       )
     }
+
+    // What was opened over the old vault's notes while the folder picker is up
+    // would act on the new one's.
+    const panels = app.locator(".nib-switcher-backdrop, .nib-menu")
+    /** Open the other vault with `open` done while the picker is up, then try `answer`. */
+    const leaveOver = async (what: string, open: () => Promise<unknown>, answer: () => Promise<unknown>) => {
+      await fromOne("&folder")
+      await hold("plugin:dialog|open")
+      await openOther()
+      await open()
+      await panels.first().waitFor()
+      await release("plugin:dialog|open")
+      await inOther()
+      await until(async () => (await said()) === "vault is now /two")
+      const left = await panels.count()
+      if (left) await answer()
+      await app.waitForTimeout(200)
+      const all = await vaults()
+      check(
+        !left && (await panels.count()) === 0 && otherAsItWas(all) && Object.keys(all["/one"]).length === 3,
+        `${what} is closed as another vault opens, with nothing done in either`,
+        `${left} open, ${JSON.stringify(all)}`,
+      )
+    }
+    const menuOn = (row: ReturnType<typeof app.locator>) => row.first().click({ button: "right" })
+    const folderRow = app.locator(".nib-tree-dir", { hasText: "f" })
+    const confirmDelete = () => app.getByRole("button", { name: "Delete" }).click()
+    const askName = async () => {
+      await menuOn(folderRow)
+      await pick("New note")
+      await app.keyboard.type("new")
+    }
+
+    await leaveOver(
+      "the question before deleting a note",
+      async () => {
+        await menuOn(fileRow("b"))
+        await pick("Delete")
+      },
+      confirmDelete,
+    )
+    await leaveOver(
+      "the question before deleting a folder",
+      async () => {
+        await menuOn(folderRow)
+        await pick("Delete folder")
+      },
+      confirmDelete,
+    )
+    await leaveOver("the question for a new note's name", askName, () => app.keyboard.press("Enter"))
+    await leaveOver(
+      "the palette for a new note's folder, and the question it goes back to,",
+      async () => {
+        await askName()
+        await app.locator(".nib-ask-where").click()
+        await app.locator(".nib-switcher-item").first().waitFor()
+      },
+      () => app.keyboard.press("Enter"),
+    )
+    await leaveOver(
+      "the palette for moving a note",
+      async () => {
+        await menuOn(fileRow("b"))
+        await pick("Move")
+        await app.locator(".nib-switcher-item").first().waitFor()
+      },
+      () => app.locator(".nib-switcher-item", { hasText: "f" }).first().click(),
+    )
+    await leaveOver(
+      "a note's menu",
+      () => menuOn(fileRow("b")),
+      async () => {
+        await pick("Delete")
+        await confirmDelete()
+      },
+    )
+
+    await fromOne("&folder")
+    await hold("list_folders")
+    await menuOn(fileRow("b"))
+    await pick("Move")
+    await openOther()
+    await inOther()
+    await release("list_folders")
+    await app.waitForTimeout(200)
+    check(
+      (await panels.count()) === 0,
+      "nor does the palette for moving a note open once another vault has",
+    )
+
+    // A name typed in the title is given to the note once the title is left.
+    for (const [command, when] of [
+      ["plugin:dialog|open", "while the folder picker is up"],
+      ["write_note", "while a save is waited for"],
+    ]) {
+      await fromOne("&folder")
+      await hold(command)
+      if (command === "write_note") await typed(" typed")
+      await openOther()
+      if (command === "write_note") await until(async () => (await said()).startsWith("saving before"))
+      await app.locator("#note-title").click()
+      await app.keyboard.press("Control+a")
+      await app.keyboard.type("c")
+      await release(command)
+      await inOther()
+      await until(async () => (await said()) === "vault is now /two")
+      const all = await vaults()
+      check(
+        (all["/one"]["c.md"] ?? "").startsWith("one a") && !("a.md" in all["/one"]) && otherAsItWas(all),
+        `a name typed in the title ${when} renames the note in the old vault`,
+        JSON.stringify(all),
+      )
+    }
   } finally {
     await context.close()
   }
