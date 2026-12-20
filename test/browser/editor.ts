@@ -2837,6 +2837,18 @@ async function deleteBoth(app: Page) {
   await app.getByRole("button", { name: "Delete" }).click()
 }
 
+/** Select the notes `a` and `b` in the tree, and move both into the folder `f`. */
+async function moveBoth(app: Page) {
+  const row = (name: string) => app.locator(".nib-tree-file", { hasText: name }).first()
+  await row("a").click()
+  await row("b").click({ modifiers: ["Alt"] })
+  await row("b").click({ button: "right" })
+  await app.locator(".nib-menu-item", { hasText: "Move 2 notes to…" }).click()
+  await app.waitForSelector(".nib-switcher-input:focus")
+  await app.keyboard.type("f")
+  await app.keyboard.press("Enter")
+}
+
 // The app's window closes once what was typed is written. The page has a
 // stand-in for the shell again: it asks the page to close, and each write
 // waits until the check answers it.
@@ -2855,6 +2867,11 @@ async function deleteBoth(app: Page) {
         // Every delete waits for this.
         deleting: Promise.resolve(),
         deleted: [] as string[],
+        // Every rename waits for this.
+        renaming: Promise.resolve(),
+        renamed: [] as string[],
+        // What the shell refuses to delete or rename.
+        refuse: "",
       }
       const answers: Record<string, (args: any) => unknown> = {
         current_vault: () => "/one",
@@ -2873,7 +2890,14 @@ async function deleteBoth(app: Page) {
           }),
         delete_note: async ({ path }) => {
           await shell.deleting
+          if (path === shell.refuse) throw "permission denied"
           if (!shell.closed) shell.deleted.push(path)
+        },
+        list_folders: () => ["f"],
+        rename_note: async ({ from }) => {
+          await shell.renaming
+          if (from === shell.refuse) throw "permission denied"
+          if (!shell.closed) shell.renamed.push(from)
         },
         "plugin:event|listen": ({ event, handler }) => {
           if (event === "tauri://close-requested") {
@@ -3005,6 +3029,44 @@ async function deleteBoth(app: Page) {
       "closing the window while notes are being deleted waits for the last of them",
       `${early}, ${closed}, ${deleted}`,
     )
+
+    // A change that fails while the window waits keeps it open, so that what
+    // it left half done is seen: here the second of two notes.
+    const failsAsItCloses = async (change: () => Promise<void>, held: "deleting" | "renaming", what: string) => {
+      await opened()
+      await app.evaluate((held) => {
+        const shell = (window as any).__shell
+        shell.refuse = "b.md"
+        shell[held] = new Promise<void>((resolve) => (shell.release = resolve))
+      }, held)
+      await change()
+      await askToClose()
+      await app.waitForTimeout(200)
+      await app.evaluate(() => (window as any).__shell.release())
+      // Either the window's "not closed, as ..." or the change's own error,
+      // which can come after it.
+      const told = await until(async () => (await said()).includes("permission denied"))
+      // Long enough for a window that does not wait to have closed.
+      await app.waitForTimeout(300)
+      check(
+        told && !(await shell()).closed,
+        `${what} that fails while the window waits to close keeps it open, and the status line says why`,
+        `${await said()}, ${JSON.stringify(await shell())}`,
+      )
+      await askToClose()
+      check(await until(async () => (await shell()).closed), `and asked again after ${what} failed, it closes`)
+    }
+    await failsAsItCloses(() => deleteBoth(app), "deleting", "a delete")
+    await failsAsItCloses(
+      async () => {
+        await moveBoth(app)
+        await until(async () => (await app.locator(".nib-switcher").count()) === 0)
+      },
+      "renaming",
+      "a move",
+    )
+    const renamed = await app.evaluate(() => (window as any).__shell.renamed.join() as string)
+    check(renamed === "a.md", "where the first note moved and the second did not", renamed)
   } finally {
     await context.close()
   }

@@ -6,6 +6,14 @@ describes what is on that branch, and a change dropped from it takes its
 line along. Small changes come last in their day, under a heading of their
 own.
 
+## 2026-12-21
+
+### Smaller changes
+
+- Closing the window while a change to the vault is under way, such as notes
+  being deleted, moved or renamed, stays open when that change fails, so its
+  error is seen. Asked again, it closes.
+
 ## 2026-12-20
 
 - When another vault cannot be read, the note of the old one takes no typing

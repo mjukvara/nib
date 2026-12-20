@@ -178,6 +178,8 @@ then goes unasked.
 
 Closing the app's window saves first too, with another try at any save that
 failed before, and the window goes once that is done. If a save fails, it stays
-open and the status line says why. Asking it to close again, 2 to 15 seconds
+open and the status line says why. It also waits for changes to the vault still
+under way, such as notes being created, copied, deleted, moved or renamed, and
+stays open when one of them fails. Asking it to close again, 2 to 15 seconds
 after the first time, closes it without waiting any longer, and what was not
 saved by then is lost.

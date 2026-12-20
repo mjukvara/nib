@@ -176,10 +176,22 @@ function changing<T>(change: () => Promise<T>): Promise<T> {
     if (await adopting) throw "the vault moved meanwhile"
     return change()
   }
-  const done = (adopting ? inThisVault() : change()).finally(() => changes.delete(done))
+  const done = (adopting ? inThisVault() : change())
+    .catch((err) => {
+      for (const failed of changeFailures) failed.push(String(err))
+      throw err
+    })
+    .finally(() => changes.delete(done))
   changes.add(done)
   return done
 }
+
+/**
+ * Where each `saveEverything` under way hears of the changes that fail while
+ * it waits, nested ones too: moving several notes is a change made of one for
+ * each, and the outer one does not fail with them.
+ */
+const changeFailures = new Set<string[]>()
 
 function flushSave(): Promise<void> {
   clearTimeout(saveTimer)
@@ -228,10 +240,22 @@ function saveFailed(note: string, text: string, expected: string | null, err: un
  * save failed to write is tried once more, in whichever note it was. `before`
  * is what the status line says it waits for, if anything.
  */
-async function saveEverything(before?: string) {
+async function saveEverything(before?: string): Promise<string[]> {
   if (before && (pending || saving || unsaved.size || changes.size)) status(`saving before ${before}…`, "pending")
+  // What fails is said by whoever asked for the change, and is returned too,
+  // for whoever waits to know.
+  const failed: string[] = []
+  changeFailures.add(failed)
+  try {
+    await settle()
+  } finally {
+    changeFailures.delete(failed)
+  }
+  return failed
+}
+
+async function settle() {
   // First, as a rename takes what failed to be saved along to the new name.
-  // What fails is said by whoever asked for the change.
   await Promise.allSettled(changes)
   for (const [note, failed] of unsaved) {
     // In turn with other writes, and not where newer text of the note is to
@@ -252,11 +276,19 @@ async function saveEverything(before?: string) {
 /**
  * Write what is typed before the window closes, and say whether it may. If
  * any of it fails the window stays, since the text is nowhere but in it.
+ *
+ * So does any change to the vault under way that fails meanwhile, such as a
+ * delete or a new note, as its error would otherwise go with the window, and
+ * what it left half done unseen. Asked again, the window closes.
  */
 async function savedForClosing(): Promise<boolean> {
-  await saveEverything("closing")
+  const failed = await saveEverything("closing")
   for (const [note, { error }] of unsaved) {
     status(`not closed, as ${note} could not be saved: ${error}`, "error")
+    return false
+  }
+  if (failed.length) {
+    status(`not closed, as a change to the vault failed: ${[...new Set(failed)].join("; ")}`, "error")
     return false
   }
   return true
