@@ -219,6 +219,25 @@ as the run's artifacts for a week, and creates no release, which checks the
 packaging and the keystore secrets before a tag.
 Agents may change the workflow but never push a tag.
 
+`.github/workflows/packages.yml` runs after a release is published, and puts
+the `deb` and the `rpm` of the last five into an `apt` and a `dnf` repository
+on GitHub Pages, at `https://mjukvara.github.io/nib/`.
+`packaging/repositories.sh` builds them and signs their metadata with the key
+in the `PACKAGES_GPG_KEY` secret. An installed nib trusts that key alone, so
+with another one everybody has to add the repository again. Until the secret is
+set and Pages is on, the workflow says so and deploys nothing.
+`packaging/check.sh` installs and upgrades nib from such repositories in
+Debian and Fedora containers, and sees that tampered metadata is refused. The
+workflow runs it before it deploys, and on a pull request that changes either.
+It upgrades from the second newest release, so one that does not install keeps
+the next one out too, until it is marked as a pre-release, which leaves it out.
+To run it here, which needs `podman`:
+
+```sh
+packaging/download.sh /tmp/nib-packages
+packaging/check.sh /tmp/nib-packages
+```
+
 ## Watching the vault
 
 The desktop app watches with `notify`. The browser is told over an event

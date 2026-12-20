@@ -1,0 +1,126 @@
+# The apt and dnf repositories, which keep an installed nib up to date on
+# Debian and Fedora: static files on GitHub Pages, at
+# https://mjukvara.github.io/nib/. They are built afresh from the deb and the
+# rpm of the last few GitHub Releases each time, so nothing is kept between
+# runs and no package goes into git.
+#
+# Runs after release.yml has published a release, and by hand. Both run on
+# main, the one branch the github-pages environment lets deploy; a release's
+# tag could not. Started by hand on another branch, and on a pull request that
+# changes the scripts or this file, it only checks.
+#
+# Two things have to be set up in the repository first: the PACKAGES_GPG_KEY
+# secret, an ASCII-armored private key without a passphrase, and Pages, with
+# GitHub Actions as its source. Until both are, it says so and stops there,
+# without failing.
+name: packages
+
+on:
+  workflow_run:
+    workflows: [release]
+    types: [completed]
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - packaging/**
+      - .github/workflows/packages.yml
+
+permissions:
+  contents: read
+
+# One at a time, or an older set of packages could be deployed over a newer
+# one. A waiting run gives way to a later one, which fetches the releases
+# afresh; a run that `check` skips has a group of its own, so that it does not
+# push out one with something to deploy.
+concurrency:
+  group: >-
+    packages-${{ (github.event_name != 'workflow_run' ||
+    (github.event.workflow_run.conclusion == 'success' &&
+    github.event.workflow_run.event == 'push')) &&
+    github.ref || github.run_id }}
+
+jobs:
+  # With a key of its own, before anything is deployed: a release that does
+  # not install or upgrade from the repositories stays out of them. A run of
+  # release.yml that was started by hand published nothing.
+  check:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: packaging/download.sh packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: packaging/check.sh packages
+
+  site:
+    needs: check
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pages: read
+    outputs:
+      ready: ${{ steps.setup.outputs.ready }}
+    steps:
+      # Only a 404 means that Pages is off. Any other error fails the job.
+      - name: setup
+        id: setup
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HAS_KEY: ${{ secrets.PACKAGES_GPG_KEY != '' }}
+        run: |
+          ready=true
+          if [ "$HAS_KEY" != true ]; then
+            echo "::notice::Not deployed: the PACKAGES_GPG_KEY secret is not set"
+            ready=false
+          fi
+          if ! source=$(gh api "repos/$GITHUB_REPOSITORY/pages" --jq .build_type 2>error); then
+            cat error
+            grep -q 'HTTP 404' error
+            source=
+          fi
+          if [ "$source" != workflow ]; then
+            echo "::notice::Not deployed: GitHub Pages is not on with GitHub Actions as its source"
+            ready=false
+          fi
+          echo "ready=$ready" >> "$GITHUB_OUTPUT"
+      - if: steps.setup.outputs.ready == 'true'
+        uses: actions/checkout@v7
+      - if: steps.setup.outputs.ready == 'true'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y createrepo-c apt-utils gnupg
+      - if: steps.setup.outputs.ready == 'true'
+        run: packaging/download.sh packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - if: steps.setup.outputs.ready == 'true'
+        run: packaging/repositories.sh packages site https://mjukvara.github.io/nib
+        env:
+          PACKAGES_GPG_KEY: ${{ secrets.PACKAGES_GPG_KEY }}
+      - if: steps.setup.outputs.ready == 'true'
+        uses: actions/upload-pages-artifact@v5.0.0
+        with:
+          path: site
+
+  # A job of its own, since naming the environment creates it, which is for
+  # turning Pages on to do, with its rule that only main deploys.
+  deploy:
+    needs: site
+    if: needs.site.outputs.ready == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: https://mjukvara.github.io/nib/
+    steps:
+      - uses: actions/deploy-pages@v5
