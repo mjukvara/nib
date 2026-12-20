@@ -17,6 +17,9 @@ own.
 - A note that was closed or deleted takes no typing any more while the next one
   is read, or when that one cannot be read. Its text stayed in the editor, and
   what was typed there was saved nowhere.
+- Opening another vault while notes are being deleted, moved or renamed waits
+  until that is done. The rest of it was done in the new vault, where a note of
+  the same name could be deleted. Closing the window waits for it too.
 
 ### Smaller changes
 

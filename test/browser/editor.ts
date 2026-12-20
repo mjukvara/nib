@@ -13,7 +13,7 @@ import {
   unlinkSync,
   writeFileSync,
 } from "node:fs"
-import type { Route } from "playwright"
+import type { Page, Route } from "playwright"
 import { createServer } from "vite"
 import { seed, vault } from "../../server/vault.ts"
 import { composeText } from "../phone.ts"
@@ -2826,6 +2826,17 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
   }
 }
 
+/** Select the notes `a` and `b` in the tree, and delete both. */
+async function deleteBoth(app: Page) {
+  const row = (name: string) => app.locator(".nib-tree-file", { hasText: name }).first()
+  // Alt-click takes the note showing along, as the one last selected.
+  await row("a").click()
+  await row("b").click({ modifiers: ["Alt"] })
+  await row("b").click({ button: "right" })
+  await app.locator(".nib-menu-item", { hasText: "Delete 2 notes" }).click()
+  await app.getByRole("button", { name: "Delete" }).click()
+}
+
 // The app's window closes once what was typed is written. The page has a
 // stand-in for the shell again: it asks the page to close, and each write
 // waits until the check answers it.
@@ -2841,6 +2852,9 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
         disk: { "a.md": "start", "b.md": "other" } as Record<string, string>,
         writes: [] as { text: string; answer: (error?: string) => void }[],
         askToClose: () => {},
+        // Every delete waits for this.
+        deleting: Promise.resolve(),
+        deleted: [] as string[],
       }
       const answers: Record<string, (args: any) => unknown> = {
         current_vault: () => "/one",
@@ -2857,6 +2871,10 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
             }
             shell.writes.push({ text, answer })
           }),
+        delete_note: async ({ path }) => {
+          await shell.deleting
+          if (!shell.closed) shell.deleted.push(path)
+        },
         "plugin:event|listen": ({ event, handler }) => {
           if (event === "tauri://close-requested") {
             shell.askToClose = () => callbacks[handler]({ event, id: handler, payload: null })
@@ -2967,6 +2985,26 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
       "a save that failed in another note is not forgotten for one that worked since",
       JSON.stringify(await shell()),
     )
+
+    await opened()
+    await app.evaluate(() => {
+      const shell = (window as any).__shell
+      shell.deleting = new Promise<void>((resolve) => (shell.letDelete = resolve))
+    })
+    await deleteBoth(app)
+    await until(async () => (await app.locator(".nib-confirm-text").count()) === 0)
+    await askToClose()
+    // Long enough for a window that does not wait to have closed.
+    await app.waitForTimeout(200)
+    const early = (await shell()).closed
+    await app.evaluate(() => (window as any).__shell.letDelete())
+    const closed = await until(async () => (await shell()).closed)
+    const deleted = await app.evaluate(() => (window as any).__shell.deleted.join() as string)
+    check(
+      !early && closed && deleted === "a.md,b.md",
+      "closing the window while notes are being deleted waits for the last of them",
+      `${early}, ${closed}, ${deleted}`,
+    )
   } finally {
     await context.close()
   }
@@ -2998,7 +3036,7 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
         // What the shell refuses in the second vault: a command, or a note.
         unreadable: start.get("unreadable") ?? "",
         vaults: {
-          "/one": { "a.md": "one a", "b.md": "one b" },
+          "/one": { "a.md": "one a", "b.md": "one b", ...(start.has("folder") && { "f/c.md": "one c" }) },
           "/two": { "a.md": "two a", ...(start.has("both") && { "b.md": "two b" }), ...(start.has("folder") && { "f/c.md": "two c" }) },
         } as Record<string, Record<string, string>>,
       }
@@ -3010,7 +3048,25 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
           const notes = Object.keys(shell.vaults[shell.root])
           return { notes, folders: notes.includes("f/c.md") ? ["f"] : [] }
         },
-        note_links: () => ({ links: {}, tags: {} }),
+        note_links: ({ paths }) => {
+          const links: Record<string, string[]> = {}
+          for (const path of paths ?? Object.keys(shell.vaults[shell.root])) {
+            const named = [...(shell.vaults[shell.root][path] ?? "").matchAll(/\[\[(.*?)\]\]/g)]
+            if (named.length) links[path] = named.map((link) => link[1])
+          }
+          return { links, tags: {} }
+        },
+        rename_note: ({ from, to }) => {
+          const vault = shell.vaults[shell.root]
+          vault[to] = vault[from]
+          delete vault[from]
+        },
+        list_folders: () => ("f/c.md" in shell.vaults[shell.root] ? ["f"] : []),
+        rename_folder: ({ from, to }) => {
+          const vault = shell.vaults[shell.root]
+          vault[`${to}/c.md`] = vault[`${from}/c.md`]
+          delete vault[`${from}/c.md`]
+        },
         read_note: ({ path }) => {
           if (shell.root === "/two" && shell.unreadable === path) throw "permission denied"
           return { text: shell.vaults[shell.root][path] ?? null, stamp: "1-1" }
@@ -3476,11 +3532,13 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
       await until(async () => (await app.locator(".nib-tree-file").count()) === 2)
     }
     const close = () => app.keyboard.press("Control+w")
-    const removed = async (row: ReturnType<typeof app.locator>, path: string) => {
+    const removed = async (row: ReturnType<typeof app.locator>, path: string, vault = "/two") => {
       await row.first().click({ button: "right" })
       await app.locator(".nib-menu-item", { hasText: "Delete" }).click()
       await app.getByRole("button", { name: "Delete" }).click()
-      await until(() => app.evaluate((path) => !(path in (window as any).__shell.vaults["/two"]), path))
+      await until(() =>
+        app.evaluate(([vault, path]) => !(path in (window as any).__shell.vaults[vault]), [vault, path]),
+      )
     }
     const remove = () => removed(app.locator(".nib-tree-file", { hasText: "b" }), "b.md")
     const removeFolder = () => removed(app.locator(".nib-tree-dir", { hasText: "f" }), "f/c.md")
@@ -3575,6 +3633,142 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
     await inOther()
     await stillSaid("a vault that cannot be listed is named after a folder is deleted too")
     await nextTakesTyping("and the next note can be typed in")
+
+    // Another vault opened while notes are being changed: the shell does each
+    // step in whichever vault is open when it is asked for.
+    const vaults = () =>
+      app.evaluate(() => (window as any).__shell.vaults as Record<string, Record<string, string>>)
+    const fromOne = async (more = "") => {
+      await app.evaluate(() => localStorage.clear())
+      await app.goto("about:blank")
+      await app.goto(`${APP_URL}?both${more}#a.md`)
+      await until(async () => (await text()) === "one a" && (await app.locator(".nib-tree-file").count()) >= 2)
+    }
+    const rename = async (name: string) => {
+      await app.keyboard.press("Control+a")
+      await app.keyboard.type(name)
+      await app.keyboard.press("Enter")
+    }
+    /** Open the other vault while `command` is unanswered, then answer it. */
+    const leaveDuring = async (command: string) => {
+      await openOther()
+      // Long enough for a switch that does not wait to have been made.
+      await app.waitForTimeout(200)
+      await release(command)
+      await inOther()
+    }
+
+    await fromOne()
+    await hold("delete_note")
+    await deleteBoth(app)
+    await until(async () => !("a.md" in (await vaults())["/one"]))
+    await leaveDuring("delete_note")
+    const afterDelete = await vaults()
+    check(
+      Object.keys(afterDelete["/two"]).join() === "a.md,b.md",
+      "another vault opened while notes are being deleted loses none of its own",
+      JSON.stringify(afterDelete),
+    )
+    check(!Object.keys(afterDelete["/one"]).length, "and all of them go from the old one", JSON.stringify(afterDelete))
+
+    await fromOne()
+    await app.evaluate(() => void ((window as any).__shell.vaults["/one"]["b.md"] = "see [[a]]"))
+    await hold("rename_note")
+    await app.locator("#note-title").click()
+    await rename("c")
+    await until(async () => "c.md" in (await vaults())["/one"])
+    await leaveDuring("rename_note")
+    const afterRename = await vaults()
+    check(
+      afterRename["/one"]["b.md"] === "see [[c]]" && afterRename["/two"]["b.md"] === "two b",
+      "a note renamed as another vault opens still has the links to it updated",
+      JSON.stringify(afterRename),
+    )
+
+    await fromOne()
+    await hold("rename_note")
+    await fail("disk full")
+    await typed(" typed")
+    await until(async () => (await said()).includes("disk full"))
+    await app.locator("#note-title").click()
+    await rename("c")
+    await until(async () => "c.md" in (await vaults())["/one"])
+    await fail("")
+    await leaveDuring("rename_note")
+    const afterRetry = await vaults()
+    check(
+      afterRetry["/one"]["c.md"] === "one a typed" && !("a.md" in afterRetry["/one"]),
+      "and text of it whose save had failed is saved under the new name",
+      JSON.stringify(afterRetry),
+    )
+
+    const fileRow = (name: string) => app.locator(".nib-tree-file", { hasText: name }).first()
+    const pick = (label: string) => app.locator(".nib-menu-item", { hasText: label }).click()
+    const otherAsItWas = (all: Record<string, Record<string, string>>) =>
+      Object.entries(all["/two"]).sort().join(";") === "a.md,two a;b.md,two b;f/c.md,two c"
+
+    await fromOne("&folder")
+    await hold("rename_note")
+    await fileRow("a").click()
+    await fileRow("b").click({ modifiers: ["Alt"] })
+    await fileRow("b").click({ button: "right" })
+    await pick("Move")
+    await app.locator(".nib-switcher-item", { hasText: "f" }).first().click()
+    await until(async () => "f/a.md" in (await vaults())["/one"])
+    await leaveDuring("rename_note")
+    const afterMove = await vaults()
+    check(
+      Object.keys(afterMove["/one"]).sort().join() === "f/a.md,f/b.md,f/c.md" && otherAsItWas(afterMove),
+      "notes moved as another vault opens are all moved in the old one",
+      JSON.stringify(afterMove),
+    )
+
+    await fromOne("&folder")
+    await app.evaluate(() => void ((window as any).__shell.vaults["/one"]["b.md"] = "see [[f/c.md]]"))
+    await hold("rename_folder")
+    await app.locator(".nib-tree-dir", { hasText: "f" }).first().click({ button: "right" })
+    await pick("Rename folder")
+    await rename("g")
+    await until(async () => "g/c.md" in (await vaults())["/one"])
+    await leaveDuring("rename_folder")
+    const afterFolder = await vaults()
+    check(
+      afterFolder["/one"]["b.md"] === "see [[g/c.md]]" && otherAsItWas(afterFolder),
+      "a folder renamed as another vault opens still has the links into it updated",
+      JSON.stringify(afterFolder),
+    )
+
+    await fromOne("&folder")
+    await hold("read_note")
+    await fileRow("b").click({ button: "right" })
+    await pick("Duplicate")
+    await leaveDuring("read_note")
+    const afterCopy = await vaults()
+    check(
+      afterCopy["/one"]["b 2.md"] === "one b" && otherAsItWas(afterCopy),
+      "a note duplicated as another vault opens is copied in the old one",
+      JSON.stringify(afterCopy),
+    )
+
+    // Reading the vault after a delete is not waited for, as that can be long.
+    for (const [how, end] of [
+      ["is read", () => release("list_index")],
+      ["cannot be read", () => app.evaluate(() => (window as any).__refuse["list_index"]("permission denied"))],
+    ] as const) {
+      await fromOne()
+      await hold("list_index")
+      await removed(app.locator(".nib-tree-file", { hasText: "a" }), "a.md", "/one")
+      await holdNoMore("list_index")
+      await openOther()
+      const there = await until(async () => (await said()) === "vault is now /two")
+      await end()
+      await app.waitForTimeout(200)
+      check(
+        there && (await text()) === "two a" && (await said()) === "vault is now /two",
+        `a vault left after a delete opens nothing in the new one once it ${how}`,
+        `${await text()}, ${await said()}`,
+      )
+    }
   } finally {
     await context.close()
   }

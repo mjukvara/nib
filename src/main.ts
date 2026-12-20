@@ -140,6 +140,21 @@ let writing: Promise<void> = Promise.resolve()
  */
 const unsaved = new Map<string, { text: string; expected: string | null; error: string }>()
 
+/**
+ * Changes to the vault's files under way, other than saves of what is typed:
+ * a delete, a move, a rename and the links it updates. Each step goes to
+ * whichever vault is open when it is asked for, so another is not to be opened
+ * between two.
+ */
+const changes = new Set<Promise<unknown>>()
+
+/** Run a change that has to be done before the vault is left. */
+function changing<T>(change: () => Promise<T>): Promise<T> {
+  const done = change().finally(() => changes.delete(done))
+  changes.add(done)
+  return done
+}
+
 function flushSave(): Promise<void> {
   clearTimeout(saveTimer)
   saveTimer = undefined
@@ -180,14 +195,18 @@ function saveFailed(note: string, text: string, expected: string | null, err: un
 
 /**
  * Write everything that is not on disk yet, before something that would lose
- * it. What could not be written is left in `unsaved`.
+ * it, and finish the changes under way. What could not be written is left in
+ * `unsaved`.
  *
  * What is typed while a slow save is under way goes too, and what an earlier
  * save failed to write is tried once more, in whichever note it was. `before`
  * is what the status line says it waits for, if anything.
  */
 async function saveEverything(before?: string) {
-  if (before && (pending || saving || unsaved.size)) status(`saving before ${before}…`, "pending")
+  if (before && (pending || saving || unsaved.size || changes.size)) status(`saving before ${before}…`, "pending")
+  // First, as a rename takes what failed to be saved along to the new name.
+  // What fails is said by whoever asked for the change.
+  await Promise.allSettled(changes)
   for (const [note, failed] of unsaved) {
     // In turn with other writes, and not where newer text of the note is to
     // be written, or was by then.
@@ -198,9 +217,10 @@ async function saveEverything(before?: string) {
     )
   }
   do {
+    await Promise.allSettled(changes)
     await flushSave()
     await writing
-  } while (pending)
+  } while (pending || changes.size)
 }
 
 /**
@@ -357,11 +377,14 @@ async function moveNote(from: string, to: string): Promise<boolean> {
   let updated: number
   moving.add(from)
   try {
-    // A pending save belongs to the old name, and would recreate it.
-    await flushSave()
-    await renameNote(from, to)
-    updated = await repointLinks(notes, from, to)
-    followRename(from, to)
+    updated = await changing(async () => {
+      // A pending save belongs to the old name, and would recreate it.
+      await flushSave()
+      await renameNote(from, to)
+      const links = await repointLinks(notes, from, to)
+      followRename(from, to)
+      return links
+    })
   } catch (err) {
     status(String(err), "error")
     return false
@@ -893,7 +916,7 @@ async function moveFromMenu(paths: string[]) {
     recent: [],
     placeholder: paths.length > 1 ? `Move ${paths.length} notes to…` : `Move "${titleOf(paths[0])}" to…`,
     create: false,
-    onPick: (folder) => void moveInto(paths, folder === ROOT ? "" : folder),
+    onPick: (folder) => void changing(() => moveInto(paths, folder === ROOT ? "" : folder)),
     onClose: backToNote,
   })
 }
@@ -1010,13 +1033,16 @@ async function pickFolder(placeholder: string, current: string): Promise<string 
  */
 async function createNote(path: string, newTab = false, write = false) {
   if (!knownNotes.includes(path)) {
+    const root = vaultRoot
     try {
-      stamps.set(path, await saveNote(path, "", null))
+      stamps.set(path, await changing(() => saveNote(path, "", null)))
       await refreshIndex()
     } catch (err) {
-      status(String(err), "error")
+      if (vaultRoot === root) status(String(err), "error")
       return
     }
+    // Another vault was opened, rather than wait for this one to be read.
+    if (vaultRoot !== root) return
     write = true
   }
   pendingWrite = write
@@ -1049,15 +1075,16 @@ async function newFolderIn(folder: string) {
   const parent = answer.folder
 
   try {
-    await createFolder(`${parent ? `${parent}/` : ""}${answer.text}`)
+    await changing(() => createFolder(`${parent ? `${parent}/` : ""}${answer.text}`))
   } catch (err) {
     status(String(err), "error")
     return
   }
   // The folder list is its own walk of the vault, so it has to be asked
   // again: nothing about a new folder reaches the tree otherwise.
+  const root = vaultRoot
   await refreshIndex()
-  status(`made ${parent ? `${parent}/` : ""}${answer.text}`)
+  if (vaultRoot === root) status(`made ${parent ? `${parent}/` : ""}${answer.text}`)
 }
 
 /**
@@ -1103,24 +1130,28 @@ async function moveFolder(path: string, to: string) {
   // links are found, and then the old paths are gone from `knownNotes`.
   const notes = knownNotes
   const held = notes.filter((note) => note.startsWith(`${path}/`))
-  let updated: number
+  let updated: number | null
   for (const note of held) moving.add(note)
   try {
-    // Fetched now, as moving to a folder does: the tree's can be behind.
-    // The folder itself is left out, so that a change of case alone goes
-    // through, as it does for a note.
-    const same = (other: string) => other.toLowerCase() === to.toLowerCase()
-    const taken = (await listFolders()).some((folder) => folder !== path && same(folder))
-    const inside = (note: string) => note.toLowerCase().startsWith(`${to.toLowerCase()}/`)
-    if (taken || notes.some((note) => !held.includes(note) && inside(note))) {
+    updated = await changing(async () => {
+      // Fetched now, as moving to a folder does: the tree's can be behind.
+      // The folder itself is left out, so that a change of case alone goes
+      // through, as it does for a note.
+      const same = (other: string) => other.toLowerCase() === to.toLowerCase()
+      const taken = (await listFolders()).some((folder) => folder !== path && same(folder))
+      const inside = (note: string) => note.toLowerCase().startsWith(`${to.toLowerCase()}/`)
+      if (taken || notes.some((note) => !held.includes(note) && inside(note))) return null
+      // A pending save belongs to the old path, and would recreate it.
+      await flushSave()
+      await renameFolder(path, to)
+      const links = await repointFolderLinks(notes, new Set(held), path, to)
+      for (const note of held) followRename(note, to + note.slice(path.length))
+      return links
+    })
+    if (updated === null) {
       status(`there is already a folder called ${to}`, "error")
       return
     }
-    // A pending save belongs to the old path, and would recreate it.
-    await flushSave()
-    await renameFolder(path, to)
-    updated = await repointFolderLinks(notes, new Set(held), path, to)
-    for (const note of held) followRename(note, to + note.slice(path.length))
   } catch (err) {
     status(String(err), "error")
     return
@@ -1182,8 +1213,10 @@ async function removeFolder(path: string) {
   }
 
   try {
-    await flushSave()
-    await deleteFolder(path)
+    await changing(async () => {
+      await flushSave()
+      await deleteFolder(path)
+    })
   } catch (err) {
     status(String(err), "error")
     return
@@ -1204,6 +1237,7 @@ async function removeFolder(path: string) {
   }
 
   const failed = await indexWithout(held)
+  if (failed === null) return
   if (showingWentAway) {
     await openAfterDelete(tabs[Math.max(0, index - 1)] ?? defaultNote(), failed)
   } else {
@@ -1216,27 +1250,31 @@ async function removeFolder(path: string) {
 /**
  * Read the vault again after `gone` were deleted. Returns what to say when it
  * cannot be read: the next note is opened all the same, or nothing could be
- * typed in, and that must not be one of those.
+ * typed in, and that must not be one of those. Returns null when another vault
+ * was opened meanwhile, which has its own note to show.
  */
-async function indexWithout(gone: string[]): Promise<string> {
+async function indexWithout(gone: string[]): Promise<string | null> {
   const root = vaultRoot
+  let failed = ""
   try {
     await refreshIndex()
-    return ""
   } catch (err) {
-    if (vaultRoot === root) knownNotes = knownNotes.filter((note) => !gone.includes(note))
-    return `could not read ${root}: ${err}`
+    failed = `could not read ${root}: ${err}`
   }
+  if (vaultRoot !== root) return null
+  if (failed) knownNotes = knownNotes.filter((note) => !gone.includes(note))
+  return failed
 }
 
 /** Open the note after one deleted, and say what `failed` once its name would cover it. */
 async function openAfterDelete(next: string, failed: string) {
+  const root = vaultRoot
   const arrived = shown(next)
   openNote(next)
   if (!failed) return
   await arrived
   // If it could not be read either, the status line says that.
-  if (loadedNote === next) status(failed, "error")
+  if (loadedNote === next && vaultRoot === root) status(failed, "error")
 }
 
 /** `name`, `name 2`, `name 3` -- the first that is not taken. */
@@ -1250,15 +1288,19 @@ function freeName(path: string): string {
 }
 
 async function duplicateNote(path: string) {
+  const root = vaultRoot
   try {
-    if (path === currentNote) await flushSave()
-    const { text } = await loadNote(path)
-    const copy = freeName(path)
-    await saveNote(copy, text ?? "")
+    const copy = await changing(async () => {
+      if (path === currentNote) await flushSave()
+      const { text } = await loadNote(path)
+      const free = freeName(path)
+      await saveNote(free, text ?? "")
+      return free
+    })
     await refreshIndex()
-    openNote(copy)
+    if (vaultRoot === root) openNote(copy)
   } catch (err) {
-    status(String(err), "error")
+    if (vaultRoot === root) status(String(err), "error")
   }
 }
 
@@ -1302,12 +1344,14 @@ async function removeNotes(paths: string[]) {
   const gone: string[] = []
   let failed = ""
   try {
-    await flushSave()
-    for (const path of paths) {
-      await deleteNote(path)
-      unsaved.delete(path)
-      gone.push(path)
-    }
+    await changing(async () => {
+      await flushSave()
+      for (const path of paths) {
+        await deleteNote(path)
+        unsaved.delete(path)
+        gone.push(path)
+      }
+    })
   } catch (err) {
     failed = String(err)
   }
@@ -1329,6 +1373,7 @@ async function removeNotes(paths: string[]) {
   }
 
   const unlisted = await indexWithout(gone)
+  if (unlisted === null) return
   failed ||= unlisted
   if (wasShowing) {
     await openAfterDelete(before.at(-1) ?? left[0] ?? defaultNote(), failed)
@@ -1679,7 +1724,7 @@ function drawSidebar() {
     },
     onMenu: (path, x, y) => noteMenu(path, x, y),
     onFolderMenu: (path, x, y) => folderMenu(path, x, y),
-    onMove: (notes, folder) => void moveInto(notes, folder),
+    onMove: (notes, folder) => void changing(() => moveInto(notes, folder)),
     onMoveFolder: (folder, into) => void moveFolderInto(folder, into),
     // Where Mod-N puts one, and for the same reason.
     onNewNote: () => void newNoteIn(folderOf(currentNote)),

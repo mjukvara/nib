@@ -117,7 +117,9 @@ tree can show it in the file manager, which a browser has no equivalent of.
 
 What was just typed is saved in the old vault before another opens, with
 another try at any save that failed before. If it still cannot be saved, nib
-asks whether to open the other vault anyway, which loses it. From then until a
+asks whether to open the other vault anyway, which loses it. Notes still being
+deleted, moved or renamed are finished with first too, as they are before the
+window closes. From then until a
 note of the new vault is shown, the note takes no typing and the shortcuts do
 nothing. The button stays in reach, for a vault that turns out too big to wait for,
 or that cannot be read.
