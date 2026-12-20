@@ -45,7 +45,8 @@ run -v "$here:/packaging:ro" -v "$packages:/packages:ro" -v "$work:/work" \
         export DEBIAN_FRONTEND=noninteractive
         apt-get update -qq
         apt-get install -qq -y createrepo-c apt-utils gnupg >/dev/null
-        gpg --batch --quiet --passphrase "" --quick-generate-key check default default never
+        # The kind of key the real one is.
+        gpg --batch --quiet --passphrase "" --quick-generate-key check ed25519 sign never
         PACKAGES_GPG_KEY=$(gpg --batch --armor --export-secret-keys)
         export PACKAGES_GPG_KEY
         /packaging/repositories.sh /work/older-packages /work/older file:///site

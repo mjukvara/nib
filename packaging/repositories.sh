@@ -25,6 +25,10 @@ trap 'gpgconf --kill all; rm -rf "$GNUPGHOME"' EXIT
 gpg --batch --quiet --import <<<"$PACKAGES_GPG_KEY"
 # Not passed on to the tools below, which have no use for it.
 unset PACKAGES_GPG_KEY
+# For the log, to tell which key signed: its algorithm, fingerprint and user
+# ID, which are public, as nib.asc has them too.
+echo "Signing with:"
+gpg --batch --quiet --list-keys --keyid-format none
 
 mkdir "$site"
 gpg --armor --export >"$site/nib.asc"

@@ -231,7 +231,10 @@ Debian and Fedora containers, and sees that tampered metadata is refused. The
 workflow runs it before it deploys, and on a pull request that changes either.
 It upgrades from the second newest release, so one that does not install keeps
 the next one out too, until it is marked as a pre-release, which leaves it out.
-To run it here, which needs `podman`:
+Marking it starts nothing, so the workflow then has to be started by hand on
+`main`. That deploys to users, so agents never do it, nor mark a release. The
+`site` job's log names the algorithm, fingerprint and user ID of the key it
+signed with. To run the check here, which needs `podman`:
 
 ```sh
 packaging/download.sh /tmp/nib-packages
