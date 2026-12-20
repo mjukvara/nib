@@ -669,7 +669,10 @@ async function displayNote(path: string) {
       doc = note.text
       stamps.set(path, note.stamp)
     } catch (err) {
-      if (turn === opens) status(String(err), "error")
+      // With the old vault's note still showing, which may have the same name,
+      // the path alone would not say which of them it is.
+      const where = noteArriving ? `${vaultRoot}/${path}` : path
+      if (turn === opens) status(`could not read ${where}: ${err}`, "error")
       return
     }
   } while (pending)
@@ -698,6 +701,7 @@ async function displayNote(path: string) {
   loadedNote = path
   // Before the note is given the focus, which it cannot take until then.
   noteArriving?.()
+  noteArriving = null
   // A hash typed by hand can name a note no tab is holding.
   if (!tabs.includes(path)) tabs = [...tabs, path]
   closeOldTabs(path)
@@ -1504,43 +1508,45 @@ async function savedForSwitching(): Promise<boolean> {
  * written.
  *
  * `said` goes in the status line once that note is shown, since showing it
- * writes the note's name there. An error from reading it stays instead.
+ * writes the note's name there. An error from reading it, or the vault, stays
+ * instead, and so does the hold: the text in the editor is still the old
+ * vault's, and what is typed there would be saved nowhere. Any note shown
+ * later lets go of it, as does another vault opened.
  */
 async function openVault(root: string, said: string) {
   await flushSave()
-  const release = hold("note")
-  try {
-    leaveVault()
-    // A note of the old vault still being read is not to be shown in this one.
-    opens++
-    vaultRoot = root
-    setStorageNamespace(root)
-    reloadSidebarState()
-    knownLinks = {}
-    knownTags = {}
-    loadedNote = null
-    states.clear()
-    unsaved.clear()
-    tabs = []
-    pinned = []
-    knownNotes = []
-    knownFolders = []
-    drawSidebar()
+  noteArriving = hold("note")
+  leaveVault()
+  // A note of the old vault still being read is not to be shown in this one.
+  opens++
+  vaultRoot = root
+  setStorageNamespace(root)
+  reloadSidebarState()
+  knownLinks = {}
+  knownTags = {}
+  loadedNote = null
+  states.clear()
+  unsaved.clear()
+  tabs = []
+  pinned = []
+  knownNotes = []
+  knownFolders = []
+  drawSidebar()
 
+  try {
     await refreshIndex()
-    // Yet another vault was opened, rather than wait for this one.
-    if (vaultRoot !== root) return
-    const next = knownNotes.includes(currentNote) ? currentNote : startupNote()
-    await restartHistory(next)
-    const arrived = shown(next)
-    noteArriving = release
-    openNote(next)
-    await arrived
-    if (loadedNote === next) status(said)
-  } finally {
-    if (noteArriving === release) noteArriving = null
-    release()
+  } catch (err) {
+    if (vaultRoot === root) status(`could not read ${root}: ${err}`, "error")
+    return
   }
+  // Yet another vault was opened, rather than wait for this one.
+  if (vaultRoot !== root) return
+  const next = knownNotes.includes(currentNote) ? currentNote : startupNote()
+  await restartHistory(next)
+  const arrived = shown(next)
+  openNote(next)
+  await arrived
+  if (loadedNote === next) status(said)
 }
 
 // The latest read of the index, settled once it is in `knownNotes`.

@@ -2991,6 +2991,8 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
         typing: false,
         // What the shell is asked for is answered once this settles.
         held: {} as Record<string, Promise<void> | undefined>,
+        // What the shell refuses in the second vault: a command, or a note.
+        unreadable: "",
         vaults: {
           "/one": { "a.md": "one a", "b.md": "one b" },
           "/two": { "a.md": "two a" },
@@ -2998,9 +3000,15 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
       }
       const answers: Record<string, (args: any) => unknown> = {
         current_vault: () => shell.root,
-        list_index: () => ({ notes: Object.keys(shell.vaults[shell.root]), folders: [] }),
+        list_index: () => {
+          if (shell.root === "/two" && shell.unreadable === "list_index") throw "permission denied"
+          return { notes: Object.keys(shell.vaults[shell.root]), folders: [] }
+        },
         note_links: () => ({ links: {}, tags: {} }),
-        read_note: ({ path }) => ({ text: shell.vaults[shell.root][path] ?? null, stamp: "1-1" }),
+        read_note: ({ path }) => {
+          if (shell.root === "/two" && shell.unreadable === path) throw "permission denied"
+          return { text: shell.vaults[shell.root][path] ?? null, stamp: "1-1" }
+        },
         write_note: async ({ path, text }) => {
           if (shell.error) throw shell.error
           if (shell.clash) {
@@ -3153,8 +3161,10 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
       app.evaluate((command) => {
         const { held } = (window as any).__shell
         let release = () => {}
-        held[command] = new Promise<void>((resolve) => (release = resolve))
+        let refuse = (_error: string) => {}
+        held[command] = new Promise<void>((resolve, reject) => ([release, refuse] = [resolve, reject]))
         ;((window as any).__release ??= {})[command] = release
+        ;((window as any).__refuse ??= {})[command] = refuse
       }, command)
     /** Later calls are answered at once from here on; those waiting, on `release`. */
     const holdNoMore = (command: string) =>
@@ -3249,6 +3259,23 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
       JSON.stringify(await shell()),
     )
 
+    // The same, with the vault that was left refused in the end.
+    await opened()
+    await hold("list_index")
+    await openOther()
+    await until(async () => (await shell()).root === "/two")
+    await holdNoMore("list_index")
+    await app.evaluate(() => void ((window as any).__shell.pick = "/one"))
+    await openOther()
+    const returned = await until(async () => (await said()) === "vault is now /one")
+    await app.evaluate(() => (window as any).__refuse["list_index"]("permission denied"))
+    await app.waitForTimeout(200)
+    check(
+      returned && (await said()) === "vault is now /one",
+      "nor is an error from reading it shown over the vault it was left for",
+      await said(),
+    )
+
     // Refused a third vault while the second is being read: the note showing is
     // still the first's, so it is not to be let go of yet.
     await opened()
@@ -3285,6 +3312,52 @@ await composedAroundWidgets(PHONE_DEVICE, "on a phone")
       await until(async () => (await shell()).one.length === "one a".length + 1),
       "a vault that cannot be opened leaves the old one to be typed in",
       JSON.stringify(await shell()),
+    )
+
+    // The shell has changed vaults, but the new one, or its first note, cannot
+    // be read: the text showing is still the old vault's, with nowhere to go.
+    const unreadable = (what: string) =>
+      app.evaluate((what) => void ((window as any).__shell.unreadable = what), what)
+    await opened()
+    await unreadable("list_index")
+    await openOther()
+    const explained = await until(async () => (await said()) === "could not read /two: permission denied")
+    await typeAnyway()
+    check(
+      explained && (await text()) === "one a" && !(await inNote()),
+      "a vault whose notes cannot be listed says so, and the old note takes no typing",
+      `${await said()}, ${await text()}`,
+    )
+    await unreadable("")
+    await openOther()
+    await inOther()
+    await until(inNote)
+    await app.keyboard.type("x")
+    check(
+      await until(async () => (await shell()).two.length === "two a".length + 1),
+      "and it can be opened again once they can",
+      JSON.stringify(await shell()),
+    )
+
+    await opened()
+    await app.evaluate(() => void ((window as any).__shell.vaults["/two"]["b.md"] = "two b"))
+    await unreadable("a.md")
+    await openOther()
+    const noted = await until(async () => (await said()) === "could not read /two/a.md: permission denied")
+    await typeAnyway()
+    check(
+      noted && (await text()) === "one a" && !(await inNote()),
+      "nor does it when the new vault's first note cannot be read, which is named",
+      `${await said()}, ${await text()}`,
+    )
+    await app.locator(".nib-tree-file", { hasText: "b" }).first().click()
+    await until(async () => (await text()) === "two b")
+    await until(inNote)
+    await app.keyboard.type("x")
+    check(
+      await until(() => app.evaluate(() => (window as any).__shell.vaults["/two"]["b.md"].length === "two b".length + 1)),
+      "and another one opened from the tree can be typed in",
+      await text(),
     )
   } finally {
     await context.close()

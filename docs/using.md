@@ -119,7 +119,8 @@ What was just typed is saved in the old vault before another opens, with
 another try at any save that failed before. If it still cannot be saved, nib
 asks whether to open the other vault anyway, which loses it. From then until a
 note of the new vault is shown, the note takes no typing and the shortcuts do
-nothing. The button stays in reach, for a vault that turns out too big to wait for.
+nothing. The button stays in reach, for a vault that turns out too big to wait for,
+or that cannot be read.
 
 In a browser the vault is fixed at `notes/`, so there is no picker.
 

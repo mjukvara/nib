@@ -8,6 +8,10 @@ own.
 
 ## 2026-12-20
 
+- When another vault cannot be read, the note of the old one takes no typing
+  any more, as it was saved nowhere. The status line says what went wrong, and
+  another vault, or another note in the tree, can be opened instead.
+
 ### Smaller changes
 
 - The page of each release on GitHub lists its important changes, where it only
