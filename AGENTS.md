@@ -18,11 +18,15 @@ and any other agent should read it too when it is there.
 
 `CHANGELOG.md` says what changed, newest first under the day it was made. A
 change adds its line there in the same commit, so dropping the commit drops
-the line with it. The app shows it after an update, so say what is different
-for someone using nib, not how the code got there. What a release offers and
-how to install or update nib, such as with Obtainium, belongs there too. Other
-changes to the README and the docs, the checks, CI, the dev server or how nib
-is built need no line.
+the line with it. A small change, one that few would notice or miss, goes last
+in its day, under a `### Smaller changes` heading, which is added when the day
+has none. The text of a GitHub Release gives the first sentence of every other
+entry, so let that sentence say what changed on its own, and covers the small
+ones in one line. The app shows the changelog after an update, so say what is
+different for someone using nib, not how the code got there. What a release
+offers and how to install or update nib, such as with Obtainium, belongs there
+too. Other changes to the README and the docs, the checks, CI, the dev server
+or how nib is built need no line.
 
 ## Building the Android app
 
@@ -202,22 +206,24 @@ It builds each platform's files on that platform's runner, with the tag's
 version, which overrides the `0.1.0` in the manifests: the AppImage, the
 `deb` and the `rpm` on Linux, the NSIS `.exe` on Windows, the `.dmg` on
 macOS (Apple silicon), and the phone's APK. Once all of them are built, it
-publishes a GitHub Release named after the tag with them; a failed job, such
-as `macos` with no Mac free, holds the release back until it is re-run on its
-own and passes. The desktop files are not signed with a certificate;
-`nib.app` is signed ad hoc, and the `macos` job fails if that signature does
-not hold. The APK is signed
-with nib's release keystore, alias `nib`, from the `ANDROID_RELEASE_KEYSTORE`
-(base64) and `ANDROID_RELEASE_KEYSTORE_PASSWORD` secrets; without them the
-workflow fails before building anything. It also fails, before publishing, if
+publishes a GitHub Release named after the tag with them, and with the text
+`packaging/release-notes.ts` makes of what `CHANGELOG.md` gained since the
+previous tag; a failed job, such as `macos` with no Mac free, holds the
+release back until it is re-run on its own and passes. The desktop files are
+not signed with a certificate; `nib.app` is signed ad hoc, and the `macos` job
+fails if that signature does not hold. The APK is signed with nib's release
+keystore, alias `nib`, from the `ANDROID_RELEASE_KEYSTORE` (base64) and
+`ANDROID_RELEASE_KEYSTORE_PASSWORD` secrets; without them the workflow fails
+before building anything. It also fails, before publishing, if
 the APK's ID is not `org.dlon.nib`, since installed releases would get no more
 updates. That key is not the debug one, but an APK from `apk.yml` or a build
 here has the test build's ID, and installs beside a released one.
 Started by hand (`gh workflow run release.yml --ref next`), it builds and
 signs the same way with the version in `tauri.conf.json`, keeps the files
 as the run's artifacts for a week, and creates no release, which checks the
-packaging and the keystore secrets before a tag.
-Agents may change the workflow but never push a tag.
+packaging and the keystore secrets before a tag. Its summary page shows the
+text the release would have. Agents may change the workflow but never push a
+tag.
 
 `.github/workflows/packages.yml` runs after a release is published, and puts
 the `deb` and the `rpm` of the last five into an `apt` and a `dnf` repository

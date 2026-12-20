@@ -22,7 +22,7 @@ on:
   workflow_dispatch:
   pull_request:
     paths:
-      - packaging/**
+      - packaging/*.sh
       - .github/workflows/packages.yml
 
 permissions:

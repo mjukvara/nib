@@ -23,7 +23,8 @@
 # Started by hand (workflow_dispatch, on any branch), it does all of that but
 # the release: the same builds and signing with the version in
 # tauri.conf.json, to check the packaging before a tag. The files are the
-# run's artifacts, to try out, and nothing is published.
+# run's artifacts, to try out, and nothing is published. The text the release
+# would have is on the run's summary page.
 name: release
 
 on:
@@ -39,8 +40,15 @@ jobs:
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.version }}
+      notes: ${{ steps.notes.outputs.notes }}
     steps:
+      # With the history and the tags, for the release before this one.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.13
       # Only plain versions: Tauri wants semver, and an rpm's version cannot
       # hold the dash of a pre-release. A run started by hand has no tag and
       # takes the version in tauri.conf.json, which keeps the APK's versionCode
@@ -70,6 +78,21 @@ jobs:
             echo "::error::the ANDROID_RELEASE_KEYSTORE and ANDROID_RELEASE_KEYSTORE_PASSWORD secrets are not set"
             exit 1
           fi
+      # What the changelog gained since the previous tag, which is the nearest
+      # one other than the tag being released. Here rather than in the release
+      # job, so that a failure comes before the builds.
+      - name: notes
+        id: notes
+        run: |
+          previous=$(git describe --tags --abbrev=0 --match 'v*' --exclude "$GITHUB_REF_NAME")
+          echo "Since $previous:"
+          git show "$previous:CHANGELOG.md" > "$RUNNER_TEMP/previous.md"
+          bun packaging/release-notes.ts "$RUNNER_TEMP/previous.md" CHANGELOG.md \
+            "https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md" \
+            > "$RUNNER_TEMP/notes.md"
+          tee -a "$GITHUB_STEP_SUMMARY" < "$RUNNER_TEMP/notes.md"
+          end=$(uuidgen)
+          { echo "notes<<$end"; cat "$RUNNER_TEMP/notes.md"; echo "$end"; } >> "$GITHUB_OUTPUT"
 
   # Each build job ends by copying its files under the names the release gives
   # them into files/, which fails when one is missing, so a run started by hand
@@ -261,6 +284,7 @@ jobs:
       actions: read
     env:
       GH_TOKEN: ${{ github.token }}
+      NOTES: ${{ needs.prepare.outputs.notes }}
     steps:
       - run: |
           gh run download "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" --dir files
@@ -269,5 +293,5 @@ jobs:
         run: |
           gh release create "$GITHUB_REF_NAME" -R "$GITHUB_REPOSITORY" \
             --verify-tag --title "$GITHUB_REF_NAME" \
-            --notes "See [CHANGELOG.md](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_REF_NAME/CHANGELOG.md) for what changed." \
+            --notes "$NOTES" \
             files/*/*

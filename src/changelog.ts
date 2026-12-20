@@ -14,36 +14,13 @@
  * ever done is not what changed for anyone.
  */
 import changelog from "../CHANGELOG.md?raw"
+import { changelogEntries, type Entry } from "./changelogEntries"
 import { readStored, writeStored } from "./storage"
 
 /** Not per vault: what the app last was is the same whichever vault is open. */
 const SEEN = "md:changelog:seen"
 /** The "Never show the changelog again" box, once ticked. */
 export const NEVER = "md:changelog:never"
-
-export type Entry = { day: string; text: string }
-
-/** The changelog's bullets, each with the `## <day>` it sits under, lines rejoined. */
-export function changelogEntries(markdown: string): Entry[] {
-  const entries: Entry[] = []
-  let day = ""
-  let open: Entry | null = null
-  for (const line of markdown.split("\n")) {
-    const heading = /^## (.+)$/.exec(line)
-    if (heading) {
-      day = heading[1]!.trim()
-      open = null
-    } else if (line.startsWith("- ") && day) {
-      open = { day, text: line.slice(2).trim() }
-      entries.push(open)
-    } else if (open && /^\s+\S/.test(line)) {
-      open.text += ` ${line.trim()}`
-    } else {
-      open = null
-    }
-  }
-  return entries
-}
 
 /** FNV-1a, enough to tell a hundred-odd entries apart without keeping their text. */
 function idOf(text: string): string {

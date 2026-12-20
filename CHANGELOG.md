@@ -3,7 +3,15 @@
 What changed in nib, newest first, under the day the change was made. A
 change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
-line along.
+line along. Small changes come last in their day, under a heading of their
+own.
+
+## 2026-12-20
+
+### Smaller changes
+
+- The page of each release on GitHub lists its important changes, where it only
+  linked to this file.
 
 ## 2026-12-18
 

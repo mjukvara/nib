@@ -18,6 +18,7 @@
   "include": [
     "src",
     "server",
+    "packaging",
     "vite.config.ts"
   ]
 }
