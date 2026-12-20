@@ -24,6 +24,10 @@ own.
   with nothing done. A "Delete?" asked about a note of the old vault could
   delete the new one's note of the same name. A name being typed in the title
   renames the note in the old vault, where it could rename the new one's.
+- On Android, a note renamed, moved or deleted just as nib moves the notes to
+  shared storage is left as it was. Another note, which had its name there
+  already, could be renamed or deleted instead. A note, folder or copy made
+  then is not made, and has to be made again.
 
 ### Smaller changes
 

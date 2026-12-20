@@ -1540,6 +1540,8 @@ try {
         access: false,
         error: "",
         asked: 0,
+        // The answer about the move comes once this settles.
+        answer: undefined as Promise<void> | undefined,
         vaults: {
           "/own": { "a.md": "own a", "b.md": "own b" },
           "/shared": { "b.md": "shared b" },
@@ -1561,6 +1563,11 @@ try {
           vault[path] = text
           return stamp(text)
         },
+        rename_note: ({ from, to }) => {
+          const vault = shell.vaults[shell.root]
+          vault[to] = vault[from]
+          delete vault[from]
+        },
         adopt_shared_vault: () => {
           shell.asked++
           if (!shell.access || shell.root === "/shared") return null
@@ -1577,12 +1584,20 @@ try {
           metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } },
           transformCallback: () => 0,
           convertFileSrc: (path: string) => path,
-          invoke: async (command: string, args: unknown) => answers[command]?.(args) ?? null,
+          invoke: async (command: string, args: unknown) => {
+            const answer = answers[command]?.(args) ?? null
+            if (command === "adopt_shared_vault") await shell.answer
+            return answer
+          },
         },
       })
     })
     const { until } = waitsOn(app)
-    const shell = () => app.evaluate(() => structuredClone((window as any).__shell)) as Promise<any>
+    const shell = () =>
+      app.evaluate(() => {
+        const { answer: _, ...rest } = (window as any).__shell
+        return structuredClone(rest)
+      }) as Promise<any>
     const set = (to: object) => app.evaluate((to) => void Object.assign((window as any).__shell, to), to)
     const text = () => app.evaluate(() => (window as any).__view.state.doc.toString() as string)
     const said = () => app.locator("#status").innerText()
@@ -1650,6 +1665,47 @@ try {
     await moved()
     const after = (await shell()).vaults["/shared"]
     check(after["a.md"] === "own a typed", "and moves with the text once it can be saved", JSON.stringify(after))
+
+    // Renamed while the shell moves the notes: "b" is another note there.
+    const renameDuringMove = async (access: boolean) => {
+      await opened("b")
+      await set({ access })
+      await app.evaluate(() => {
+        const shell = (window as any).__shell
+        shell.answer = new Promise<void>((resolve) => ((window as any).__answer = resolve))
+      })
+      const { asked } = await shell()
+      await toFront()
+      await until(async () => (await shell()).asked > asked)
+      await app.locator("#note-title").focus()
+      await app.keyboard.press("Control+a")
+      await app.keyboard.type("c")
+    }
+    const answer = () => app.evaluate(() => (window as any).__answer())
+    for (const left of [false, true]) {
+      await renameDuringMove(true)
+      if (left) await app.keyboard.press("Enter")
+      await answer()
+      await moved()
+      // Where it still has the cursor, leaving it is what renames.
+      await app.locator("#note-title").blur()
+      // Long enough for a rename that comes after the move.
+      await app.waitForTimeout(200)
+      const shared = (await shell()).vaults["/shared"]
+      check(
+        shared["b.md"] === "shared b" && shared["b 2.md"] === "own b" && !("c.md" in shared),
+        `a name ${left ? "given" : "being typed"} in the title while the notes move renames no other note`,
+        JSON.stringify(shared),
+      )
+    }
+    await renameDuringMove(false)
+    await app.keyboard.press("Enter")
+    await answer()
+    check(
+      await until(async () => (await shell()).vaults["/own"]["c.md"] === "own b"),
+      "and renames its own once the shell says that nothing moved",
+      JSON.stringify((await shell()).vaults),
+    )
   } finally {
     await phone.close()
   }

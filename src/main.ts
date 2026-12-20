@@ -60,7 +60,16 @@ import { mountPath, showModified, showPath } from "./path"
 import { cycleHeading, toggleList, toggleTask } from "./prefix"
 import { keyBarMargin, keyBarSpace, mountKeyBar, showHistory, showKeyBar } from "./keybar"
 import { dailyNote, dateAndTime } from "./daily"
-import { focusTitle, leaveTitle, mountTitle, restoreTitle, showTitle, titleIsFocused, titleMoved } from "./title"
+import {
+  abandonTitle,
+  focusTitle,
+  leaveTitle,
+  mountTitle,
+  restoreTitle,
+  showTitle,
+  titleIsFocused,
+  titleMoved,
+} from "./title"
 import { openSwitcher } from "./switcher"
 import { pickVault } from "./vaultPicker"
 import {
@@ -148,9 +157,26 @@ const unsaved = new Map<string, { text: string; expected: string | null; error: 
  */
 const changes = new Set<Promise<unknown>>()
 
-/** Run a change that has to be done before the vault is left. */
+/**
+ * Android's move of the notes to shared storage, from when the shell is asked
+ * for it until the vault they moved to is the one open here. It settles with
+ * that vault, or null when there was nothing to move.
+ */
+let adopting: Promise<string | null> | null = null
+
+/**
+ * Run a change that has to be done before the vault is left.
+ *
+ * One asked for while the shell moves the notes waits to hear whether it did,
+ * and is refused then: its note can have got another name, with another note
+ * at the old one.
+ */
 function changing<T>(change: () => Promise<T>): Promise<T> {
-  const done = change().finally(() => changes.delete(done))
+  const inThisVault = async () => {
+    if (await adopting) throw "the vault moved meanwhile"
+    return change()
+  }
+  const done = (adopting ? inThisVault() : change()).finally(() => changes.delete(done))
   changes.add(done)
   return done
 }
@@ -1606,8 +1632,16 @@ async function savedForSwitching(): Promise<boolean> {
     "Open anyway",
     { enterOnFocused: true },
   )
-  if (!leave) status(`still in this vault, with ${notes} not saved`, "error")
-  return leave
+  if (!leave) {
+    status(`still in this vault, with ${notes} not saved`, "error")
+    return false
+  }
+  // The title can be gone to with Tab while that is asked.
+  do {
+    leaveTitle()
+    await Promise.allSettled(changes)
+  } while (titleIsFocused() || changes.size)
+  return true
 }
 
 /**
@@ -1622,6 +1656,7 @@ async function savedForSwitching(): Promise<boolean> {
  *
  * A question, menu or palette still open is closed with nothing done: it is
  * about the old vault's notes, and its answer would be carried out in the new.
+ * So is a name being typed in the title, where the vault changed by itself.
  *
  * `said` goes in the status line once that note is shown, since showing it
  * writes the note's name there. An error from reading it, or the vault, stays
@@ -1631,11 +1666,13 @@ async function savedForSwitching(): Promise<boolean> {
  */
 async function openVault(root: string, said: string) {
   await flushSave()
+  abandonTitle()
   noteArriving = hold("note")
   leaveVault()
   // A note of the old vault still being read is not to be shown in this one.
   opens++
   vaultRoot = root
+  adopting = null
   clearPanels()
   setStorageNamespace(root)
   reloadSidebarState()
@@ -2334,11 +2371,18 @@ async function main() {
       // time nib comes to the front tries again.
       await saveEverything()
       if (unsaved.size) return
-      const root = await adoptSharedVault()
+      // Asked already, by the other of the two events below.
+      if (adopting) return
+      adopting = adoptSharedVault().catch((err) => {
+        status(String(err), "error")
+        return null
+      })
+      const root = await adopting
       // Both vaults are called `notes`, so the tree's heading cannot say
       // which one this is, and this is the one moment where which of them
       // is open is worth a line.
       if (root) await openVault(root, `vault moved to ${root}`)
+      else adopting = null
     }
     // Both events, because what a webview counts as hidden while a settings
     // screen is over it is not something to lean on. Asking twice costs a

@@ -3882,6 +3882,49 @@ async function deleteBoth(app: Page) {
         JSON.stringify(all),
       )
     }
+
+    // The question about a save that failed leaves the title in reach of Tab.
+    const anyway = app.getByRole("button", { name: "Open anyway" })
+    const renamedUnderQuestion = async () => {
+      await fromOne("&folder")
+      await fail("disk full")
+      await typed(" typed")
+      await openOther()
+      await anyway.waitFor()
+      await app.locator("#note-title").focus()
+      await app.keyboard.press("Control+a")
+      await app.keyboard.type("c")
+    }
+    const renamedInOne = (all: Record<string, Record<string, string>>) =>
+      all["/one"]["c.md"] === "one a" && !("a.md" in all["/one"]) && otherAsItWas(all)
+
+    await renamedUnderQuestion()
+    // Answered with the cursor still in the title, as a screen reader can.
+    await anyway.evaluate((button: HTMLElement) => button.click())
+    await inOther()
+    await until(async () => (await said()) === "vault is now /two")
+    const answered = await vaults()
+    check(
+      renamedInOne(answered),
+      "a name typed in the title while \"Open anyway\" is asked renames the note in the old vault",
+      JSON.stringify(answered),
+    )
+
+    await renamedUnderQuestion()
+    await hold("rename_note")
+    await anyway.click()
+    await until(async () => "c.md" in (await vaults())["/one"])
+    // Long enough for a switch that does not wait to have been made.
+    await app.waitForTimeout(200)
+    const rootMeanwhile = (await shell()).root
+    await release("rename_note")
+    await inOther()
+    const finished = await vaults()
+    check(
+      rootMeanwhile === "/one" && renamedInOne(finished),
+      "and the other vault opens only once that is done",
+      `${rootMeanwhile}, ${JSON.stringify(finished)}`,
+    )
   } finally {
     await context.close()
   }

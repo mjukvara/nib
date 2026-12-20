@@ -37,8 +37,7 @@ export function mountTitle({ onRename }: Options) {
       field?.blur()
     } else if (event.key === "Escape") {
       event.preventDefault()
-      if (field && editing) field.value = editing.name
-      field?.blur()
+      abandonTitle()
     }
   })
 
@@ -89,6 +88,12 @@ export function focusTitle() {
 
 /** Take the cursor out of the title, which renames the note if its name was changed. */
 export function leaveTitle() {
+  field?.blur()
+}
+
+/** Take the cursor out of the title, with the note keeping the name it has. */
+export function abandonTitle() {
+  if (field && editing) field.value = editing.name
   field?.blur()
 }
 
