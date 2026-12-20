@@ -3567,12 +3567,25 @@ async function deleteBoth(app: Page) {
     ] as const) {
       await beside()
       await unreadable("a.md")
+      // Whether the editor still has the focus as the error is shown, asked in
+      // that same task: the browser's own blur of what turned inert comes later.
+      await app.evaluate(() => {
+        const w = window as any
+        w.__focusedAsSaid = null
+        const watch = new MutationObserver(() => {
+          if (!document.getElementById("status")!.textContent!.startsWith("could not read")) return
+          w.__focusedAsSaid = w.__view.hasFocus
+          watch.disconnect()
+        })
+        watch.observe(document.getElementById("status")!, { childList: true, subtree: true, characterData: true })
+      })
       await leave()
       const told = await until(async () => (await said()) === "could not read a.md: permission denied")
+      const focusedThen = await app.evaluate(() => (window as any).__focusedAsSaid !== false)
       check(
-        (await takesNone()) && told,
+        (await takesNone()) && told && !focusedThen,
         `a note ${how} takes no typing when the next one cannot be read`,
-        `${await said()}, ${await text()}`,
+        `${await said()}, ${await text()}${focusedThen ? ", focused as it was said" : ""}${(await inNote()) ? ", focused" : ""}`,
       )
       const tabs = await strip()
       check(!tabs.includes("b"), "and its tab is gone", tabs.join())

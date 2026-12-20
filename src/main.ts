@@ -1579,6 +1579,11 @@ function hold(what: Held): () => void {
     document.body.inert = held === "page"
     for (const part of document.querySelectorAll<HTMLElement>("#tabs, #note-path")) part.inert = held === "note"
     document.querySelector<HTMLElement>("#app")!.inert = held === "note" || held === "text"
+    // At once: the browser takes the focus out of what turned inert only
+    // after a style update and a task of its own, which can come after the
+    // next note's error is shown, and WebKit is not bound to do it the same.
+    const focused = document.activeElement
+    if (focused instanceof HTMLElement && focused.closest("[inert]")) focused.blur()
   }
   set(what === "note" ? [mine] : [...holds, mine])
   return () => set(holds.filter((other) => other !== mine))
