@@ -27,6 +27,9 @@ own.
   somewhere else, goes where the cursor was. The letters could land at the start
   of the note. The same went for the button that shows and hides the tree, on a
   tablet or a phone held sideways.
+- On Android, going to the top of a note with the keyboard up no longer moves
+  the whole window down by the height of the status bar, and the bar of typing
+  keys stays put when the note is scrolled after it.
 
 ## 2026-12-20
 

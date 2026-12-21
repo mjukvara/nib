@@ -24,7 +24,15 @@
         android:label="${appName}"
         android:theme="@style/Theme.nib"
         android:usesCleartextTraffic="${usesCleartextTraffic}">
+        <!--
+          adjustResize, so that Android never moves the window for the
+          keyboard. Told nothing, it picks panning: with the keyboard up and
+          the cursor under the status bar, it moved the whole window down by
+          that much. Nothing is resized either, as the window is drawn edge to
+          edge: the page makes room for the keyboard itself (KeyboardWatch).
+        -->
         <activity
+            android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|keyboardHidden|keyboard|screenSize|locale|smallestScreenSize|screenLayout|uiMode"
             android:launchMode="singleTask"
             android:label="${appName}"

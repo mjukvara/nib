@@ -714,8 +714,8 @@ const barGoesWithKeyboard = async (page: Page) => {
   check(ready, "in the app, the bar is out on the keyboard before back", JSON.stringify(before))
   if (!ready) return
   adb("shell", "input", "keyevent", "KEYCODE_BACK")
-  // Waydroid's app still reports 25 pixels once the keyboard has gone.
-  const down = await waitFor("the keyboard to go", 10, async () => !keyboardShown() && (await state()).keyboard < 100)
+  // To nothing: a window that Android had moved down for the cursor left 25 pixels.
+  const down = await waitFor("the keyboard to go", 10, async () => !keyboardShown() && (await state()).keyboard === 0)
     .then(() => true, () => false)
   const after = await state()
   const focus = await focusedOn(page)
@@ -782,20 +782,19 @@ const barFollowsScroll = async (page: Page) => {
   // What a webview from 139 on does when told of the keyboard: it shrinks
   // the view by the keyboard's height, and a swipe slides it down the page by
   // as much, on the compositor, so that the bar trailed the finger. The app
-  // keeps it from being told. Waydroid's WebView 153 still keeps 24px of the
-  // view back with the keyboard up, from no inset the app passes it, and
-  // slides by that much, which `--panned` follows.
+  // keeps it from being told. Nor may Android move the window for the cursor,
+  // as it does when the manifest does not say otherwise: going to the top of
+  // the note then moved it down by 25 pixels, and the view was short by as
+  // much. A pixel is for rounding.
   check(
-    all.every((at) => at.inner - at.view < at.keyboard / 4),
-    "and the view is not shrunk for the keyboard, so it cannot slide down the page by its height",
+    all.every((at) => Math.abs(at.inner - at.view) <= 1 && at.moved === 0),
+    "and the view is as tall as the page, so it cannot slide down it",
     JSON.stringify(all.map((at) => ({ shrunk: at.inner - at.view, moved: at.moved }))),
   )
   const on = (at: (typeof all)[number]) => Math.abs(at.bar - at.seen) <= 1
   check(down.every(on), "and the bar stays on the keyboard when scrolling down", JSON.stringify(down))
   check(up.every(on), "and when scrolling back up", JSON.stringify(up))
-  // What the view is still shrunk by, when it is not the keyboard's height.
-  const held = Math.max(...all.map((at) => at.inner - at.view))
-  await barDuringSwipe(page, px, width, height, ratio, held < all[0].keyboard / 4 ? held : 0)
+  await barDuringSwipe(page, px, width, height, ratio)
 }
 /**
  * The bar stays on the keyboard during a swipe too, not only once it is
@@ -811,7 +810,6 @@ const barDuringSwipe = async (
   width: number,
   height: number,
   ratio: number,
-  held: number,
 ) => {
   await page.addStyleTag({
     content: `#keybar::before { content: ""; position: absolute; left: 0; right: 0; top: 0; height: 3px;
@@ -880,10 +878,9 @@ const barDuringSwipe = async (
     "in the app, the bar shows in screenshots taken during a swipe",
     JSON.stringify(swipes),
   )
-  // Two CSS pixels, a frame's worth of a slow finger at most, and what the
-  // WebView still slides the view by, which the bar follows a frame late.
+  // Two CSS pixels, a frame's worth of a slow finger at most.
   check(
-    off.length > 0 && off.every((d) => d <= (2 + held) * ratio),
+    off.length > 0 && off.every((d) => d <= 2 * ratio),
     "and the bar stays on the keyboard during the swipe, not only after it",
     JSON.stringify(swipes),
   )

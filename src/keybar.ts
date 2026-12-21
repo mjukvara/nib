@@ -81,10 +81,9 @@ let covered = 0
 /** How far down the page the visual viewport has moved, in CSS pixels. */
 let panned = 0
 /**
- * Less of the page than this, in CSS pixels, is covered by no keyboard. A
- * keyboard put away can leave a little behind: Waydroid's leaves 25 pixels
- * reported, and a phone's browser shrinks its view a little as its address
- * bar comes and goes.
+ * Less of the page than this, in CSS pixels, is covered by no keyboard: a
+ * phone's browser shrinks its view a little as its address bar comes and
+ * goes.
  */
 const KEYBOARD = 100
 /** Whether the note has the cursor. */
