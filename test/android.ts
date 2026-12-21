@@ -348,6 +348,7 @@ adb("shell", "am", "force-stop", PACKAGE)
  * not written.
  */
 const testNotes = new Set<string>()
+const RENAMED_FOLDER = "what_ check"
 const testNote = (name: string) => {
   const path = `/sdcard/nib/notes/${name}.md`
   testNotes.add(path)
@@ -356,8 +357,8 @@ const testNote = (name: string) => {
 const removeTestNotes = () => {
   if (!testNotes.size) return
   const paths = [...testNotes].map((path) => `"${path}"`).join(" ")
-  // The Daily folder too, if nothing else is in it.
-  const script = `'rm -f ${paths}; rmdir /sdcard/nib/notes/Daily 2>/dev/null; true'`
+  // Their folders too, if nothing else is in them.
+  const script = `'rm -f ${paths}; cd /sdcard/nib/notes && rmdir Daily "${RENAMED_FOLDER}" 2>/dev/null; true'`
   Bun.spawnSync([ADB, "-s", DEVICE, "shell", "sh", "-c", script], { timeout: 10_000 })
 }
 process.prependListener("exit", removeTestNotes)
@@ -389,6 +390,9 @@ const PLACED_FILE = testNote(`Daily/${PLACED}`)
 testNote(`Daily/${MADE}`)
 const WAITED = "waited check"
 const WAITED_FILE = testNote(WAITED)
+// A name /sdcard refuses, for the folder as for the note, and what it becomes.
+const ODD = "what? check/at 12:30"
+const RENAMED_FILE = testNote(`${RENAMED_FOLDER}/at 12_30`)
 const REFUSED = "refused check"
 const REFUSED_FILE = testNote(REFUSED)
 const LONG = "long check"
@@ -613,6 +617,7 @@ const notesComeAlong = async () => {
   adb("shell", "am", "start", "-W", "-n", ACTIVITY)
   const first = await writtenWithout(WAITED, "written while waiting")
   check(own(first), "without all-files access, notes are kept in the app's own storage", first)
+  await writtenWithout(ODD, "written under an odd name")
   // Let go of first: a page Playwright drives always counts as focused and
   // visible, and would not hear that it comes back to the front.
   await disconnect()
@@ -621,6 +626,7 @@ const notesComeAlong = async () => {
   await waitFor("the home screen", 20, () => !focused().includes(`${PACKAGE}/`) && /=Window\{/.test(focused()))
   adb("shell", "am", "start", "-W", "-n", ACTIVITY)
   check(await arrives(WAITED_FILE, "written while waiting"), "and are in the shared vault once nib has the access", WAITED_FILE)
+  check(await arrives(RENAMED_FILE, "written under an odd name"), "one whose name is refused there too, under another", RENAMED_FILE)
 
   // Taken away again, and given while nib is not running.
   device = await connected()

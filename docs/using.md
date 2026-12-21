@@ -143,11 +143,13 @@ needed. That is not a dead end -- give it the access later, from Android's
 settings, and the vault moves the moment the app comes back to the front,
 saying so in the status line. The notes written meanwhile move with it. One
 whose name is taken in `/sdcard/nib/notes` by a different note gets a number
-after its name. What is not saved yet is saved first. If that fails, the vault
-stays where it is, and the app tries again the next time it comes back to the
-front. A name being typed in the title is given to the note first too. During
-the move nib takes no typing or taps, and a note asked for from the home screen
-is not made: ask again once the status line says that the vault moved.
+after its name. Shared storage refuses some characters in names, such as `?`
+and `:`, and each becomes `_`; links to such a note are left as they were. What
+is not saved yet is saved first. If that fails, the vault stays where it is,
+and the app tries again the next time it comes back to the front. A name being
+typed in the title is given to the note first too. During the move nib takes no
+typing or taps, and a note asked for from the home screen is not made: ask
+again once the status line says that the vault moved.
 
 The same button is there on a phone too, and browses the filesystem in the app
 itself: `/sdcard` at the top, a folder a tap, and the folder you are in is

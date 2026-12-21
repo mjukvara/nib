@@ -4,7 +4,7 @@
 //! the dev server and behind the desktop app, and this is where they live.
 
 use std::collections::hash_map::DefaultHasher;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::io;
@@ -698,9 +698,42 @@ pub fn writable(dir: &Path) -> bool {
 /// the file was last changed. Nothing in `into` is replaced: a name that is
 /// taken there by another text gets a number, as a duplicated note does, and
 /// one taken by the same text, as after a move that was cut short, is that
-/// file already. What cannot be moved stays where it is and does not keep the
-/// rest from moving; the first such error is returned once the rest has.
+/// file already. Where `into` refuses some characters in names, as Android's
+/// shared storage does, they become `_`. What cannot be moved stays where it is
+/// and does not keep the rest from moving; the first such error is returned
+/// once the rest has.
 pub fn move_into(from: &Path, into: &Path) -> Result<()> {
+    fs::create_dir_all(into)?;
+    move_named(from, into, !takes_any_name(into), &mut HashSet::new())
+}
+
+/// What FAT has no room for in a name, and Android's shared storage refuses
+/// whatever it is kept on, besides control characters. The app's own storage
+/// takes them all.
+const REFUSED: &[char] = &['"', '*', ':', '<', '>', '?', '\\', '|'];
+
+/// Whether a file in `dir` can have any of `REFUSED` in its name.
+///
+/// Answered by trying, as `writable` does. A folder would not tell: Android
+/// makes one of such a name, and then refuses every file in it.
+fn takes_any_name(dir: &Path) -> bool {
+    let probe = dir.join(format!(".nib-writable{}", REFUSED.iter().collect::<String>()));
+    let taken = fs::write(&probe, b"").is_ok();
+    let _ = fs::remove_file(&probe);
+    taken
+}
+
+/// `name` with `_` for each character that `REFUSED` is about.
+fn plain_name(name: &str) -> String {
+    name.replace(|c: char| c.is_ascii_control() || REFUSED.contains(&c), "_")
+}
+
+/// `move_into`, with the names made plain when `plain`.
+///
+/// `placed` is where the notes moved so far are. Two names can become one,
+/// and the second note is then not the first moved already, even when both
+/// have the same text.
+fn move_named(from: &Path, into: &Path, plain: bool, placed: &mut HashSet<PathBuf>) -> Result<()> {
     fs::create_dir_all(into)?;
     if let Some(parent) = into.parent() {
         flush_folder(parent);
@@ -714,21 +747,27 @@ pub fn move_into(from: &Path, into: &Path) -> Result<()> {
             if !listed(&name.to_string_lossy()) {
                 return Ok(());
             }
-            let (source, target) = (entry.path(), into.join(&name));
+            let source = entry.path();
+            let target = match name.to_str() {
+                Some(name) if plain => into.join(plain_name(name)),
+                _ => into.join(&name),
+            };
             if entry.file_type()?.is_dir() {
-                move_into(&source, &target)?;
+                move_named(&source, &target, plain, placed)?;
                 // Refused while something unlisted is still in it.
                 let _ = fs::remove_dir(&source);
                 return Ok(());
             }
             let bytes = fs::read(&source)?;
-            if let Some(free) = free_for(&target, &bytes)? {
+            let (free, there) = free_for(&target, &bytes, placed)?;
+            if !there {
                 replace_atomically(&free, &bytes)?;
                 // Best effort: a wrong time is not worth leaving a note behind.
                 let _ = fs::metadata(&source)
                     .and_then(|meta| meta.modified())
                     .and_then(|time| fs::File::options().write(true).open(&free)?.set_modified(time));
             }
+            placed.insert(free);
             copied.push(source);
             Ok(())
         });
@@ -756,8 +795,9 @@ fn flush_folder(dir: &Path) {
 }
 
 /// `path`, or the first of `name 2`, `name 3` beside it that is not taken.
-/// `None` when one on the way there holds `bytes` already.
-fn free_for(path: &Path, bytes: &[u8]) -> io::Result<Option<PathBuf>> {
+/// Or one on the way there that holds `bytes` already and is not in `placed`,
+/// with `true`.
+fn free_for(path: &Path, bytes: &[u8], placed: &HashSet<PathBuf>) -> io::Result<(PathBuf, bool)> {
     let stem = path.file_stem().unwrap_or_default().to_string_lossy();
     let extension = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
     let mut candidate = path.to_path_buf();
@@ -765,11 +805,13 @@ fn free_for(path: &Path, bytes: &[u8]) -> io::Result<Option<PathBuf>> {
         match fs::symlink_metadata(&candidate) {
             Err(err) if err.kind() == io::ErrorKind::NotFound => break,
             Err(err) => return Err(err),
-            Ok(meta) if meta.is_file() && fs::read(&candidate)? == bytes => return Ok(None),
+            Ok(meta) if meta.is_file() && !placed.contains(&candidate) && fs::read(&candidate)? == bytes => {
+                return Ok((candidate, true));
+            }
             Ok(_) => candidate = path.with_file_name(format!("{stem} {n}{extension}")),
         }
     }
-    Ok(Some(candidate))
+    Ok((candidate, false))
 }
 
 /// Put `bytes` in the file at `path` so that the file holds either all of
@@ -1573,6 +1615,53 @@ mod tests {
         assert_eq!(into.vault.read("other 2.md").unwrap(), "mine");
         assert_eq!(into.vault.read("twice 3.md").unwrap(), "new");
         assert!(from.vault.is_empty().unwrap());
+    }
+
+    // Windows has no such names to move.
+    #[cfg(unix)]
+    #[test]
+    fn moving_a_vault_changes_the_names_the_new_place_refuses() {
+        let from = Fixture::new("move-names-from");
+        let into = Fixture::new("move-names-into");
+        from.put("Why?.md", "why");
+        from.put("a: b/at 12:30.md", "half past");
+        from.put("plain.md", "plain");
+        into.put("Why_.md", "another");
+
+        move_named(from.vault.root(), into.vault.root(), true, &mut HashSet::new()).unwrap();
+        assert_eq!(into.vault.list().unwrap(), ["Why_ 2.md", "Why_.md", "a_ b/at 12_30.md", "plain.md"]);
+        assert_eq!(into.vault.read("Why_ 2.md").unwrap(), "why");
+        assert_eq!(into.vault.read("Why_.md").unwrap(), "another");
+        assert_eq!(into.vault.read("a_ b/at 12_30.md").unwrap(), "half past");
+        assert!(from.vault.is_empty().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn moving_a_vault_keeps_notes_whose_names_become_one_apart() {
+        let into = Fixture::new("move-apart-into");
+        // The second time as after a move cut short before it removed anything.
+        for round in ["move-apart-from", "move-apart-again"] {
+            let from = Fixture::new(round);
+            for name in ["Why?.md", "Why:.md", "a?/b.md", "a:/b.md", "c\u{7f}.md"] {
+                from.put(name, "");
+            }
+            move_named(from.vault.root(), into.vault.root(), true, &mut HashSet::new()).unwrap();
+            assert_eq!(into.vault.list().unwrap(), ["Why_ 2.md", "Why_.md", "a_/b 2.md", "a_/b.md", "c_.md"]);
+            assert!(from.vault.is_empty().unwrap());
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn moving_a_vault_keeps_the_names_the_new_place_takes() {
+        let from = Fixture::new("move-kept-from");
+        let into = Fixture::new("move-kept-into");
+        from.put("Why?.md", "why");
+
+        move_into(from.vault.root(), into.vault.root()).unwrap();
+        assert_eq!(into.vault.list().unwrap(), ["Why?.md"]);
+        assert_eq!(fs::read_dir(into.vault.root()).unwrap().count(), 1, "nothing else is left there");
     }
 
     #[test]

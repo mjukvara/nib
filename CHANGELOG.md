@@ -13,6 +13,10 @@ own.
   was typed, renamed or deleted just then could end up in another note, which
   had the note's name there already. A note asked for from the home screen
   meanwhile is not made, and has to be asked for again.
+- On Android, notes with a `?`, a `:` or the like in their name, or in their
+  folder's, now move to shared storage with the others, with `_` in its place.
+  Shared storage refuses such names, so the notes stayed in the app's own
+  storage, out of sight. Those left there move the next time nib starts.
 - A click no longer lands some rows above or below where it was pressed after a
   turn of the wheel. The note could be drawn a few rows from where it really
   was, and stayed so until the next turn. Seen on Linux, where the note is now
