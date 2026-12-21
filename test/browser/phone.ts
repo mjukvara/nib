@@ -1540,7 +1540,13 @@ try {
         access: false,
         error: "",
         asked: 0,
-        // The answer about the move comes once this settles.
+        // What an icon on the home screen asked for.
+        shortcut: "",
+        // Whether the move is refused after all, once it is asked for.
+        refuses: false,
+        // The answers about the move come once these settle: whether there is
+        // one to make, and that it is made.
+        waits: undefined as Promise<void> | undefined,
         answer: undefined as Promise<void> | undefined,
         vaults: {
           "/own": { "a.md": "own a", "b.md": "own b" },
@@ -1568,9 +1574,10 @@ try {
           vault[to] = vault[from]
           delete vault[from]
         },
+        shared_vault_waits: () => shell.access && shell.root === "/own",
         adopt_shared_vault: () => {
           shell.asked++
-          if (!shell.access || shell.root === "/shared") return null
+          if (!shell.access || shell.refuses || shell.root === "/shared") return null
           const { "/own": own, "/shared": shared } = shell.vaults
           for (const [path, text] of Object.entries(own))
             shared[path in shared ? path.replace(".md", " 2.md") : path] = text
@@ -1580,12 +1587,14 @@ try {
       }
       Object.assign(window, {
         __shell: shell,
+        nibAndroid: { takeShortcut: () => shell.shortcut },
         __TAURI_INTERNALS__: {
           metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } },
           transformCallback: () => 0,
           convertFileSrc: (path: string) => path,
           invoke: async (command: string, args: unknown) => {
             const answer = answers[command]?.(args) ?? null
+            if (command === "shared_vault_waits") await shell.waits
             if (command === "adopt_shared_vault") await shell.answer
             return answer
           },
@@ -1595,7 +1604,7 @@ try {
     const { until } = waitsOn(app)
     const shell = () =>
       app.evaluate(() => {
-        const { answer: _, ...rest } = (window as any).__shell
+        const { answer: _, waits: __, ...rest } = (window as any).__shell
         return structuredClone(rest)
       }) as Promise<any>
     const set = (to: object) => app.evaluate((to) => void Object.assign((window as any).__shell, to), to)
@@ -1666,45 +1675,119 @@ try {
     const after = (await shell()).vaults["/shared"]
     check(after["a.md"] === "own a typed", "and moves with the text once it can be saved", JSON.stringify(after))
 
-    // Renamed while the shell moves the notes: "b" is another note there.
-    const renameDuringMove = async (access: boolean) => {
-      await opened("b")
-      await set({ access })
-      await app.evaluate(() => {
-        const shell = (window as any).__shell
-        shell.answer = new Promise<void>((resolve) => ((window as any).__answer = resolve))
-      })
-      const { asked } = await shell()
-      await toFront()
-      await until(async () => (await shell()).asked > asked)
-      await app.locator("#note-title").focus()
-      await app.keyboard.press("Control+a")
-      await app.keyboard.type("c")
-    }
+    // "b" is another note in the shared vault, so the one here gets a number
+    // there, and what is typed as "b" meanwhile would go to the wrong note.
+    const holdAnswer = (which: "waits" | "answer") =>
+      app.evaluate((which) => {
+        ;(window as any).__shell[which] = new Promise<void>((resolve) => ((window as any).__answer = resolve))
+      }, which)
     const answer = () => app.evaluate(() => (window as any).__answer())
-    for (const left of [false, true]) {
-      await renameDuringMove(true)
-      if (left) await app.keyboard.press("Enter")
-      await answer()
-      await moved()
-      // Where it still has the cursor, leaving it is what renames.
-      await app.locator("#note-title").blur()
-      // Long enough for a rename that comes after the move.
-      await app.waitForTimeout(200)
-      const shared = (await shell()).vaults["/shared"]
-      check(
-        shared["b.md"] === "shared b" && shared["b 2.md"] === "own b" && !("c.md" in shared),
-        `a name ${left ? "given" : "being typed"} in the title while the notes move renames no other note`,
-        JSON.stringify(shared),
-      )
+    const moving = async () => {
+      await opened("b")
+      await set({ access: true })
+      await holdAnswer("answer")
+      await app.locator(".cm-content").focus()
+      await toFront()
+      await until(async () => (await shell()).asked > 0)
     }
-    await renameDuringMove(false)
-    await app.keyboard.press("Enter")
+    // Focused by script, which an element that takes no typing refuses too.
+    const typeIn = async (where: string, words: string) => {
+      await app.evaluate((where) => document.querySelector<HTMLElement>(where)!.focus(), where)
+      await app.keyboard.type(words)
+    }
+
+    await moving()
+    await typeIn(".cm-content", "lost ")
+    await typeIn("#note-title", "lost")
+    // From outside the page, so it comes through all the same.
+    await set({ shortcut: "today" })
+    await app.evaluate(() => void window.dispatchEvent(new Event("nib-shortcut")))
+    // Longer than a save waits for more typing.
+    await app.waitForTimeout(800)
+    check((await text()) === "own b", "while the shell moves the notes, the note takes no typing", await text())
+    await answer()
+    const arrived = await moved()
+    const untouched = (await shell()).vaults["/shared"]
+    check(
+      arrived &&
+        untouched["b.md"] === "shared b" &&
+        untouched["b 2.md"] === "own b" &&
+        Object.keys(untouched).length === 3 &&
+        (await app.locator(".nib-confirm-text").count()) === 0,
+      "so nothing is written to another note that has its name there, asked about it, or made by a shortcut",
+      JSON.stringify(untouched),
+    )
+    const shows = await text()
+    await typeIn(".cm-content", "new ")
+    check((await text()) !== shows, "and it takes typing again once the notes have moved", await text())
+
+    // The waits let CodeMirror settle before the move and see the focus go
+    // during it. Without them the cursor jumped after the first letter typed
+    // only now and then; with them it did each time.
+    await opened("b")
+    await app.locator(".cm-content").focus()
+    await app.evaluate(() => {
+      const view = (window as any).__view
+      view.dispatch({ selection: { anchor: view.state.doc.length } })
+    })
+    await app.waitForTimeout(200)
+    await set({ access: true, refuses: true })
+    await holdAnswer("answer")
+    await toFront()
+    await until(async () => (await shell()).asked > 0)
+    await app.waitForTimeout(200)
     await answer()
     check(
-      await until(async () => (await shell()).vaults["/own"]["c.md"] === "own b"),
-      "and renames its own once the shell says that nothing moved",
+      await until(async () => app.evaluate(() => (window as any).__view.hasFocus as boolean)),
+      "a move that comes to nothing gives the note the keyboard back",
+    )
+    await app.waitForTimeout(100)
+    await app.keyboard.type(" more")
+    check(
+      await until(async () => (await shell()).vaults["/own"]["b.md"] === "own b more"),
+      "and what is typed then goes where the cursor was, in the note where it still is",
       JSON.stringify((await shell()).vaults),
+    )
+
+    // Asking whether there is a move to make does not stop the typing.
+    await opened("b")
+    await set({ access: true })
+    await holdAnswer("waits")
+    await toFront()
+    await typeIn(".cm-content", "kept ")
+    await answer()
+    await moved()
+    const along = (await shell()).vaults["/shared"]
+    check(
+      along["b 2.md"]?.includes("kept ") && along["b.md"] === "shared b",
+      "what is typed before the move starts goes along with its note",
+      JSON.stringify(along),
+    )
+
+    await opened("b")
+    await app.locator(".cm-content").focus()
+    await toFront()
+    await app.waitForTimeout(200)
+    check(
+      (await shell()).asked === 0 && (await app.evaluate(() => (window as any).__view.hasFocus as boolean)),
+      "with nothing to move, coming back to the front leaves the keyboard with the note",
+    )
+
+    // A name being typed in the title is given to the note before it moves.
+    await opened("b")
+    await set({ access: true })
+    await app.locator("#note-title").focus()
+    await app.keyboard.press("Control+a")
+    await app.keyboard.type("c")
+    await toFront()
+    await moved()
+    // Long enough for a rename that comes after the move.
+    await app.waitForTimeout(200)
+    const named = (await shell()).vaults["/shared"]
+    check(
+      named["b.md"] === "shared b" && named["c.md"] === "own b" && !("b 2.md" in named),
+      "a name being typed in the title as the notes move goes to its own note, and no other",
+      JSON.stringify(named),
     )
   } finally {
     await phone.close()

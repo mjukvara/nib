@@ -8,6 +8,12 @@ own.
 
 ## 2026-12-21
 
+- On Android, nib takes no typing or taps while it moves the notes to shared
+  storage, which it does once, when it is first given access to all files. What
+  was typed, renamed or deleted just then could end up in another note, which
+  had the note's name there already. A note asked for from the home screen
+  meanwhile is not made, and has to be asked for again.
+
 ### Smaller changes
 
 - Closing the window while a change to the vault is under way, such as notes
@@ -32,10 +38,6 @@ own.
   with nothing done. A "Delete?" asked about a note of the old vault could
   delete the new one's note of the same name. A name being typed in the title
   renames the note in the old vault, where it could rename the new one's.
-- On Android, a note renamed, moved or deleted just as nib moves the notes to
-  shared storage is left as it was. Another note, which had its name there
-  already, could be renamed or deleted instead. A note, folder or copy made
-  then is not made, and has to be made again.
 
 ### Smaller changes
 

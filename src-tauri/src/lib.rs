@@ -394,6 +394,24 @@ fn browse_start(notes: &Notes) -> PathBuf {
     vault(notes).root().to_path_buf()
 }
 
+/// Whether `adopt_shared_vault` would move, asked before it is.
+///
+/// Moving can give a note another name, so the page takes no typing
+/// meanwhile, which puts the phone's keyboard away. That is worth it for the
+/// one move, not every time the window returns to the front.
+#[tauri::command(async)]
+fn shared_vault_waits(app: AppHandle, notes: State<'_, Notes>) -> bool {
+    #[cfg(target_os = "android")]
+    {
+        vault(&notes).root() == private_vault(&app) && shared_vault().is_some()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        let _ = (app, notes);
+        false
+    }
+}
+
 /// Take up the shared vault, if the phone has started letting us have it.
 ///
 /// All-files access is given in Android's settings, which is somewhere the
@@ -859,6 +877,7 @@ pub fn run() {
             current_vault,
             browse_folders,
             set_vault,
+            shared_vault_waits,
             adopt_shared_vault
         ])
         .run(tauri::generate_context!())

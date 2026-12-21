@@ -145,10 +145,9 @@ saying so in the status line. The notes written meanwhile move with it. One
 whose name is taken in `/sdcard/nib/notes` by a different note gets a number
 after its name. What is not saved yet is saved first. If that fails, the vault
 stays where it is, and the app tries again the next time it comes back to the
-front. A note or folder renamed, moved or deleted during the move is left as
-it was, and so is one whose new name is still being typed in the title. A note,
-folder or copy made during the move is not made: make it again once the status
-line says that the vault moved.
+front. A name being typed in the title is given to the note first too. During
+the move nib takes no typing or taps, and a note asked for from the home screen
+is not made: ask again once the status line says that the vault moved.
 
 The same button is there on a phone too, and browses the filesystem in the app
 itself: `/sdcard` at the top, a folder a tap, and the folder you are in is

@@ -332,6 +332,16 @@ export async function adoptSharedVault(): Promise<string | null> {
   return invoke<string | null>("adopt_shared_vault")
 }
 
+/**
+ * Whether `adoptSharedVault` has a move to make, which happens once: what the
+ * page does to get ready for one would be in the way each time nib comes back
+ * to the front.
+ */
+export async function sharedVaultWaits(): Promise<boolean> {
+  if (!desktop || !android) return false
+  return invoke<boolean>("shared_vault_waits")
+}
+
 /** A directory that could become the vault, as the picker sees it. */
 export interface Browse {
   /** The directory listed. */

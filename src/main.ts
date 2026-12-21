@@ -93,6 +93,7 @@ import {
   deleteNote,
   revealNote,
   saveNote,
+  sharedVaultWaits,
   stampTime,
   watchVault,
   zoomable,
@@ -1570,17 +1571,18 @@ async function switchVault() {
   release()
   // Still in the old vault: nothing else is going to take the focus back,
   // since what usually does is a note being opened.
-  view.focus()
+  refocusNote()
 }
 
 /**
  * What takes no typing, clicks or shortcuts while the vault changes.
  *
  * The `page` is all of it, from when the shell is told of another vault until
- * it has changed: what is done to the old vault's notes would be done to the
- * new one's. The `note` is the editor and what is above it, until the new
- * vault has a note to show. The tree stays in reach then, since reading a
- * vault too big to want open takes long, and its button is the way out.
+ * it has changed, and while Android's shell moves the notes: what is done to
+ * the old vault's notes would be done to the new one's. The `note` is the
+ * editor and what is above it, until the new vault has a note to show. The
+ * tree stays in reach then, since reading a vault too big to want open takes
+ * long, and its button is the way out.
  *
  * The `text` is the editor and the title alone, until nib has a note to show,
  * its first or the one after a note closed or deleted: what is typed there has
@@ -1645,6 +1647,18 @@ const reloads = (event: KeyboardEvent) =>
   event.key === "F5" || ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "r")
 
 /**
+ * Write everything, a name being typed in the title too: it renames the note
+ * once it is left, which has to be in this vault. The title can be gone to
+ * again while a slow save is waited for.
+ */
+async function leaveTitleAndSave(before: string) {
+  do {
+    leaveTitle()
+    await saveEverything(before)
+  } while (titleIsFocused())
+}
+
+/**
  * Write what is typed before another vault opens, and say whether it may.
  *
  * Unlike a window that is to close, a vault that cannot be written to has no
@@ -1653,12 +1667,7 @@ const reloads = (event: KeyboardEvent) =>
 async function savedForSwitching(): Promise<boolean> {
   // Nothing typed from here on would have a vault to go to.
   view.contentDOM.blur()
-  do {
-    // A name typed there renames the note once it is left, which has to be in
-    // this vault too. It can be gone to again while a slow save is waited for.
-    leaveTitle()
-    await saveEverything("opening the other vault")
-  } while (titleIsFocused())
+  await leaveTitleAndSave("opening the other vault")
   // Again, as a clash answered meanwhile gives the note the focus back.
   view.contentDOM.blur()
   if (!unsaved.size) return true
@@ -2013,6 +2022,27 @@ function endComposition(view: EditorView) {
   const context = content.editContext
   content.editContext = null
   content.editContext = context
+}
+
+/**
+ * Give the note back the focus it had, with the cursor where it was.
+ *
+ * On Android, CodeMirror (6.44) takes the cursor coming back to its old place
+ * for a selection being dragged by touch, and leaves the page's selection
+ * alone for a second. The first letter typed in that second moves the page's
+ * selection to the start of the text, and the next one goes there: "more "
+ * typed after "own b" became "oown bmre ". Having CodeMirror read the
+ * selection now, and then ending that second, reaches past its public API,
+ * since it offers no way to.
+ */
+function refocusNote() {
+  view.focus()
+  const { observer, inputState } = view as unknown as {
+    observer?: { flush?(): void }
+    inputState?: { endAndroidSelection?(): void }
+  }
+  observer?.flush?.()
+  inputState?.endAndroidSelection?.()
 }
 
 function buildState(doc: string) {
@@ -2409,20 +2439,40 @@ async function main() {
       // one whose name is taken there gets another. While something cannot be
       // written the vault stays, since the text is nowhere but here; the next
       // time nib comes to the front tries again.
+      const from = vaultRoot
       await saveEverything()
       if (unsaved.size) return
+      if (!(await sharedVaultWaits())) return
+      // Again, for what was typed while the shell was asked.
+      const focused = document.activeElement
+      await leaveTitleAndSave("moving the notes")
+      if (unsaved.size) return
       // Asked already, by the other of the two events below.
-      if (adopting) return
-      adopting = adoptSharedVault().catch((err) => {
-        status(String(err), "error")
-        return null
-      })
+      if (adopting || vaultRoot !== from) return
+      // At once after the save, so that nothing is typed in between: a note
+      // can get another name as it moves, with another note at the old one.
+      const release = hold("page")
+      status("moving the notes to shared storage…", "pending")
+      adopting = adoptSharedVault()
+        .then(async (root) => {
+          // Nothing to move is no failure when another vault, picked just
+          // before, was opened first.
+          if (!root && (await sharedVaultWaits())) status("the notes could not be moved to shared storage", "error")
+          return root
+        })
+        .catch((err) => {
+          status(String(err), "error")
+          return null
+        })
       const root = await adopting
       // Both vaults are called `notes`, so the tree's heading cannot say
       // which one this is, and this is the one moment where which of them
       // is open is worth a line.
-      if (root) await openVault(root, `vault moved to ${root}`)
-      else adopting = null
+      if (root) return openVault(root, `vault moved to ${root}`)
+      adopting = null
+      release()
+      if (focused === view.contentDOM) refocusNote()
+      else if (focused instanceof HTMLElement) focused.focus()
     }
     // Both events, because what a webview counts as hidden while a settings
     // screen is over it is not something to lean on. Asking twice costs a
