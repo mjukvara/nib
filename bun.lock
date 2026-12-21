@@ -22,7 +22,7 @@
         "codemirror": "^6.0.2",
       },
       "devDependencies": {
-        "@tauri-apps/cli": "^2.13.0",
+        "@tauri-apps/cli": "^2.13.1",
         "@types/node": "^26.4.1",
         "playwright": "^1.62.1",
         "typescript": "^7.0.2",
