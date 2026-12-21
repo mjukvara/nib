@@ -18,6 +18,7 @@ import type { Request, Route } from "playwright"
 import {
   APP_URL,
   VAULT,
+  LIMIT,
   ROADMAP,
   check,
   page,
@@ -2872,9 +2873,10 @@ try {
   }
   /**
    * Whether a read of `note`'s links on its own, as a save brings back,
-   * answers with `tag` among its tags within 10 s. A read of every note,
-   * such as the one a page load starts, names it too, but says nothing about
-   * the save; and a save can be read half written, without the tag yet.
+   * answers with `tag` among its tags. The wait takes in the save itself, so it
+   * is as long as a save is given. A read of every note, such as the one a
+   * page load starts, names it too, but says nothing about the save; and a
+   * save can be read half written, without the tag yet.
    */
   const tagReadFor = (note: string, tag: string) =>
     page
@@ -2885,7 +2887,7 @@ try {
           const tags: string[] = (await response.json().catch(() => null))?.tags?.[note] ?? []
           return tags.some((t) => t.toLowerCase() === tag.toLowerCase())
         },
-        { timeout: 10000 },
+        { timeout: LIMIT },
       )
       .then(
         () => true,
