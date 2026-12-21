@@ -49,6 +49,7 @@ import {
   frames,
   finish,
 } from "./setup.ts"
+import { cursorBelowBars } from "../phone.ts"
 
 /** What has the keyboard, by its class. */
 const focusedClass = () => page.evaluate(() => document.activeElement?.className ?? "")
@@ -436,6 +437,9 @@ try {
     JSON.stringify({ sync, cameToRest }),
   )
   await page.evaluate(() => void (window.scrollTo = (window as any).__scrollTo))
+
+  await page.evaluate(() => (window as any).__view.focus())
+  await cursorBelowBars(page, check, "on a desktop")
 } finally {
   // Away from it first: a note deleted while it shows stays in the editor,
   // and a save of it then asks about the clash.

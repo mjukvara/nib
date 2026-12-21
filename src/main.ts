@@ -58,7 +58,7 @@ import { rewriteWikiLinks } from "./rewrite"
 import { tagSyntax, taggedWith } from "./tags"
 import { mountOverview, PREVIEW_CHARS } from "./overview"
 import { mountTabs, openTabs, pinnedTabs, showTabs } from "./tabs"
-import { mountPath, showModified, showPath } from "./path"
+import { mountPath, pathMargin, showModified, showPath } from "./path"
 import { cycleHeading, toggleList, toggleTask } from "./prefix"
 import { keyBarMargin, keyBarSpace, mountKeyBar, showHistory, showKeyBar } from "./keybar"
 import { dailyNote, dateAndTime } from "./daily"
@@ -2083,6 +2083,8 @@ function buildState(doc: string) {
       // A line scrolled into view should not end up behind the keyboard,
       // which the page is drawn under rather than shrunk by.
       EditorView.coveredMargins.of(keyBarMargin),
+      // Nor behind the bars at the top, which are fixed over the page.
+      EditorView.coveredMargins.of(pathMargin),
       tooltips({ tooltipSpace: keyBarSpace }),
       // noteMarkdown() installs markdownKeymap at high precedence, so leaving
       // a list, continuing one without blank lines, and deleting a mark in a

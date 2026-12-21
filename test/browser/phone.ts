@@ -10,6 +10,7 @@ import {
   composedLinkLists,
   composedTagLists,
   composedTagSuggests,
+  cursorBelowBars,
   findInNote,
   findBelowStatusBar,
   keyBarMarksSelection,
@@ -1181,11 +1182,28 @@ try {
     const lines = Array.from({ length: 80 }, (_, i) => `line ${i}`).join("\n")
     view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: lines } })
   })
-  await pageStill(scrolling)
+  await scrolling.evaluate(() => (window as any).__view.focus())
+  await cursorBelowBars(scrolling, check, "on a phone")
   await swipe(scrolling, 400)
   const pathBottom = () =>
     scrolling.evaluate(() => Math.round(document.querySelector("#note-path")!.getBoundingClientRect().bottom))
   const long = await pathBottom()
+  // Away, the bar takes no room from the note: the line goes where it was.
+  await scrolling.keyboard.press("Control+Home")
+  await pageStill(scrolling)
+  const start = await scrolling.evaluate(() => {
+    const view = (window as any).__view
+    return {
+      cursor: Math.round(view.coordsAtPos(0)?.top ?? -1),
+      bar: Math.round(document.querySelector("#note-path")!.getBoundingClientRect().bottom),
+      height: document.querySelector<HTMLElement>("#note-path")!.offsetHeight,
+    }
+  })
+  check(
+    start.bar <= 0 && start.cursor >= 0 && start.cursor < start.height,
+    "and with the path bar away, the cursor taken to the note's start goes to the top of the screen",
+    JSON.stringify(start),
+  )
   await scrolling.evaluate(() => {
     const view = (window as any).__view
     view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "plain words here\n" } })

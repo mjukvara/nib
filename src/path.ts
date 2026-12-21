@@ -223,6 +223,21 @@ function setAway(away: boolean) {
   document.body.classList.toggle("nib-path-away", away)
 }
 
+/**
+ * Where the cursor must stay below to be seen: the bottom of the bars at the
+ * top, which are fixed over the page. For CodeMirror's `coveredMargins`,
+ * which would otherwise scroll a line to the top of the window, behind them.
+ *
+ * The bar's place in the layout rather than its rectangle, so that a bar
+ * still sliding in or out counts as where it is going. What is above it, the
+ * tabs and the status bar's strip, covers the note while it is away too.
+ */
+export function pathMargin() {
+  if (!bar || bar.hidden) return null
+  const away = document.body.classList.contains("nib-path-away")
+  return { top: bar.offsetTop + (away ? 0 : bar.offsetHeight), elt: bar }
+}
+
 function crumb(label: string, folder: string | null): HTMLElement {
   if (folder === null) {
     const here = document.createElement("span")

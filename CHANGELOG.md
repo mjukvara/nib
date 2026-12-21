@@ -17,6 +17,10 @@ own.
   turn of the wheel. The note could be drawn a few rows from where it really
   was, and stayed so until the next turn. Seen on Linux, where the note is now
   put right as soon as the wheel has come to rest; a Mac may have had the same.
+- The cursor no longer goes behind the bars at the top of the window when it is
+  taken up a note, such as with the up arrow, Page Up or Ctrl-Home. The note
+  scrolled only until the line was at the window's edge, which the tabs and the
+  note's path cover.
 
 ### Smaller changes
 

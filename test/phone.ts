@@ -1623,6 +1623,49 @@ export const swipe = async (page: Page, down: number) => {
   await pageStill(page)
 }
 
+/** How many lines up from the end of a long note is more than a screen. */
+const LINES_UP = 80
+
+/**
+ * The cursor stays below the bars at the top as it is taken up a long note
+ * that has the focus: a line at a time, and all at once. On a desktop too.
+ */
+export const cursorBelowBars = async (page: Page, check: Check, where: string) => {
+  const place = async () => {
+    await pageStill(page)
+    return page.evaluate(() => {
+      const bottom = (bar: string) => document.querySelector(bar)?.getBoundingClientRect().bottom ?? 0
+      // From the page's selection, as the app has no way to the editor. It has
+      // no rectangle on an empty line, which is then as high as the cursor.
+      const selection = getSelection()
+      const at = selection?.rangeCount ? selection.getRangeAt(0) : null
+      const node = at?.startContainer
+      const line = (node instanceof Element ? node : node?.parentElement)?.closest(".cm-line")
+      return {
+        cursor: Math.round((at?.getClientRects()[0] ?? line?.getBoundingClientRect())?.top ?? -1),
+        bars: Math.round(Math.max(bottom("#tabs"), bottom("#note-path"))),
+        y: Math.round(scrollY),
+      }
+    })
+  }
+  const below = (at: Awaited<ReturnType<typeof place>>) => at.bars > 0 && at.cursor >= at.bars
+
+  await page.keyboard.press("Control+End")
+  const end = await place()
+  for (let i = 0; i < LINES_UP; i++) await page.keyboard.press("ArrowUp")
+  const up = await place()
+  check(
+    up.y > 0 && up.y < end.y && below(up),
+    `${where}, the cursor taken up a long note stays below the bars at the top`,
+    JSON.stringify({ end, up }),
+  )
+  await page.keyboard.press("Control+End")
+  await pageStill(page)
+  await page.keyboard.press("Control+Home")
+  const home = await place()
+  check(below(home), `${where}, and so it does taken to the note's start at once`, JSON.stringify(home))
+}
+
 /**
  * The path bar goes while a long note is scrolled down and comes back as it
  * is scrolled up, and a note opened shows it whatever was scrolled before.

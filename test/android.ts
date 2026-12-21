@@ -36,6 +36,7 @@ import {
   composedLinkLists,
   composedTagLists,
   composedTagSuggests,
+  cursorBelowBars,
   findInNote,
   findBelowStatusBar,
   focusedOn,
@@ -693,6 +694,7 @@ const typedLineInSight = async (page: Page) => {
   const close = seen.every((at) => at.bar - at.bottom < at.height)
   check(close, "and just above it, not pushed up the screen", JSON.stringify(seen.map((at) => at.bar - at.bottom)))
   check(keyboardShown(), "and the keyboard is still up after it")
+  await cursorBelowBars(page, check, "in the app")
   await barFollowsScroll(page)
   await barGoesWithKeyboard(page)
   adb("shell", "input", "keyevent", "KEYCODE_BACK")
