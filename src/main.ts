@@ -120,9 +120,10 @@ function status(text: string, state: "idle" | "pending" | "error" = "idle") {
 // --- saving ---------------------------------------------------------------
 
 let saveTimer: ReturnType<typeof setTimeout> | undefined
-// The note is carried alongside the text: a save can still be pending when
-// navigation changes which note is open, and it belongs to the old one.
-let pending: { note: string; text: string } | null = null
+// What is typed and not yet handed to a write, by note. A note can be left
+// with its save still due, or behind another note's slow write, and the next
+// note's typing must not take its place.
+const pending = new Map<string, string>()
 /**
  * The note being written right now, if any.
  *
@@ -196,16 +197,27 @@ function changing<T>(change: () => Promise<T>): Promise<T> {
  */
 const changeFailures = new Set<string[]>()
 
+/**
+ * Write what is typed, and settle once it and every write before it is done.
+ *
+ * One already under way is waited for also when nothing more is to be written:
+ * a note can be left before its save lands, and moving or deleting it ahead of
+ * that save would have the save meet a file that is not there.
+ */
 function flushSave(): Promise<void> {
   clearTimeout(saveTimer)
   saveTimer = undefined
-  if (!pending) return Promise.resolve()
-  // Taken when its turn comes, not now: what is typed meanwhile goes with it,
-  // and until then `pending` says that the note has text disk does not.
-  writing = writing.then(() => {
-    const job = pending
-    pending = null
-    return job ? write(job) : undefined
+  if (!pending.size) return writing
+  // Each note's text is taken when its own write starts, not now: what is
+  // typed meanwhile goes with it, and until then `pending` says that the note
+  // has text disk does not.
+  writing = writing.then(async () => {
+    for (const note of [...pending.keys()]) {
+      const text = pending.get(note)
+      if (text === undefined) continue
+      pending.delete(note)
+      await write({ note, text })
+    }
   })
   return writing
 }
@@ -244,7 +256,7 @@ function saveFailed(note: string, text: string, expected: string | null, err: un
  * is what the status line says it waits for, if anything.
  */
 async function saveEverything(before?: string): Promise<string[]> {
-  if (before && (pending || saving || unsaved.size || changes.size)) status(`saving before ${before}…`, "pending")
+  if (before && (pending.size || saving || unsaved.size || changes.size)) status(`saving before ${before}…`, "pending")
   // What fails is said by whoever asked for the change, and is returned too,
   // for whoever waits to know.
   const failed: string[] = []
@@ -264,7 +276,7 @@ async function settle() {
     // In turn with other writes, and not where newer text of the note is to
     // be written, or was by then.
     writing = writing.then(() =>
-      unsaved.get(note) === failed && pending?.note !== note
+      unsaved.get(note) === failed && !pending.has(note)
         ? write({ note, text: failed.text }, failed.expected)
         : undefined,
     )
@@ -273,7 +285,7 @@ async function settle() {
     await Promise.allSettled(changes)
     await flushSave()
     await writing
-  } while (pending || changes.size)
+  } while (pending.size || changes.size)
 }
 
 /**
@@ -330,7 +342,7 @@ async function resolveConflict(note: string, text: string) {
     showEdited()
     // Typed while the write that clashed was under way: part of what was just
     // given up, and no longer stopped by the stamp.
-    if (pending?.note === note) pending = null
+    pending.delete(note)
     if (note === loadedNote) {
       states.delete(note)
       loadedNote = null
@@ -348,7 +360,7 @@ async function resolveConflict(note: string, text: string) {
 }
 
 function scheduleSave(note: string, text: string) {
-  pending = { note, text }
+  pending.set(note, text)
   status("unsaved", "pending")
   clearTimeout(saveTimer)
   saveTimer = setTimeout(() => void flushSave(), SAVE_DEBOUNCE_MS)
@@ -737,19 +749,24 @@ async function displayNote(path: string) {
   const turn = ++opens
   let held: EditorState | undefined
   let doc: string | null = null
-  // Again if something was typed in the note before while this one was read:
-  // that is saved first too, while the editor still holds it.
-  do {
-    await flushSave()
-    // Another note was asked for meanwhile, and that is the one to show.
-    if (turn !== opens) return
-    currentNote = path
-    // The one in the editor already, as on going back to it before the next
-    // one was read, is newer there than what is held for its tab.
-    held = path === loadedNote ? view.state : states.get(path)
-    if (held) continue
+  // What was typed in the note before is written behind this, not waited
+  // for: it stays that note's in `pending` until its write starts, also when
+  // it is typed while this one is read.
+  void flushSave()
+  currentNote = path
+  // The one in the editor already, as on going back to it before the next
+  // one was read, is newer there than what is held for its tab.
+  held = path === loadedNote ? view.state : states.get(path)
+  if (!held) {
     // The one in the editor was closed, so its text is nobody's.
     if (loadedNote === null) holdText()
+    // A write of this very note still to land would make what is read from
+    // disk older than what was typed, and its stamp would refuse the next save.
+    while (pending.has(path) || saving === path) {
+      await flushSave()
+      // Another note was asked for meanwhile, and that is the one to show.
+      if (turn !== opens) return
+    }
     try {
       const note = await loadNote(path)
       if (turn !== opens) return
@@ -765,7 +782,7 @@ async function displayNote(path: string) {
       if (loadedNote === null) drawTabs(path)
       return
     }
-  } while (pending)
+  }
 
   // Only now, with nothing left to wait for, so that it has all that was
   // typed there.
@@ -808,8 +825,8 @@ async function displayNote(path: string) {
   // Nor while the palette, search or a question is open, or the title, the
   // tree's filter or find was gone to since: none of them waits for a note
   // still being read, and what is typed is theirs.
-  const writing = opened || (doc === null && !held)
-  if (!taken && (writing || !keyboardOnScreen())) refocusNote(view)
+  const toWrite = opened || (doc === null && !held)
+  if (!taken && (toWrite || !keyboardOnScreen())) refocusNote(view)
 
   if (held) {
     // A held state already has its selection; only the scroll needs putting
@@ -1366,7 +1383,8 @@ async function duplicateNote(path: string) {
   const root = vaultRoot
   try {
     const copy = await changing(async () => {
-      if (path === currentNote) await flushSave()
+      // Its text can be waiting to be written also when another note shows.
+      if (pending.has(path) || saving === path) await flushSave()
       const { text } = await loadNote(path)
       const free = freeName(path)
       await saveNote(free, text ?? "")
@@ -1503,8 +1521,8 @@ function closeOldTabs(showing: string) {
       null,
     )
     if (oldest === null) return
-    // Not the one showing, so nothing typed is held only here: a save
-    // landed before the note showing changed.
+    // Not the one showing, so nothing typed is held only here: what is not on
+    // disk yet is in `pending`, being written, or in `unsaved`.
     tabs = tabs.filter((tab) => tab !== oldest)
     states.delete(oldest)
   }
@@ -1932,7 +1950,7 @@ async function rereadOpenNotes(only?: Set<string>) {
   for (const path of new Set([...tabs, currentNote])) {
     if (only && !only.has(path)) continue
     let showing = path === loadedNote
-    if (pending?.note === path || saving === path) continue
+    if (pending.has(path) || saving === path) continue
     // Nothing is held for a tab that has not been opened yet; it will be
     // read when it is.
     if (!showing && !states.has(path)) continue
@@ -1947,7 +1965,7 @@ async function rereadOpenNotes(only?: Set<string>) {
     // A save that started or landed during the read is this window's own
     // change, and the read may have caught the file from before it. The
     // save's own event brings the reader back to look again.
-    if (pending?.note === path || saving === path) continue
+    if (pending.has(path) || saving === path) continue
     if ((stamps.get(path) ?? null) !== stampBefore) continue
     // Navigation can also have moved on while it was read.
     showing = path === loadedNote
@@ -2149,7 +2167,7 @@ async function main() {
   // and on a desktop nobody has them open when a freeze comes.
   watchForStalls({
     doing: () =>
-      `${currentNote}, ${view.state.doc.length} chars` + (pending ? ", unsaved" : ""),
+      `${currentNote}, ${view.state.doc.length} chars` + (pending.size ? ", unsaved" : ""),
     onStall: (stall) => status(describeStall(stall), "error"),
   })
   // A handle on the editor, for the browser checks, and for the devtools of
@@ -2372,12 +2390,10 @@ async function main() {
     // A reload that did not come from the keys below, such as the browser's
     // own button. The page is gone before an answer could arrive, so this
     // is handed over and not waited for, and a conflict goes unasked.
-    if (pending) {
-      void saveNote(pending.note, pending.text, stamps.get(pending.note) ?? null, {
-        leaving: true,
-      }).catch(() => {})
-      pending = null
+    for (const [note, text] of pending) {
+      void saveNote(note, text, stamps.get(note) ?? null, { leaving: true }).catch(() => {})
     }
+    pending.clear()
   })
   // The app's window closing is not left to `beforeunload`: the shell ends
   // with its window, and takes a save handed over then with it.

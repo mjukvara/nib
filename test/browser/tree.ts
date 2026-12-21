@@ -716,6 +716,172 @@ try {
   if (existsSync(slowFile)) unlinkSync(slowFile)
 }
 
+// Another note opens while the last one's save is still under way, and what is
+// typed in it waits its turn instead of taking that save's place. Opening the
+// note being saved again waits for the save, so that it is not read from
+// before it.
+const LEFT = "browser-check-left-saving"
+const NEXT = "browser-check-opened-meanwhile"
+const leftFile = `${VAULT}/${LEFT}.md`
+const nextFile = `${VAULT}/${NEXT}.md`
+const leftCopy = `${VAULT}/${LEFT} 2.md`
+const LEFT_DIR = "browser-check-left dir"
+const leftDir = `${VAULT}/${LEFT_DIR}`
+const leftMoved = `${leftDir}/${LEFT}.md`
+const showing = (name: string, text: string) =>
+  page.evaluate(
+    ({ name, text }) =>
+      document.querySelector<HTMLInputElement>("#note-title")?.value === name &&
+      (window as any).__view.state.doc.toString() === text,
+    { name, text },
+  )
+const pick = async (name: string) => {
+  await openSwitcher()
+  await page.keyboard.type(name)
+  await offered(name)
+  await page.keyboard.press("Enter")
+}
+try {
+  writeFileSync(nextFile, "next")
+  writeFileSync(leftFile, "")
+  await indexed(`${NEXT}.md`)
+  await indexed(`${LEFT}.md`)
+  await pick(LEFT)
+  await noteOpen(`${LEFT}.md`)
+  await settled()
+
+  const held = await holdWrites("before")
+  try {
+    // Typed on through the save, so that there is more to write when the next
+    // note is asked for, which used to wait for both writes.
+    await page.keyboard.type("le")
+    await until(() => held.held() === 1)
+    await page.keyboard.type("ft")
+    await pick(NEXT)
+    check(
+      await until(() => showing(NEXT, "next"), 5_000),
+      "another note opens while the last one's save is under way",
+      `${held.held()} writes held`,
+    )
+    await page.keyboard.press("Control+End")
+    await page.keyboard.type(" too")
+    await debounced()
+    await pick(LEFT)
+    await page.waitForTimeout(300)
+    check(
+      !(await showing(LEFT, "")),
+      "the note being saved is not read again before its save lands",
+      JSON.stringify(await page.evaluate(() => (window as any).__view.state.doc.toString())),
+    )
+    held.letGo()
+    const back = await until(() => showing(LEFT, "left"))
+    await settled()
+    check(
+      back &&
+        (await diskHolds(leftFile, "left")) &&
+        (await diskHolds(nextFile, "next too")) &&
+        !(await asking()),
+      "and once it lands, each note has what was typed in it, without a clash",
+      JSON.stringify({ left: readFileSync(leftFile, "utf8"), next: readFileSync(nextFile, "utf8") }),
+    )
+  } finally {
+    held.letGo()
+    await held.done()
+  }
+
+  // Duplicated from the tree while its save waits, with another note showing,
+  // the copy has what was typed in it.
+  const again = await holdWrites("before")
+  try {
+    await page.keyboard.press("Control+End")
+    await page.keyboard.type("!")
+    await until(() => again.held() === 1)
+    await page.keyboard.type("?")
+    await pick(NEXT)
+    await until(() => showing(NEXT, "next too"), 5_000)
+    await page.locator(`.nib-tree-file[data-path="${LEFT}.md"]`).click({ button: "right" })
+    await page.locator(".nib-menu-item", { hasText: "Duplicate" }).click()
+    await page.waitForTimeout(300)
+    again.letGo()
+    await until(() => existsSync(leftCopy))
+    await settled()
+    check(
+      existsSync(leftCopy) && readFileSync(leftCopy, "utf8") === "left!?",
+      "a note duplicated while its save waits, from another note, is copied with all that was typed",
+      JSON.stringify(existsSync(leftCopy) ? readFileSync(leftCopy, "utf8") : null),
+    )
+  } finally {
+    again.letGo()
+    await again.done()
+  }
+
+  // Moved or deleted from the tree while its save is under way, with another
+  // note showing and nothing more to write, the note is saved first: a save
+  // that came after would find it gone, and ask about a clash with itself.
+  const leaveSaving = async (name: string, typed: string) => {
+    await pick(name)
+    await noteOpen(`${name}.md`)
+    const save = await holdWrites("before")
+    await page.keyboard.press("Control+End")
+    await page.keyboard.type(typed)
+    await until(() => save.held() === 1)
+    await pick(NEXT)
+    await until(() => showing(NEXT, "next too"), 5_000)
+    await page.locator(`.nib-tree-file[data-path="${name}.md"]`).click({ button: "right" })
+    return save
+  }
+  mkdirSync(leftDir, { recursive: true })
+  writeFileSync(`${leftDir}/inside.md`, "")
+  await indexed(`${LEFT_DIR}/inside.md`)
+
+  const move = await leaveSaving(LEFT, " moved")
+  try {
+    await page.locator(".nib-menu-item", { hasText: "Move to…" }).click()
+    await page.waitForSelector(".nib-switcher-input:focus")
+    await page.keyboard.type(LEFT_DIR)
+    await page.keyboard.press("Enter")
+    await page.waitForTimeout(300)
+    check(!existsSync(leftMoved), "a note is not moved before its save lands")
+    move.letGo()
+    await until(() => existsSync(leftMoved))
+    await settled()
+    check(
+      existsSync(leftMoved) &&
+        readFileSync(leftMoved, "utf8") === "left!? moved" &&
+        !existsSync(leftFile) &&
+        !(await asking()),
+      "and then moves with all that was typed, without a clash",
+      JSON.stringify({ moved: existsSync(leftMoved) && readFileSync(leftMoved, "utf8"), old: existsSync(leftFile) }),
+    )
+  } finally {
+    move.letGo()
+    await move.done()
+  }
+
+  const remove = await leaveSaving(`${LEFT} 2`, " gone")
+  try {
+    await page.locator(".nib-menu-item", { hasText: "Delete" }).click()
+    await page.locator(".nib-confirm-go").click()
+    await page.waitForTimeout(300)
+    check(existsSync(leftCopy), "a note is not deleted before its save lands")
+    remove.letGo()
+    await until(() => !existsSync(leftCopy))
+    await settled()
+    check(
+      !existsSync(leftCopy) && !(await asking()),
+      "and then is deleted, without a clash",
+      JSON.stringify({ there: existsSync(leftCopy), asking: await asking() }),
+    )
+  } finally {
+    remove.letGo()
+    await remove.done()
+  }
+} finally {
+  if (await asking()) await page.locator(".nib-choice-button", { hasText: "Keep mine" }).click()
+  for (const file of [leftFile, nextFile, leftCopy]) if (existsSync(file)) unlinkSync(file)
+  rmSync(leftDir, { recursive: true, force: true })
+}
+
 // A reload drops nothing typed within the save debounce. By the keys, the
 // write comes first: it is held here, and a reload that did not wait for it
 // asks for the page meanwhile. The file alone does not tell: a page slow to

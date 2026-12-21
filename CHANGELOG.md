@@ -8,6 +8,10 @@ own.
 
 ## 2026-12-21
 
+- Another note opens without waiting for what you typed in the last one to be
+  saved. With a busy disk, or a phone's storage, a save can take seconds, and
+  switching notes waited for it. What you type in the next note is saved after
+  it, and each note keeps its own text.
 - A new note, and today's on the first press of the day, opens as soon as it is
   written, without waiting for nib to read the whole vault again. With a busy
   disk that took seconds; on a phone it always could. The note shows in the
