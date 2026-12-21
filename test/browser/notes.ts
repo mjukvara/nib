@@ -1908,7 +1908,7 @@ try {
 {
   await page.evaluate(() => localStorage.removeItem(`md:notes:stalls`))
   const before = await page.evaluate(() => (window as any).__stalls().length)
-  await page.evaluate(async () => {
+  const { blockedAt, late } = await page.evaluate(async () => {
     // All that the status line says from here on: it names the freeze, and
     // then "saved" takes that place once the save has landed.
     const w = window as any
@@ -1920,11 +1920,13 @@ try {
     // something to name. `write_note` is the call it goes out as.
     const view = (window as any).__view
     view.dispatch({ changes: { from: 0, insert: "x" } })
+    const waitedFrom = Date.now()
     await new Promise((r) => setTimeout(r, 520))
-    const until = Date.now() + 1000
-    while (Date.now() < until) {
+    const from = Date.now()
+    while (Date.now() < from + 1000) {
       // Deliberately blocking: this is the thing being detected.
     }
+    return { blockedAt: from, late: Math.max(0, from - waitedFrom - 520) }
   })
   // Then for the save to land, so that a second record would show too.
   await until(async () => (await page.evaluate(() => (window as any).__stalls().length)) > before)
@@ -1932,10 +1934,16 @@ try {
   const stalls = await page.evaluate(() => (window as any).__stalls())
   check(stalls.length === before + 1, "a blocked main thread is recorded once", `${stalls.length}`)
   const last = stalls.at(-1)
+  // On a busy machine the page can stand still for longer than the second it
+  // was blocked for, and the record is right to say so. So it is held to the
+  // time from the start of the block until it was made, less the up to 200 ms
+  // the watchdog was not yet due, give or take 100. A page held up just before
+  // the block is late to start it, and the record may hold that time too.
+  const gone = last ? Date.parse(last.at) - blockedAt : NaN
   check(
-    last && last.ms >= 700 && last.ms <= 2000,
+    last && last.ms >= gone - 300 && last.ms <= gone + late + 100,
     "with roughly how long it was blocked for",
-    `${last?.ms}ms`,
+    `${last?.ms}ms, recorded ${gone}ms after the block began, ${late}ms late`,
   )
   check(
     typeof last?.doing === "string" && last.doing.includes("chars"),
