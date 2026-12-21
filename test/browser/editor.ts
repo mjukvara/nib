@@ -1677,8 +1677,10 @@ check(
     await page.mouse.move(box.x + box.width / 2 + 1, box.y + box.height / 2)
   }
   const preview = page.locator(".nib-link-preview")
+  // The page or this process can stand still for seconds while other programs
+  // keep the disk busy, so the preview has as long to come and go as a save has.
   await hover(0)
-  const shown = await preview.waitFor({ timeout: 3000 }).then(() => true, () => false)
+  const shown = await preview.waitFor({ timeout: LIMIT }).then(() => true, () => false)
   check(shown, "hovering a wiki link shows a preview of the note")
   const todoStart = readFileSync(`${VAULT}/TODO.md`, "utf8").slice(0, 60).trim()
   if (shown) {
@@ -1704,7 +1706,7 @@ check(
   check(page.url() === hashBefore, "hovering does not open the note")
 
   await page.mouse.move(5, 5)
-  await preview.waitFor({ state: "detached", timeout: 3000 }).catch(() => {})
+  await preview.waitFor({ state: "detached", timeout: LIMIT }).catch(() => {})
   check((await preview.count()) === 0, "moving away puts the preview away")
 
   await hover(1)
@@ -1727,16 +1729,16 @@ check(
     JSON.stringify(emptyText),
   )
   await page.mouse.move(5, 5)
-  await preview.waitFor({ state: "detached", timeout: 3000 }).catch(() => {})
+  await preview.waitFor({ state: "detached", timeout: LIMIT }).catch(() => {})
 
   await hover(0)
-  await preview.waitFor({ timeout: 3000 }).catch(() => {})
+  const shownAgain = await preview.waitFor({ timeout: LIMIT }).then(() => true, () => false)
   await page.evaluate(() => {
     const view = (window as any).__view
     view.dispatch({ changes: { from: view.state.doc.length, insert: "!" }, userEvent: "input.type" })
   })
-  await preview.waitFor({ state: "detached", timeout: 3000 }).catch(() => {})
-  check((await preview.count()) === 0, "typing puts the preview away")
+  await preview.waitFor({ state: "detached", timeout: LIMIT }).catch(() => {})
+  check(shownAgain && (await preview.count()) === 0, "typing puts the preview away", shownAgain ? "" : "(none was shown)")
   await page.mouse.move(5, 5)
 }
 
