@@ -13,6 +13,10 @@ own.
   was typed, renamed or deleted just then could end up in another note, which
   had the note's name there already. A note asked for from the home screen
   meanwhile is not made, and has to be asked for again.
+- A click no longer lands some rows above or below where it was pressed after a
+  turn of the wheel. The note could be drawn a few rows from where it really
+  was, and stayed so until the next turn. Seen on Linux, where the note is now
+  put right as soon as the wheel has come to rest; a Mac may have had the same.
 
 ### Smaller changes
 

@@ -34,6 +34,7 @@ import {
   type LinkMap,
 } from "./notes"
 import { positionRenamed, restorePosition, savePosition } from "./position"
+import { keepScrollInSync } from "./scrollSync"
 import { openSearch } from "./search"
 import { canPinNotes, followShortcuts, pinNote } from "./shortcut"
 import { findInNote, findTyped, openFind, resumeFind } from "./find"
@@ -2126,6 +2127,7 @@ async function main() {
   pasteOnlyWhereClicked()
   // After it: the press that ends a scroll refuses its paste once that has reset.
   autoscrollFromMargins(page)
+  keepScrollInSync()
   oneCutPerPress()
   // As soon as there is a page to close things in: back with the changelog
   // up, or a question, should not reach the history behind it. The tree's

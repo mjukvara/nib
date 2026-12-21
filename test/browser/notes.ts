@@ -406,6 +406,36 @@ try {
   await frames()
   check(inText !== null && (await marked()) === 0, "a middle click in the text starts no autoscroll")
   check((await pastes()) === pastesBeforeText + 1, "and pastes", `${(await pastes()) - pastesBeforeText} pastes`)
+
+  // WebKit can draw the note some rows from where it is laid out after a turn
+  // of the wheel, until it is told where the page is (`src/scrollSync.ts`).
+  // Chromium has no such fault, so this sees only that the page tells it, once
+  // the wheel is at rest, and that it leaves the note where it was.
+  await top()
+  await page.evaluate(() => {
+    const seen = { told: [] as number[][], scrolled: 0 }
+    ;(window as any).__sync = seen
+    addEventListener("scroll", () => (seen.scrolled = performance.now()))
+    const scrollTo = window.scrollTo.bind(window) as (...to: unknown[]) => void
+    ;(window as any).__scrollTo = window.scrollTo
+    ;(window as any).scrollTo = (...to: number[]) => {
+      seen.told.push([to[1], window.scrollY, Math.round(performance.now() - seen.scrolled)])
+      scrollTo(...to)
+    }
+  })
+  await page.mouse.move(450, 500)
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, 120)
+  const told = () => page.evaluate(() => (window as any).__sync.told as number[][])
+  await until(async () => (await told()).length > 0)
+  await frames()
+  const sync = await told()
+  const cameToRest = await scrollY()
+  check(
+    sync.length === 1 && cameToRest > 0 && sync[0][0] === sync[0][1] && sync[0][0] === cameToRest && sync[0][2] >= 150,
+    "a turn of the wheel ends with the engine told where the page is",
+    JSON.stringify({ sync, cameToRest }),
+  )
+  await page.evaluate(() => void (window.scrollTo = (window as any).__scrollTo))
 } finally {
   // Away from it first: a note deleted while it shows stays in the editor,
   // and a save of it then asks about the clash.
