@@ -137,11 +137,7 @@ which takes it from this page's releases:
 <br clear="right">
 
 A build from CI, or one you make yourself, installs beside a release, as
-"nib test". Builds from before 12 December 2026 were called nib too, and a
-release does not install over one of those. Uninstall that one first. Notes
-in `/sdcard/nib/notes` stay, but those written while nib did not have
-all-files access are in its own storage, even if it was given access later,
-and uninstalling deletes them.
+"nib test".
 
 ## Building it yourself
 
