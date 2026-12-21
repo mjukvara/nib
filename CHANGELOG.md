@@ -19,6 +19,10 @@ own.
 - Closing the window while a change to the vault is under way, such as notes
   being deleted, moved or renamed, stays open when that change fails, so its
   error is seen. Asked again, it closes.
+- On Android, what is typed just after "Keep mine", for a note that was changed
+  somewhere else, goes where the cursor was. The letters could land at the start
+  of the note. The same went for the button that shows and hides the tree, on a
+  tablet or a phone held sideways.
 
 ## 2026-12-20
 

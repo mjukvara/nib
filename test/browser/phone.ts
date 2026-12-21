@@ -48,6 +48,7 @@ import {
   dailyDir,
   dailyFile,
   clearDaily,
+  diskHolds,
   finish,
 } from "./setup.ts"
 
@@ -159,6 +160,50 @@ try {
       layout.beside && layout.bar === layout.tree && layout.barRight === 960 && layout.bold === "Bold",
       "on a wide screen with the tree beside the note, the bar starts at the tree's edge and its Bold is what a tap there reaches",
       JSON.stringify(layout),
+    )
+
+    // A button takes the focus and gives it back, and CodeMirror took the
+    // cursor's return for a selection dragged by touch: the letters after the
+    // first went to the start of the note.
+    const WIDE = "browser-check-wide-typing"
+    const wideFile = `${VAULT}/${WIDE}.md`
+    const wideText = () => wide.evaluate(() => (window as any).__view.state.doc.toString() as string)
+    const hasFocus = () => wideWaits.until(() => wide.evaluate(() => (window as any).__view.hasFocus as boolean))
+    writeFileSync(wideFile, "own b own")
+    await wide.goto("about:blank")
+    await wide.goto(`${APP_URL}#${encodeURIComponent(`${WIDE}.md`)}`)
+    await wideWaits.until(async () => (await wideText()) === "own b own")
+    await wide.locator(".cm-content").focus()
+    await wide.evaluate(() => (window as any).__view.dispatch({ selection: { anchor: 5 } }))
+    // Lets CodeMirror settle, so that it is the button it reacts to.
+    await wide.waitForTimeout(200)
+    await wide.locator("#sidebar-toggle").tap()
+    await hasFocus()
+    await wide.waitForTimeout(100)
+    await wide.keyboard.type(" more")
+    check(
+      (await wideText()) === "own b more own",
+      "on a wide screen, typing goes on where the cursor was after a tap on the tree's button",
+      JSON.stringify(await wideText()),
+    )
+
+    await wide.evaluate(() => {
+      const view = (window as any).__view
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: "own b two" }, selection: { anchor: 5 } })
+    })
+    await diskHolds(wideFile, "own b two")
+    await wide.keyboard.type("!")
+    writeFileSync(wideFile, "theirs")
+    const keep = wide.getByText("Keep mine", { exact: true })
+    await keep.waitFor()
+    await wide.waitForTimeout(200)
+    await keep.tap()
+    await hasFocus()
+    await wide.keyboard.type(" typed")
+    check(
+      (await wideText()) === "own b! typed two",
+      'and after "Keep mine", when the note was changed somewhere else',
+      JSON.stringify(await wideText()),
     )
     await own.close()
   }

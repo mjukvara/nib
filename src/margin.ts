@@ -10,6 +10,7 @@
 
 import type { EditorView } from "@codemirror/view"
 import { menuIsOpen } from "./menu"
+import { refocusNote } from "./refocus"
 
 export function clickPlacesCursor(view: EditorView, page: HTMLElement) {
   document.addEventListener("mousedown", (event) => {
@@ -30,6 +31,6 @@ export function clickPlacesCursor(view: EditorView, page: HTMLElement) {
     // editor rather than the text.
     event.preventDefault()
     view.dispatch({ selection: { anchor: pos } })
-    view.focus()
+    refocusNote(view)
   })
 }

@@ -7,7 +7,9 @@
  * as not existing.
  */
 
+import { EditorView } from "@codemirror/view"
 import { endingALongPress, menuOn } from "./press"
+import { refocusNote } from "./refocus"
 import { readStored, vaultKey, writeStored } from "./storage"
 import { fuzzyScore } from "./switcher"
 import { buildTree, type TreeNode } from "./tree"
@@ -139,7 +141,9 @@ function toggleButton(): HTMLButtonElement {
     // Not on a phone, either way: opening the tree there is a reason to put
     // the keyboard away, and closing it is not a reason to bring it back --
     // tapping the note is how typing starts again.
-    if (!narrow()) document.querySelector<HTMLElement>(".cm-content")?.focus()
+    const content = document.querySelector<HTMLElement>(".cm-content")
+    const view = content && EditorView.findFromDOM(content)
+    if (view && !narrow()) refocusNote(view)
   })
   document.body.appendChild(button)
   return button

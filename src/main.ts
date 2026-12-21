@@ -48,6 +48,7 @@ import {
   toggleSidebar,
 } from "./sidebar"
 import { noteOpened, noteRenamed, recentNotes } from "./recent"
+import { refocusNote } from "./refocus"
 import { setStorageNamespace } from "./storage"
 import { describeStall, watchForStalls } from "./stall"
 import { askText, chooseAction, clearPanels, confirmAction, openMenu } from "./menu"
@@ -318,7 +319,7 @@ async function resolveConflict(note: string, text: string) {
       showEdited()
       status(`kept your ${note}`)
       // The dialog took the focus; typing should carry on where it left off.
-      view.focus()
+      refocusNote(view)
       return
     }
 
@@ -339,7 +340,7 @@ async function resolveConflict(note: string, text: string) {
       states.delete(note)
     }
     status(`loaded ${note} from disk`)
-    view.focus()
+    refocusNote(view)
   } catch (err) {
     saveFailed(note, text, stamps.get(note) ?? null, err)
   }
@@ -412,7 +413,7 @@ async function renameTitled(path: string, title: string) {
   if (!(await moveNote(path, target))) restoreTitle()
   // A rename looks through every note for links, and something else can be
   // gone to before it is done.
-  if (!keyboardTaken(before)) view.focus()
+  if (!keyboardTaken(before)) refocusNote(view)
 }
 
 // The old paths of notes being moved, until what knew them there follows. On
@@ -636,7 +637,7 @@ function keyboardTaken(before: number): boolean {
  * or the tree: on a touch screen, tapping the text is how typing starts.
  */
 function backToNote() {
-  if (!keyboardOnScreen()) view.focus()
+  if (!keyboardOnScreen()) refocusNote(view)
 }
 
 function openAt(path: string, line: number, newTab = false) {
@@ -807,7 +808,7 @@ async function displayNote(path: string) {
   // tree's filter or find was gone to since: none of them waits for a note
   // still being read, and what is typed is theirs.
   const writing = opened || (doc === null && !held)
-  if (!taken && (writing || !keyboardOnScreen())) view.focus()
+  if (!taken && (writing || !keyboardOnScreen())) refocusNote(view)
 
   if (held) {
     // A held state already has its selection; only the scroll needs putting
@@ -1571,7 +1572,7 @@ async function switchVault() {
   release()
   // Still in the old vault: nothing else is going to take the focus back,
   // since what usually does is a note being opened.
-  refocusNote()
+  refocusNote(view)
 }
 
 /**
@@ -2024,27 +2025,6 @@ function endComposition(view: EditorView) {
   content.editContext = context
 }
 
-/**
- * Give the note back the focus it had, with the cursor where it was.
- *
- * On Android, CodeMirror (6.44) takes the cursor coming back to its old place
- * for a selection being dragged by touch, and leaves the page's selection
- * alone for a second. The first letter typed in that second moves the page's
- * selection to the start of the text, and the next one goes there: "more "
- * typed after "own b" became "oown bmre ". Having CodeMirror read the
- * selection now, and then ending that second, reaches past its public API,
- * since it offers no way to.
- */
-function refocusNote() {
-  view.focus()
-  const { observer, inputState } = view as unknown as {
-    observer?: { flush?(): void }
-    inputState?: { endAndroidSelection?(): void }
-  }
-  observer?.flush?.()
-  inputState?.endAndroidSelection?.()
-}
-
 function buildState(doc: string) {
   return EditorState.create({
     doc,
@@ -2292,7 +2272,7 @@ async function main() {
       // The tree is being pointed at, not moved into: typing carries on
       // where it left off. Except on a phone, where the tree is over the
       // note and focusing it would raise the keyboard over that.
-      if (!narrowScreen()) view.focus()
+      if (!narrowScreen()) refocusNote(view)
     },
     onDaily: () => void openDailyNote(),
     onPalette: () => void showSwitcher(),
@@ -2471,7 +2451,7 @@ async function main() {
       if (root) return openVault(root, `vault moved to ${root}`)
       adopting = null
       release()
-      if (focused === view.contentDOM) refocusNote()
+      if (focused === view.contentDOM) refocusNote(view)
       else if (focused instanceof HTMLElement) focused.focus()
     }
     // Both events, because what a webview counts as hidden while a settings
