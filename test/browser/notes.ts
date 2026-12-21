@@ -643,6 +643,49 @@ try {
   if (existsSync(madeDir)) rmSync(madeDir, { recursive: true })
   if (existsSync(madeRoot)) unlinkSync(madeRoot)
 }
+
+// A new note opens once it is written, while the walk of the vault after it is
+// still under way: on a busy disk, or a phone's storage, that walk takes
+// seconds. Every read of the index from then on is held until the note shows.
+const BEFORE_INDEX = "browser-check-before-index"
+const beforeIndex = `${VAULT}/${BEFORE_INDEX}.md`
+{
+  let releaseIndex = () => {}
+  const indexReleased = new Promise<void>((resolve) => (releaseIndex = resolve))
+  let indexHeld = 0
+  const holdEveryIndex = async (route: Route) => {
+    indexHeld++
+    const response = await route.fetch()
+    await indexReleased
+    await route.fulfill({ response })
+  }
+  try {
+    // Held only once the palette is open, which waits for a read under way.
+    await openSwitcher()
+    await page.keyboard.type(BEFORE_INDEX)
+    await page.route("**/api/index", holdEveryIndex)
+    await page.keyboard.press("Enter")
+    const opened = await until(async () => (await titled(BEFORE_INDEX)) && indexHeld > 0)
+    await page.keyboard.type("written early")
+    check(
+      opened && existsSync(beforeIndex) && indexHeld > 0,
+      "a new note opens once written, before the vault has been read again",
+      `opened: ${opened}; index reads held: ${indexHeld}`,
+    )
+    releaseIndex()
+    await settled()
+    check(
+      readFileSync(beforeIndex, "utf8") === "written early" &&
+        (await page.locator(`.nib-tree-file[data-path="${BEFORE_INDEX}.md"]`).count()) === 1,
+      "and what was typed meanwhile is saved, the note in the tree once the read lands",
+      JSON.stringify(existsSync(beforeIndex) ? readFileSync(beforeIndex, "utf8") : null),
+    )
+  } finally {
+    releaseIndex()
+    await page.unroute("**/api/index", holdEveryIndex)
+    if (existsSync(beforeIndex)) unlinkSync(beforeIndex)
+  }
+}
 // Mod-D writes today's note and opens it: `Daily/YYYY-MM-DD.md`, named off
 // the local clock rather than off UTC, which names the wrong day either side
 // of midnight.

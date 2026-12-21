@@ -8,6 +8,10 @@ own.
 
 ## 2026-12-21
 
+- A new note, and today's on the first press of the day, opens as soon as it is
+  written, without waiting for nib to read the whole vault again. With a busy
+  disk that took seconds; on a phone it always could. The note shows in the
+  tree, and links to it as found, a moment later.
 - On Android, nib takes no typing or taps while it moves the notes to shared
   storage, which it does once, when it is first given access to all files. What
   was typed, renamed or deleted just then could end up in another note, which

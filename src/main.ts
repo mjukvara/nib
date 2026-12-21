@@ -1105,13 +1105,19 @@ async function createNote(path: string, newTab = false, write = false) {
     const root = vaultRoot
     try {
       stamps.set(path, await changing(() => saveNote(path, "", null)))
-      await refreshIndex()
     } catch (err) {
       if (vaultRoot === root) status(String(err), "error")
       return
     }
-    // Another vault was opened, rather than wait for this one to be read.
+    // Another vault was opened while this one was written to.
     if (vaultRoot !== root) return
+    // Shown once it is written, not once the vault has been walked again:
+    // with a busy disk, or a phone's storage, that walk takes seconds, and
+    // a note that is not in the index yet opens as a link to one does. The
+    // tree and the links to it catch up when the read lands.
+    refreshIndex().catch((err) => {
+      if (vaultRoot === root) status(`could not read ${root}: ${err}`, "error")
+    })
     write = true
   }
   pendingWrite = write
