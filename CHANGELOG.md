@@ -8,6 +8,12 @@ own.
 
 ## 2026-12-22
 
+- What you type in a note while it is being renamed or moved stays in that
+  note. Finding the links to it can take seconds, and what was typed meanwhile
+  was saved under the old name: nib asked whose text to keep, or left a second
+  note under that name. The same went for a note in a folder being renamed. A
+  note typed in while it is being deleted no longer asks either.
+
 ### Smaller changes
 
 - Today's note opens when asked for again just after it was made. Until nib had

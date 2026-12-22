@@ -55,6 +55,7 @@ import { describeStall, watchForStalls } from "./stall"
 import { askText, chooseAction, clearPanels, confirmAction, openMenu } from "./menu"
 import { showChangelog } from "./changelog"
 import { rewriteWikiLinks } from "./rewrite"
+import { Saves } from "./saves"
 import { tagSyntax, taggedWith } from "./tags"
 import { mountOverview, PREVIEW_CHARS } from "./overview"
 import { mountTabs, openTabs, pinnedTabs, showTabs } from "./tabs"
@@ -119,39 +120,19 @@ function status(text: string, state: "idle" | "pending" | "error" = "idle") {
 
 // --- saving ---------------------------------------------------------------
 
-let saveTimer: ReturnType<typeof setTimeout> | undefined
-// What is typed and not yet handed to a write, by note. A note can be left
-// with its save still due, or behind another note's slow write, and the next
-// note's typing must not take its place.
-const pending = new Map<string, string>()
-/**
- * The note being written right now, if any.
- *
- * A write is also a change to the vault, and the watcher reports it like any
- * other. Between handing the text over and hearing back, what is on disk is
- * neither what was there before nor what is about to be there, so the note
- * is left alone until the write lands -- and the write's own event brings
- * the reader back to look again.
- */
-let saving: string | null = null
-/**
- * Every write asked for so far, settled once all of them and any conflict
- * they raised are done.
- *
- * One at a time: a write says what the note looked like when last written, so
- * one sent before the last had answered would find this window's own change
- * on disk and ask whose to keep. The debounce does not wait, so typing on
- * through a slow save does ask for the next one early.
- */
-let writing: Promise<void> = Promise.resolve()
-/**
- * What did not reach the disk, by note, until a later save of the note does.
- *
- * `expected` is what that write took the note on disk to look like. Opening
- * the note again moves its stamp on, and trying again with that one would
- * write over a change made elsewhere without asking.
- */
-const unsaved = new Map<string, { text: string; expected: string | null; error: string }>()
+const saves = new Saves({
+  write: saveNote,
+  debounce: SAVE_DEBOUNCE_MS,
+  onSaved: (note) => {
+    showEdited()
+    status(`saved ${new Date().toLocaleTimeString()}`)
+    // A save can be the moment a note starts existing, and links to it stay
+    // marked unresolved until the index knows about it.
+    if (!knownNotes.includes(note)) void refreshIndex()
+  },
+  onFailed: (error) => status(error, "error"),
+  onConflict: resolveConflict,
+})
 
 /**
  * Changes to the vault's files under way, other than saves of what is typed:
@@ -198,65 +179,16 @@ function changing<T>(change: () => Promise<T>): Promise<T> {
 const changeFailures = new Set<string[]>()
 
 /**
- * Write what is typed, and settle once it and every write before it is done.
- *
- * One already under way is waited for also when nothing more is to be written:
- * a note can be left before its save lands, and moving or deleting it ahead of
- * that save would have the save meet a file that is not there.
- */
-function flushSave(): Promise<void> {
-  clearTimeout(saveTimer)
-  saveTimer = undefined
-  if (!pending.size) return writing
-  // Each note's text is taken when its own write starts, not now: what is
-  // typed meanwhile goes with it, and until then `pending` says that the note
-  // has text disk does not.
-  writing = writing.then(async () => {
-    for (const note of [...pending.keys()]) {
-      const text = pending.get(note)
-      if (text === undefined) continue
-      pending.delete(note)
-      await write({ note, text })
-    }
-  })
-  return writing
-}
-
-async function write(job: { note: string; text: string }, expected = stamps.get(job.note) ?? null) {
-  saving = job.note
-  try {
-    const stamp = await saveNote(job.note, job.text, expected)
-    stamps.set(job.note, stamp)
-    unsaved.delete(job.note)
-    showEdited()
-    status(`saved ${new Date().toLocaleTimeString()}`)
-    // A save can be the moment a note starts existing, and links to it stay
-    // marked unresolved until the index knows about it.
-    if (!knownNotes.includes(job.note)) void refreshIndex()
-  } catch (err) {
-    if (err instanceof Conflict) await resolveConflict(job.note, job.text)
-    else saveFailed(job.note, job.text, expected, err)
-  } finally {
-    if (saving === job.note) saving = null
-  }
-}
-
-function saveFailed(note: string, text: string, expected: string | null, err: unknown) {
-  unsaved.set(note, { text, expected, error: String(err) })
-  status(String(err), "error")
-}
-
-/**
  * Write everything that is not on disk yet, before something that would lose
  * it, and finish the changes under way. What could not be written is left in
- * `unsaved`.
+ * `saves.unsaved`.
  *
  * What is typed while a slow save is under way goes too, and what an earlier
  * save failed to write is tried once more, in whichever note it was. `before`
  * is what the status line says it waits for, if anything.
  */
 async function saveEverything(before?: string): Promise<string[]> {
-  if (before && (pending.size || saving || unsaved.size || changes.size)) status(`saving before ${before}…`, "pending")
+  if (before && (saves.underWay || saves.unsaved.size || changes.size)) status(`saving before ${before}…`, "pending")
   // What fails is said by whoever asked for the change, and is returned too,
   // for whoever waits to know.
   const failed: string[] = []
@@ -272,20 +204,11 @@ async function saveEverything(before?: string): Promise<string[]> {
 async function settle() {
   // First, as a rename takes what failed to be saved along to the new name.
   await Promise.allSettled(changes)
-  for (const [note, failed] of unsaved) {
-    // In turn with other writes, and not where newer text of the note is to
-    // be written, or was by then.
-    writing = writing.then(() =>
-      unsaved.get(note) === failed && !pending.has(note)
-        ? write({ note, text: failed.text }, failed.expected)
-        : undefined,
-    )
-  }
+  saves.retry()
   do {
     await Promise.allSettled(changes)
-    await flushSave()
-    await writing
-  } while (pending.size || changes.size)
+    await saves.flush()
+  } while (saves.underWay || changes.size)
 }
 
 /**
@@ -298,7 +221,7 @@ async function settle() {
  */
 async function savedForClosing(): Promise<boolean> {
   const failed = await saveEverything("closing")
-  for (const [note, { error }] of unsaved) {
+  for (const [note, { error }] of saves.unsaved) {
     status(`not closed, as ${note} could not be saved: ${error}`, "error")
     return false
   }
@@ -327,8 +250,7 @@ async function resolveConflict(note: string, text: string) {
 
   try {
     if (answer === "first") {
-      stamps.set(note, await saveNote(note, text))
-      unsaved.delete(note)
+      saves.wrote(note, await saveNote(note, text))
       showEdited()
       status(`kept your ${note}`)
       // The dialog took the focus; typing should carry on where it left off.
@@ -337,12 +259,10 @@ async function resolveConflict(note: string, text: string) {
     }
 
     const fresh = await loadNote(note)
-    stamps.set(note, fresh.stamp)
-    unsaved.delete(note)
+    // With what was typed while the write that clashed was under way: part of
+    // what was just given up, and no longer stopped by the stamp.
+    saves.givenUp(note, fresh.stamp)
     showEdited()
-    // Typed while the write that clashed was under way: part of what was just
-    // given up, and no longer stopped by the stamp.
-    pending.delete(note)
     if (note === loadedNote) {
       states.delete(note)
       loadedNote = null
@@ -355,15 +275,8 @@ async function resolveConflict(note: string, text: string) {
     status(`loaded ${note} from disk`)
     refocusNote(view)
   } catch (err) {
-    saveFailed(note, text, stamps.get(note) ?? null, err)
+    saves.fail(note, text, saves.stamp(note), err)
   }
-}
-
-function scheduleSave(note: string, text: string) {
-  pending.set(note, text)
-  status("unsaved", "pending")
-  clearTimeout(saveTimer)
-  saveTimer = setTimeout(() => void flushSave(), SAVE_DEBOUNCE_MS)
 }
 
 // --- navigation -----------------------------------------------------------
@@ -429,9 +342,33 @@ async function renameTitled(path: string, title: string) {
   if (!keyboardTaken(before)) refocusNote(view)
 }
 
-// The old paths of notes being moved, until what knew them there follows. On
-// disk they are gone already, so an index read meanwhile does not have them.
+// The old paths of notes being moved. On disk they can be gone before nib
+// hears that they are, so an index read meanwhile does not have them, and a
+// note read under one is no sign that it was deleted.
 const moving = new Set<string>()
+
+// Where notes moved are now, by the name they had, until the vault has been
+// read again: the tree, the palette and the links show the old name that long.
+const movedTo = new Map<string, string>()
+
+/** What the note shown as `path` is called on disk by now. */
+function nameNow(path: string): string {
+  for (let to = movedTo.get(path); to !== undefined; to = movedTo.get(path)) path = to
+  return path
+}
+
+/**
+ * Once notes have moved, look at the open ones again, as any change to them
+ * reported during the move was passed over, and read the vault.
+ */
+async function readMoved(moves: [from: string, to: string][]) {
+  await rereadOpenNotes(new Set(moves.map(([, to]) => to)))
+  try {
+    await refreshIndex()
+  } finally {
+    for (const [from, to] of moves) if (movedTo.get(from) === to) movedTo.delete(from)
+  }
+}
 
 /**
  * Move a note, which is renaming it and also what dragging it somewhere is.
@@ -451,12 +388,15 @@ async function moveNote(from: string, to: string): Promise<boolean> {
   moving.add(from)
   try {
     updated = await changing(async () => {
-      // A pending save belongs to the old name, and would recreate it.
-      await flushSave()
-      await renameNote(from, to)
-      const links = await repointLinks(notes, from, to)
-      followRename(from, to)
-      return links
+      // Followed at once, not once the links are found, which on a phone
+      // takes seconds: what is typed meanwhile is the note's under its new
+      // name, and saved under the old one it would bring that back.
+      await saves.change(async () => {
+        await renameNote(from, to)
+        followRename(from, to)
+      })
+      drawTabs(currentNote)
+      return repointLinks(notes, from, to)
     })
   } catch (err) {
     status(String(err), "error")
@@ -465,28 +405,25 @@ async function moveNote(from: string, to: string): Promise<boolean> {
     moving.delete(from)
   }
 
-  drawTabs(currentNote)
   status(updated ? `${to} - ${updated} link${updated === 1 ? "" : "s"} updated` : to)
-  await refreshIndex()
+  await readMoved([[from, to]])
   return true
 }
 
 /**
  * What knew a note under its old name follows it to the new one: its
- * remembered position, its place in the history, its editor state and
- * stamp, its tab and pin, and the window if it is the note showing.
+ * remembered position, its place in the history, its editor state and what
+ * `saves` knows of it, its tab and pin, and the window if it is the note showing.
  */
 function followRename(from: string, to: string) {
+  movedTo.delete(to)
+  movedTo.set(from, to)
   positionRenamed(from, to)
   noteRenamed(from, to)
   const held = states.get(from)
   states.delete(from)
   if (held) states.set(to, held)
-  stamps.delete(from)
-  stamps.set(to, null)
-  const failed = unsaved.get(from)
-  unsaved.delete(from)
-  if (failed) unsaved.set(to, failed)
+  saves.moved(from, to)
   tabs = tabs.map((tab) => (tab === from ? to : tab))
   pinned = pinned.map((tab) => (tab === from ? to : tab))
 
@@ -559,23 +496,13 @@ const TAB_LIMIT = 8
  */
 const states = new Map<string, EditorState>()
 /**
- * What each open note looked like on disk when it was last read or written.
- *
- * Sent with every save so that a note edited elsewhere in between is
- * refused rather than written over.
- */
-const stamps = new Map<string, string | null>()
-
-/**
  * Say in the path when the note showing last changed on disk.
  *
  * Read from its stamp, so it moves whenever the stamp does: on opening, on
- * every save, and when the note is changed somewhere else. A rename leaves
- * the stamp unknown, so it leaves this alone; the watcher reports the
- * rename and brings the stamp back, which keeps the same time.
+ * every save, and when the note is changed somewhere else.
  */
 function showEdited() {
-  showModified(stampTime(stamps.get(currentNote) ?? null))
+  showModified(stampTime(saves.stamp(currentNote)))
 }
 let knownNotes: string[] = []
 let knownLinks: LinkMap = {}
@@ -666,6 +593,7 @@ function openAt(path: string, line: number, newTab = false) {
  * brought forward rather than opened twice.
  */
 function openNote(path: string, newTab = false) {
+  path = nameNow(path)
   // On Android every open takes a new tab. Asking for one means holding a
   // modifier or clicking a middle button, and a phone has neither, so
   // without this a second tab could not be opened at all -- and following a
@@ -681,7 +609,7 @@ async function openUrl(url: string, newTab: boolean) {
   // In a browser, following in this tab leaves the page, so a debounced save
   // has to land first or the last half second of typing goes with it. The
   // desktop app never leaves, so there is nothing to race.
-  if (!desktop && !newTab) await flushSave()
+  if (!desktop && !newTab) await saves.flush()
   await openExternal(url, newTab)
 }
 
@@ -750,9 +678,9 @@ async function displayNote(path: string) {
   let held: EditorState | undefined
   let doc: string | null = null
   // What was typed in the note before is written behind this, not waited
-  // for: it stays that note's in `pending` until its write starts, also when
+  // for: it stays that note's in `saves` until its write starts, also when
   // it is typed while this one is read.
-  void flushSave()
+  void saves.flush()
   currentNote = path
   // The one in the editor already, as on going back to it before the next
   // one was read, is newer there than what is held for its tab.
@@ -762,8 +690,8 @@ async function displayNote(path: string) {
     if (loadedNote === null) holdText()
     // A write of this very note still to land would make what is read from
     // disk older than what was typed, and its stamp would refuse the next save.
-    while (pending.has(path) || saving === path) {
-      await flushSave()
+    while (saves.busy(path)) {
+      await saves.flush()
       // Another note was asked for meanwhile, and that is the one to show.
       if (turn !== opens) return
     }
@@ -771,7 +699,7 @@ async function displayNote(path: string) {
       const note = await loadNote(path)
       if (turn !== opens) return
       doc = note.text
-      stamps.set(path, note.stamp)
+      saves.seen(path, note.stamp)
     } catch (err) {
       // With the old vault's note still showing, which may have the same name,
       // the path alone would not say which of them it is.
@@ -1123,10 +1051,12 @@ async function pickFolder(placeholder: string, current: string): Promise<string 
  */
 async function writeNew(path: string) {
   try {
-    stamps.set(path, await saveNote(path, "", null))
+    saves.seen(path, await saveNote(path, "", null))
+    // Another note's name now, whichever had it before.
+    movedTo.delete(path)
   } catch (err) {
     const differsInCase = (note: string) => note !== path && note.toLowerCase() === path.toLowerCase()
-    if (!(err instanceof Conflict) || [...knownNotes, ...stamps.keys()].some(differsInCase)) throw err
+    if (!(err instanceof Conflict) || [...knownNotes, ...saves.known()].some(differsInCase)) throw err
   }
 }
 
@@ -1253,12 +1183,13 @@ async function moveFolder(path: string, to: string) {
       const taken = (await listFolders()).some((folder) => folder !== path && same(folder))
       const inside = (note: string) => note.toLowerCase().startsWith(`${to.toLowerCase()}/`)
       if (taken || notes.some((note) => !held.includes(note) && inside(note))) return null
-      // A pending save belongs to the old path, and would recreate it.
-      await flushSave()
-      await renameFolder(path, to)
-      const links = await repointFolderLinks(notes, new Set(held), path, to)
-      for (const note of held) followRename(note, to + note.slice(path.length))
-      return links
+      // Followed at once, as in `moveNote`.
+      await saves.change(async () => {
+        await renameFolder(path, to)
+        for (const note of held) followRename(note, to + note.slice(path.length))
+      })
+      drawTabs(currentNote)
+      return repointFolderLinks(notes, new Set(held), path, to)
     })
     if (updated === null) {
       status(`there is already a folder called ${to}`, "error")
@@ -1272,9 +1203,8 @@ async function moveFolder(path: string, to: string) {
   }
 
   folderRenamed(path, to)
-  drawTabs(currentNote)
   status(updated ? `${to} - ${updated} link${updated === 1 ? "" : "s"} updated` : to)
-  await refreshIndex()
+  await readMoved(held.map((note) => [note, to + note.slice(path.length)]))
 }
 
 /**
@@ -1311,6 +1241,18 @@ async function repointFolderLinks(
   return changed
 }
 
+/**
+ * Let go of a note just deleted, in the same turn, so that nothing typed in it
+ * is written after. Its tab goes once it is known which note to show instead.
+ */
+function forgetNote(path: string) {
+  saves.gone(path)
+  states.delete(path)
+  if (path !== loadedNote) return
+  loadedNote = null
+  holdText()
+}
+
 async function removeFolder(path: string) {
   const held = knownNotes.filter((note) => note.startsWith(`${path}/`))
   const ok = await confirmAction(
@@ -1325,10 +1267,12 @@ async function removeFolder(path: string) {
   }
 
   try {
-    await changing(async () => {
-      await flushSave()
-      await deleteFolder(path)
-    })
+    await changing(() =>
+      saves.change(async () => {
+        await deleteFolder(path)
+        held.forEach(forgetNote)
+      }),
+    )
   } catch (err) {
     status(String(err), "error")
     return
@@ -1336,17 +1280,8 @@ async function removeFolder(path: string) {
 
   // Whatever was in it is gone, so nothing may still be holding it open.
   const showingWentAway = held.includes(currentNote)
-  for (const note of held) {
-    states.delete(note)
-    stamps.delete(note)
-    unsaved.delete(note)
-  }
   const index = tabs.findIndex((tab) => held.includes(tab))
   tabs = tabs.filter((tab) => !held.includes(tab))
-  if (loadedNote !== null && held.includes(loadedNote)) {
-    loadedNote = null
-    holdText()
-  }
 
   const failed = await indexWithout(held)
   if (failed === null) return
@@ -1404,7 +1339,7 @@ async function duplicateNote(path: string) {
   try {
     const copy = await changing(async () => {
       // Its text can be waiting to be written also when another note shows.
-      if (pending.has(path) || saving === path) await flushSave()
+      if (saves.busy(path)) await saves.flush()
       const { text } = await loadNote(path)
       const free = freeName(path)
       await saveNote(free, text ?? "")
@@ -1422,6 +1357,7 @@ async function duplicateNote(path: string) {
  * name is edited. A note that is not open has to be opened to reach it.
  */
 async function renameFromMenu(path: string) {
+  path = nameNow(path)
   // The one opened last may still be on its way, with the title of the note
   // before it above the text.
   if (path !== currentNote || path !== loadedNote) {
@@ -1458,10 +1394,11 @@ async function removeNotes(paths: string[]) {
   let failed = ""
   try {
     await changing(async () => {
-      await flushSave()
       for (const path of paths) {
-        await deleteNote(path)
-        unsaved.delete(path)
+        await saves.change(async () => {
+          await deleteNote(path)
+          forgetNote(path)
+        })
         gone.push(path)
       }
     })
@@ -1473,17 +1410,12 @@ async function removeNotes(paths: string[]) {
     return
   }
 
-  for (const path of gone) states.delete(path)
   const wasShowing = gone.includes(currentNote)
   const index = tabs.indexOf(currentNote)
   const left = tabs.filter((tab) => !gone.includes(tab))
   // The tab before the one showing, as closing it would, or else the first.
   const before = tabs.slice(0, Math.max(0, index)).filter((tab) => !gone.includes(tab))
   tabs = left
-  if (loadedNote !== null && gone.includes(loadedNote)) {
-    loadedNote = null
-    holdText()
-  }
 
   const unlisted = await indexWithout(gone)
   if (unlisted === null) return
@@ -1542,7 +1474,7 @@ function closeOldTabs(showing: string) {
     )
     if (oldest === null) return
     // Not the one showing, so nothing typed is held only here: what is not on
-    // disk yet is in `pending`, being written, or in `unsaved`.
+    // disk yet is in `saves`.
     tabs = tabs.filter((tab) => tab !== oldest)
     states.delete(oldest)
   }
@@ -1573,7 +1505,7 @@ async function closeTab(path: string) {
   const index = tabs.indexOf(path)
   if (index < 0) return
 
-  if (path === currentNote) await flushSave()
+  if (path === currentNote) await saves.flush()
   states.delete(path)
   tabs = tabs.filter((tab) => tab !== path)
 
@@ -1716,9 +1648,9 @@ async function savedForSwitching(): Promise<boolean> {
   await leaveTitleAndSave("opening the other vault")
   // Again, as a clash answered meanwhile gives the note the focus back.
   view.contentDOM.blur()
-  if (!unsaved.size) return true
-  const notes = [...unsaved.keys()].map((note) => `"${note}"`).join(", ")
-  const errors = [...new Set([...unsaved.values()].map(({ error }) => error))].join("; ")
+  if (!saves.unsaved.size) return true
+  const notes = [...saves.unsaved.keys()].map((note) => `"${note}"`).join(", ")
+  const errors = [...new Set([...saves.unsaved.values()].map(({ error }) => error))].join("; ")
   const leave = await confirmAction(
     `${notes} could not be saved: ${errors}. Opening another vault loses what you typed there.`,
     "Open anyway",
@@ -1757,7 +1689,7 @@ async function savedForSwitching(): Promise<boolean> {
  * later lets go of it, as does another vault opened.
  */
 async function openVault(root: string, said: string) {
-  await flushSave()
+  await saves.flush()
   abandonTitle()
   noteArriving = hold("note")
   leaveVault()
@@ -1772,7 +1704,8 @@ async function openVault(root: string, said: string) {
   knownTags = {}
   loadedNote = null
   states.clear()
-  unsaved.clear()
+  saves.clear()
+  movedTo.clear()
   tabs = []
   pinned = []
   knownNotes = []
@@ -1961,7 +1894,8 @@ function refreshLinks(notes: string[]) {
  *
  * A note with unsaved text is left alone whichever tab it is in: it is the
  * one case where the editor holds something disk does not, and that is what
- * the conflict question is for.
+ * the conflict question is for. So is one being moved, which is not at its
+ * old path any more: its stamp would say that it is gone.
  *
  * `only`, when given, is the notes known to have changed; the others are
  * not read.
@@ -1970,12 +1904,12 @@ async function rereadOpenNotes(only?: Set<string>) {
   for (const path of new Set([...tabs, currentNote])) {
     if (only && !only.has(path)) continue
     let showing = path === loadedNote
-    if (pending.has(path) || saving === path) continue
+    if (saves.busy(path) || moving.has(path)) continue
     // Nothing is held for a tab that has not been opened yet; it will be
     // read when it is.
     if (!showing && !states.has(path)) continue
 
-    const stampBefore = stamps.get(path) ?? null
+    const stampBefore = saves.stamp(path)
     let fresh
     try {
       fresh = await loadNote(path)
@@ -1985,14 +1919,14 @@ async function rereadOpenNotes(only?: Set<string>) {
     // A save that started or landed during the read is this window's own
     // change, and the read may have caught the file from before it. The
     // save's own event brings the reader back to look again.
-    if (pending.has(path) || saving === path) continue
-    if ((stamps.get(path) ?? null) !== stampBefore) continue
+    if (saves.busy(path) || moving.has(path)) continue
+    if (saves.stamp(path) !== stampBefore) continue
     // Navigation can also have moved on while it was read.
     showing = path === loadedNote
     // The same stamp is the usual answer: most events are this window's own
     // writes coming back.
-    if (fresh.stamp === (stamps.get(path) ?? null)) continue
-    stamps.set(path, fresh.stamp)
+    if (fresh.stamp === stampBefore) continue
+    saves.seen(path, fresh.stamp)
     if (path === currentNote) showEdited()
 
     if (fresh.text === null) {
@@ -2110,7 +2044,10 @@ function buildState(doc: string) {
         // No note is loaded when the one showing was closed or deleted, and
         // the next is still being read: its text is nobody's then, least of
         // all the next note's.
-        if (update.docChanged && typed && loadedNote !== null) scheduleSave(loadedNote, update.state.doc.toString())
+        if (update.docChanged && typed && loadedNote !== null) {
+          saves.typed(loadedNote, update.state.doc.toString())
+          status("unsaved", "pending")
+        }
         if (update.selectionSet && loadedNote !== null) savePosition(loadedNote, update.view)
         // The typing keys are on the keyboard while the note has the
         // cursor. On a desktop there is no such bar and this does nothing.
@@ -2187,7 +2124,7 @@ async function main() {
   // and on a desktop nobody has them open when a freeze comes.
   watchForStalls({
     doing: () =>
-      `${currentNote}, ${view.state.doc.length} chars` + (pending.size ? ", unsaved" : ""),
+      `${currentNote}, ${view.state.doc.length} chars` + (saves.underWay ? ", unsaved" : ""),
     onStall: (stall) => status(describeStall(stall), "error"),
   })
   // A handle on the editor, for the browser checks, and for the devtools of
@@ -2410,10 +2347,9 @@ async function main() {
     // A reload that did not come from the keys below, such as the browser's
     // own button. The page is gone before an answer could arrive, so this
     // is handed over and not waited for, and a conflict goes unasked.
-    for (const [note, text] of pending) {
-      void saveNote(note, text, stamps.get(note) ?? null, { leaving: true }).catch(() => {})
+    for (const { note, text, expected } of saves.takeAll()) {
+      void saveNote(note, text, expected, { leaving: true }).catch(() => {})
     }
-    pending.clear()
   })
   // The app's window closing is not left to `beforeunload`: the shell ends
   // with its window, and takes a save handed over then with it.
@@ -2429,10 +2365,10 @@ async function main() {
       event.preventDefault()
       event.stopPropagation()
       if (event.repeat) return
-      // A hard reload, with Shift, saves first too. This relies on write
-      // catching its own errors: were writing to reject, no reload would come.
-      void flushSave()
-        .then(() => writing)
+      // A hard reload, with Shift, saves first too. Twice, for what is typed
+      // while the first is under way. Neither rejects, or no reload would come.
+      void saves.flush()
+        .then(() => saves.flush())
         .then(() => location.reload())
     },
     true,
@@ -2467,12 +2403,12 @@ async function main() {
       // time nib comes to the front tries again.
       const from = vaultRoot
       await saveEverything()
-      if (unsaved.size) return
+      if (saves.unsaved.size) return
       if (!(await sharedVaultWaits())) return
       // Again, for what was typed while the shell was asked.
       const focused = document.activeElement
       await leaveTitleAndSave("moving the notes")
-      if (unsaved.size) return
+      if (saves.unsaved.size) return
       // Asked already, by the other of the two events below.
       if (adopting || vaultRoot !== from) return
       // At once after the save, so that nothing is typed in between: a note

@@ -7,6 +7,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   unlinkSync,
   utimesSync,
@@ -22,6 +23,7 @@ import {
   pageErrors,
   openSwitcher,
   cursorOf,
+  docNow,
   diskHolds,
   until,
   settled,
@@ -876,10 +878,156 @@ try {
     remove.letGo()
     await remove.done()
   }
+
+  // Typed on in a note while it is being renamed, moved with its folder or
+  // deleted: that belongs to the note under its new name, or to no note at
+  // all, and never to a file under the old one.
+  /** Hold the first request to `path` made with `method`, until let go. */
+  const holdCall = async (path: string, method: string, when: "before" | "after") => {
+    let letGo = () => {}
+    const gate = new Promise<void>((done) => (letGo = done))
+    let [caught, held] = [false, false]
+    const hold = async (route: Route) => {
+      if (caught || route.request().method() !== method) return route.continue()
+      caught = true
+      const response = when === "after" ? await route.fetch() : null
+      held = true
+      await gate
+      await (response ? route.fulfill({ response }) : route.continue())
+    }
+    await page.route(`**/api/${path}`, hold)
+    return {
+      reached: () => until(() => held),
+      release: async () => {
+        letGo()
+        await settled()
+        await page.unroute(`**/api/${path}`, hold)
+      },
+    }
+  }
+  const typeOn = async (typed: string) => {
+    await page.locator(".cm-content").click()
+    await page.keyboard.press("Control+End")
+    await page.keyboard.type(typed)
+    await debounced()
+  }
+  const holds = (file: string) => (existsSync(file) ? readFileSync(file, "utf8") : null)
+  const TYPED = "browser-check-typed on"
+  const typedFile = (name: string) => `${VAULT}/${name}.md`
+  writeFileSync(typedFile(TYPED), "one")
+  await indexed(`${TYPED}.md`)
+  await pick(TYPED)
+  await noteOpen(`${TYPED}.md`)
+
+  let [name, text] = [TYPED, "one"]
+  for (const [path, when, during] of [
+    ["links", "before", "while links to it are looked for"],
+    ["rename", "after", "before nib hears that it is renamed"],
+  ] as const) {
+    const [to, typed] = [`${TYPED} ${path}`, ` ${path}`]
+    const call = await holdCall(path, "POST", when)
+    await page.fill("#note-title", to)
+    await page.keyboard.press("Enter")
+    await call.reached()
+    await typeOn(typed)
+    await call.release()
+    const got = { asking: await asking(), old: holds(typedFile(name)), new: holds(typedFile(to)), shown: await docNow() }
+    check(
+      !got.asking && got.old === null && got.new === text + typed && got.shown === text + typed,
+      `what is typed in a note ${during} is saved in the renamed note`,
+      JSON.stringify(got),
+    )
+    if (got.asking) await page.locator(".nib-choice-button", { hasText: "Keep mine" }).click()
+    ;[name, text] = [to, text + typed]
+  }
+
+  // Until the vault is read again the tree has the old name, which has to
+  // open the renamed note and not an empty one under that name.
+  let readOn = () => {}
+  const reading = new Promise<void>((done) => (readOn = done))
+  const holdIndex = async (route: Route) => {
+    await reading
+    await route.continue()
+  }
+  await page.route("**/api/index", holdIndex)
+  const renamed = `${TYPED} tree`
+  await page.fill("#note-title", renamed)
+  await page.keyboard.press("Enter")
+  await until(() => existsSync(typedFile(renamed)))
+  await page.waitForTimeout(300)
+  await page.locator(`.nib-tree-file[data-path="${name}.md"]`).click()
+  await page.waitForTimeout(300)
+  const reached = { title: await page.inputValue("#note-title"), shown: await docNow() }
+  readOn()
+  await settled()
+  await page.unroute("**/api/index", holdIndex)
+  check(
+    reached.title === renamed && reached.shown === text,
+    "a renamed note opens from its old name, which the tree has until the vault is read again",
+    JSON.stringify(reached),
+  )
+  name = renamed
+
+  // Written by another program after the move, before nib hears that it is done.
+  const elsewhere = `${TYPED} elsewhere`
+  const heard = await holdCall("rename", "POST", "after")
+  await page.fill("#note-title", elsewhere)
+  await page.keyboard.press("Enter")
+  await heard.reached()
+  text = "written elsewhere"
+  writeFileSync(typedFile(elsewhere), text)
+  await page.waitForTimeout(1_000)
+  await heard.release()
+  check(
+    (await docNow()) === text,
+    "a note changed by another program while it is renamed shows the change",
+    JSON.stringify(await docNow()),
+  )
+  name = elsewhere
+
+  // The same through its folder.
+  renameSync(typedFile(name), `${leftDir}/${TYPED}.md`)
+  await indexed(`${LEFT_DIR}/${TYPED}.md`)
+  await pick(`${LEFT_DIR}/${TYPED}`)
+  await noteOpen(`${LEFT_DIR}/${TYPED}.md`)
+  const folderCall = await holdCall("rename-dir", "POST", "after")
+  await page.locator(`.nib-tree-dir[data-path="${LEFT_DIR}"]`).click({ button: "right" })
+  await page.locator(".nib-menu-item", { hasText: "Rename folder" }).click()
+  await page.locator(".nib-ask-field").fill(`${LEFT_DIR} 2`)
+  await page.keyboard.press("Enter")
+  await folderCall.reached()
+  await typeOn(" folder")
+  await folderCall.release()
+  const folder = {
+    asking: await asking(),
+    old: existsSync(leftDir),
+    new: holds(`${leftDir} 2/${TYPED}.md`),
+  }
+  check(
+    !folder.asking && !folder.old && folder.new === `${text} folder`,
+    "what is typed in a note while its folder is renamed is saved in the folder's new place",
+    JSON.stringify(folder),
+  )
+  if (folder.asking) await page.locator(".nib-choice-button", { hasText: "Keep mine" }).click()
+
+  const gone = `${LEFT_DIR} 2/${TYPED}.md`
+  const deleteCall = await holdCall("file?*", "DELETE", "after")
+  await page.locator(`.nib-tree-file[data-path="${gone}"]`).click({ button: "right" })
+  await page.locator(".nib-menu-item", { hasText: "Delete" }).click()
+  await page.locator(".nib-confirm-go").click()
+  await deleteCall.reached()
+  await typeOn(" after")
+  await deleteCall.release()
+  const deleted = { asking: await asking(), there: holds(`${VAULT}/${gone}`) }
+  check(
+    !deleted.asking && deleted.there === null,
+    "what is typed in a note while it is deleted goes with it, without a clash",
+    JSON.stringify(deleted),
+  )
 } finally {
   if (await asking()) await page.locator(".nib-choice-button", { hasText: "Keep mine" }).click()
   for (const file of [leftFile, nextFile, leftCopy]) if (existsSync(file)) unlinkSync(file)
-  rmSync(leftDir, { recursive: true, force: true })
+  for (const dir of [leftDir, `${leftDir} 2`]) rmSync(dir, { recursive: true, force: true })
 }
 
 // A reload drops nothing typed within the save debounce. By the keys, the
