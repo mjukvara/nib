@@ -968,6 +968,53 @@ try {
   )
   name = renamed
 
+  // A read of the vault from before a rename, answered after the one that
+  // follows the rename, must not bring the old name back. The reads after those
+  // two are held, as they would put the tree right again.
+  let answerEarly = () => {}
+  const early = new Promise<void>((done) => (answerEarly = done))
+  let answerRest = () => {}
+  const rest = new Promise<void>((done) => (answerRest = done))
+  let [asked, earlyRead, earlyAnswered] = [0, false, false]
+  const reorder = async (route: Route) => {
+    const nth = ++asked
+    if (nth === 2) return route.continue()
+    if (nth > 2) {
+      await rest
+      return route.continue()
+    }
+    const response = await route.fetch()
+    earlyRead = true
+    await early
+    await route.fulfill({ response })
+    earlyAnswered = true
+  }
+  const inTree = (note: string) => page.locator(`.nib-tree-file[data-path="${note}.md"]`).count()
+  const overtaking = `${TYPED} overtaking`
+  await page.route("**/api/index", reorder)
+  try {
+    mkdirSync(`${leftDir}/read`)
+    await until(() => earlyRead)
+    await page.fill("#note-title", overtaking)
+    await page.keyboard.press("Enter")
+    const shown = await until(async () => (await inTree(overtaking)) === 1)
+    answerEarly()
+    await until(() => earlyAnswered)
+    await page.waitForTimeout(300)
+    const got = { earlyRead, shown, new: await inTree(overtaking), old: await inTree(name) }
+    check(
+      earlyRead && shown && got.new === 1 && got.old === 0,
+      "a slow read of the vault from before a rename does not bring the old name back",
+      JSON.stringify(got),
+    )
+  } finally {
+    answerEarly()
+    answerRest()
+    await settled()
+    await page.unroute("**/api/index", reorder)
+  }
+  name = overtaking
+
   // Written by another program after the move, before nib hears that it is done.
   const elsewhere = `${TYPED} elsewhere`
   const heard = await holdCall("rename", "POST", "after")

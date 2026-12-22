@@ -28,10 +28,8 @@ import {
   loadLinks,
   resolveTarget,
   noteIndex,
-  noteIndexField,
   setNoteIndex,
   vaultTags,
-  type LinkMap,
 } from "./notes"
 import { positionRenamed, restorePosition, savePosition } from "./position"
 import { keepScrollInSync } from "./scrollSync"
@@ -75,6 +73,7 @@ import {
   titleMoved,
 } from "./title"
 import { openSwitcher } from "./switcher"
+import { Vault } from "./vault"
 import { pickVault } from "./vaultPicker"
 import {
   adoptSharedVault,
@@ -102,7 +101,6 @@ import {
   watchVault,
   zoomable,
   zoomWindow,
-  type TagMap,
 } from "./backend"
 import { zoomOnKeys } from "./zoom"
 import { steadyClick } from "./click"
@@ -129,7 +127,7 @@ const saves = new Saves({
     status(`saved ${new Date().toLocaleTimeString()}`)
     // A save can be the moment a note starts existing, and links to it stay
     // marked unresolved until the index knows about it.
-    if (!knownNotes.includes(note)) void refreshIndex()
+    if (!vault.has(note)) void refreshIndex()
   },
   onFailed: (error) => status(error, "error"),
   onConflict: resolveConflict,
@@ -266,7 +264,7 @@ async function resolveConflict(note: string, text: string) {
     showEdited()
     if (note === openNotes.loaded) {
       showState(buildState(fresh.text ?? ""))
-      view.dispatch({ effects: setNoteIndex.of(knownNotes) })
+      view.dispatch({ effects: setNoteIndex.of(vault.notes) })
     } else {
       openNotes.drop(note)
     }
@@ -293,10 +291,10 @@ const noteFromHash = () => decodeURIComponent(location.hash.slice(1))
  * the first note gets made.
  */
 function defaultNote(): string {
-  if (knownNotes.includes(DEFAULT_NOTE)) return DEFAULT_NOTE
+  if (vault.has(DEFAULT_NOTE)) return DEFAULT_NOTE
   // The index arrives in whatever order the vault was read in, which is no
   // order at all; landing on the same note each time is worth a sort.
-  return [...knownNotes].sort((a, b) => a.localeCompare(b))[0] ?? DEFAULT_NOTE
+  return [...vault.notes].sort((a, b) => a.localeCompare(b))[0] ?? DEFAULT_NOTE
 }
 
 /**
@@ -313,7 +311,7 @@ function defaultNote(): string {
  * the one place those must not go.
  */
 function startupNote(): string {
-  return recentNotes().find((note) => knownNotes.includes(note)) ?? defaultNote()
+  return recentNotes().find((note) => vault.has(note)) ?? defaultNote()
 }
 
 /** A note's title is its file name without the folder or the extension. */
@@ -340,32 +338,13 @@ async function renameTitled(path: string, title: string) {
   if (!keyboardTaken(before)) refocusNote(view)
 }
 
-// The old paths of notes being moved. On disk they can be gone before nib
-// hears that they are, so an index read meanwhile does not have them, and a
-// note read under one is no sign that it was deleted.
-const moving = new Set<string>()
-
-// Where notes moved are now, by the name they had, until the vault has been
-// read again: the tree, the palette and the links show the old name that long.
-const movedTo = new Map<string, string>()
-
-/** What the note shown as `path` is called on disk by now. */
-function nameNow(path: string): string {
-  for (let to = movedTo.get(path); to !== undefined; to = movedTo.get(path)) path = to
-  return path
-}
-
 /**
  * Once notes have moved, look at the open ones again, as any change to them
  * reported during the move was passed over, and read the vault.
  */
 async function readMoved(moves: [from: string, to: string][]) {
   await rereadOpenNotes(new Set(moves.map(([, to]) => to)))
-  try {
-    await refreshIndex()
-  } finally {
-    for (const [from, to] of moves) if (movedTo.get(from) === to) movedTo.delete(from)
-  }
+  await refreshIndex()
 }
 
 /**
@@ -379,11 +358,11 @@ async function moveNote(from: string, to: string): Promise<boolean> {
   if (from === to) return false
   // The index as it was before the move: the vault's own report of it can
   // read the notes again before the links are found, and then `from` is
-  // gone from `knownNotes`.
-  const notes = knownNotes
+  // gone from `vault.notes`.
+  const notes = vault.notes
 
   let updated: number
-  moving.add(from)
+  vault.moving([from])
   try {
     updated = await changing(async () => {
       // Followed at once, not once the links are found, which on a phone
@@ -400,7 +379,7 @@ async function moveNote(from: string, to: string): Promise<boolean> {
     status(String(err), "error")
     return false
   } finally {
-    moving.delete(from)
+    vault.moveDone([[from, to]])
   }
 
   status(updated ? `${to} - ${updated} link${updated === 1 ? "" : "s"} updated` : to)
@@ -414,8 +393,7 @@ async function moveNote(from: string, to: string): Promise<boolean> {
  * `saves` knows of it, its tab and pin, and the window if it is the note showing.
  */
 function followRename(from: string, to: string) {
-  movedTo.delete(to)
-  movedTo.set(from, to)
+  vault.moved(from, to)
   positionRenamed(from, to)
   noteRenamed(from, to)
   saves.moved(from, to)
@@ -481,22 +459,7 @@ const openNotes = new OpenNotes<EditorState>(noteFromHash())
 function showEdited() {
   showModified(stampTime(saves.stamp(openNotes.current)))
 }
-let knownNotes: string[] = []
-let knownLinks: LinkMap = {}
-let knownTags: TagMap = {}
-// One set per read of every note's links still running: the notes whose links
-// were read on their own after it began.
-const fullLinkReads = new Set<Set<string>>()
-// Every read of links still running, full or of a few notes, so that
-// following a tag can wait for what they bring instead of counting too soon.
-const linkReads = new Set<Promise<unknown>>()
-/** `read`, which stores what it reads, counted among `linkReads` until it settles. */
-function trackLinkRead(read: Promise<void>): Promise<void> {
-  linkReads.add(read)
-  void read.finally(() => linkReads.delete(read)).catch(() => {})
-  return read
-}
-let knownFolders: string[] = []
+const vault = new Vault({ index: listIndex, links: loadLinks })
 let vaultRoot = "notes"
 // Consumed by the next note that opens, so a search hit lands on its line.
 let pendingLine: number | null = null
@@ -570,7 +533,7 @@ function openAt(path: string, line: number, newTab = false) {
  * brought forward rather than opened twice.
  */
 function openNote(path: string, newTab = false) {
-  path = nameNow(path)
+  path = vault.nameNow(path)
   // On Android every open takes a new tab. Asking for one means holding a
   // modifier or clicking a middle button, and a phone has neither, so
   // without this a second tab could not be opened at all -- and following a
@@ -682,7 +645,7 @@ async function displayNote(path: string) {
   showState(held ?? buildState(doc ?? ""))
   wentBeside = went
   // setState discards the old field values, so the index has to be put back.
-  view.dispatch({ effects: setNoteIndex.of(knownNotes) })
+  view.dispatch({ effects: setNoteIndex.of(vault.notes) })
   openNotes.show(path, leaving)
   // Before the note is given the focus, which it cannot take until then.
   noteArriving?.()
@@ -738,11 +701,11 @@ async function showSwitcher() {
   // after startup or a vault switch lists the vault rather than nothing.
   await indexing
   openSwitcher({
-    notes: knownNotes,
+    notes: vault.notes,
     // The note already on screen is the least useful thing to offer, and it
     // is always the newest entry, so it would otherwise sit at the top.
     recent: recentNotes().filter((note) => note !== openNotes.current),
-    folders: knownFolders,
+    folders: vault.folders,
     onFolder: revealFolder,
     onPick: (path, newTab) => void createNote(path, newTab),
     onClose: backToNote,
@@ -760,12 +723,12 @@ async function showTag(tag: string) {
   // Only those: reads that start meanwhile, as during a sync, would keep it
   // waiting for as long as changes arrive.
   const from = openNotes.current
-  if (linkReads.size) {
-    await Promise.allSettled([...linkReads])
+  if (vault.readingLinks) {
+    await vault.linksSettled()
     // Moved on meanwhile: the palette would open over something else.
     if (openNotes.current !== from || askingSomething()) return
   }
-  const notes = taggedWith(knownTags, tag)
+  const notes = taggedWith(vault.tags, tag)
   openSwitcher({
     notes,
     recent: recentNotes().filter((note) => note !== openNotes.current),
@@ -1002,10 +965,10 @@ async function writeNew(path: string) {
   try {
     saves.seen(path, await saveNote(path, "", null))
     // Another note's name now, whichever had it before.
-    movedTo.delete(path)
+    vault.made(path)
   } catch (err) {
     const differsInCase = (note: string) => note !== path && note.toLowerCase() === path.toLowerCase()
-    if (!(err instanceof Conflict) || [...knownNotes, ...saves.known()].some(differsInCase)) throw err
+    if (!(err instanceof Conflict) || [...vault.notes, ...saves.known()].some(differsInCase)) throw err
   }
 }
 
@@ -1017,7 +980,7 @@ async function writeNew(path: string) {
  * not leave a file behind.
  */
 async function createNote(path: string, newTab = false, write = false) {
-  if (!knownNotes.includes(path)) {
+  if (!vault.has(path)) {
     const root = vaultRoot
     try {
       await changing(() => writeNew(path))
@@ -1118,11 +1081,12 @@ async function moveFolderInto(path: string, into: string) {
  */
 async function moveFolder(path: string, to: string) {
   // The index from before: the watcher can read the vault again before the
-  // links are found, and then the old paths are gone from `knownNotes`.
-  const notes = knownNotes
+  // links are found, and then the old paths are gone from `vault.notes`.
+  const notes = vault.notes
   const held = notes.filter((note) => note.startsWith(`${path}/`))
+  const moves = held.map((note): [string, string] => [note, to + note.slice(path.length)])
   let updated: number | null
-  for (const note of held) moving.add(note)
+  vault.moving(held)
   try {
     updated = await changing(async () => {
       // Fetched now, as moving to a folder does: the tree's can be behind.
@@ -1135,7 +1099,7 @@ async function moveFolder(path: string, to: string) {
       // Followed at once, as in `moveNote`.
       await saves.change(async () => {
         await renameFolder(path, to)
-        for (const note of held) followRename(note, to + note.slice(path.length))
+        for (const [from, now] of moves) followRename(from, now)
       })
       drawTabs(openNotes.current)
       return repointFolderLinks(notes, new Set(held), path, to)
@@ -1148,12 +1112,12 @@ async function moveFolder(path: string, to: string) {
     status(String(err), "error")
     return
   } finally {
-    for (const note of held) moving.delete(note)
+    vault.moveDone(moves)
   }
 
   folderRenamed(path, to)
   status(updated ? `${to} - ${updated} link${updated === 1 ? "" : "s"} updated` : to)
-  await readMoved(held.map((note) => [note, to + note.slice(path.length)]))
+  await readMoved(moves)
 }
 
 /**
@@ -1201,7 +1165,7 @@ function forgetNote(path: string) {
 }
 
 async function removeFolder(path: string) {
-  const held = knownNotes.filter((note) => note.startsWith(`${path}/`))
+  const held = vault.notes.filter((note) => note.startsWith(`${path}/`))
   const ok = await confirmAction(
     held.length
       ? `Delete "${path}" and the ${held.length} note${held.length === 1 ? "" : "s"} in it? This cannot be undone.`
@@ -1256,7 +1220,7 @@ async function indexWithout(gone: string[]): Promise<string | null> {
     failed = `could not read ${root}: ${err}`
   }
   if (vaultRoot !== root) return null
-  if (failed) knownNotes = knownNotes.filter((note) => !gone.includes(note))
+  if (failed) vault.without(gone)
   return failed
 }
 
@@ -1277,7 +1241,7 @@ function freeName(path: string): string {
   const base = titleOf(path)
   for (let n = 2; ; n++) {
     const candidate = `${folder}${base} ${n}.md`
-    if (!knownNotes.includes(candidate)) return candidate
+    if (!vault.has(candidate)) return candidate
   }
 }
 
@@ -1304,7 +1268,7 @@ async function duplicateNote(path: string) {
  * name is edited. A note that is not open has to be opened to reach it.
  */
 async function renameFromMenu(path: string) {
-  path = nameNow(path)
+  path = vault.nameNow(path)
   // The one opened last may still be on its way, with the title of the note
   // before it above the text.
   if (path !== openNotes.current || path !== openNotes.loaded) {
@@ -1599,13 +1563,9 @@ async function openVault(root: string, said: string) {
   clearPanels()
   setStorageNamespace(root)
   reloadSidebarState()
-  knownLinks = {}
-  knownTags = {}
   openNotes.clear()
   saves.clear()
-  movedTo.clear()
-  knownNotes = []
-  knownFolders = []
+  vault.clear()
   drawSidebar()
 
   try {
@@ -1616,7 +1576,7 @@ async function openVault(root: string, said: string) {
   }
   // Yet another vault was opened, rather than wait for this one.
   if (vaultRoot !== root) return
-  const next = knownNotes.includes(openNotes.current) ? openNotes.current : startupNote()
+  const next = vault.has(openNotes.current) ? openNotes.current : startupNote()
   await restartHistory(next)
   const arrived = shown(next)
   openNote(next)
@@ -1624,7 +1584,7 @@ async function openVault(root: string, said: string) {
   if (openNotes.loaded === next) status(said)
 }
 
-// The latest read of the index, settled once it is in `knownNotes`.
+// The latest read of the index, settled once it is in `vault`.
 let indexing: Promise<void> = Promise.resolve()
 
 function refreshIndex(): Promise<void> {
@@ -1637,13 +1597,10 @@ async function readIndex() {
   // The notes and the folders come from one walk of the vault: on a phone's
   // storage a walk takes seconds, and this runs after every save.
   const tabsBefore = new Set(openNotes.tabs)
-  const root = vaultRoot
-  const index = await listIndex()
-  // A big vault can be left before it has been read.
-  if (root !== vaultRoot) return
-  view.dispatch({ effects: setNoteIndex.of(index.notes) })
-  knownNotes = view.state.field(noteIndexField)
-  knownFolders = index.folders
+  // A big vault can be left before it has been read, and a read that began
+  // later can have been answered first: it has all that this one does.
+  if (!(await vault.readIndex())) return
+  view.dispatch({ effects: setNoteIndex.of(vault.notes) })
 
   // Tabs are remembered across restarts, and a note can be deleted or moved
   // in between. Keep the ones that still exist, the one showing, and any
@@ -1652,10 +1609,10 @@ async function readIndex() {
   // note the read was too early to find.
   const gone = openNotes.tabs.filter(
     (tab) =>
-      !knownNotes.includes(tab) &&
+      !vault.has(tab) &&
       tab !== openNotes.current &&
       !openNotes.has(tab) &&
-      !moving.has(tab) &&
+      !vault.isMoving(tab) &&
       tabsBefore.has(tab),
   )
   if (gone.length) {
@@ -1665,20 +1622,13 @@ async function readIndex() {
 
   drawSidebar()
   // Links mean opening every note, so they are not waited on: the tree is
-  // useful before the backlinks arrive. A note whose links are read on their
-  // own meanwhile has newer ones than this read brings back, so those stay.
-  const readSince = new Set<string>()
-  fullLinkReads.add(readSince)
-  void trackLinkRead(
-    loadLinks(knownNotes)
-      .then(({ links, tags }) => {
-        if (root !== vaultRoot) return
-        knownLinks = keepNewer(links, knownLinks, readSince)
-        knownTags = keepNewer(tags, knownTags, readSince)
-        drawSidebar()
-      })
-      .finally(() => fullLinkReads.delete(readSince)),
-  )
+  // useful before the backlinks arrive.
+  void readLinks().catch((err) => console.warn("could not read the links of the vault:", err))
+}
+
+/** Read the links and tags of `notes`, or of every note, and show them. */
+async function readLinks(notes?: string[]) {
+  if (await vault.readLinks(notes)) drawSidebar()
 }
 
 /** The vault's own name: the last part of wherever it is. */
@@ -1689,10 +1639,10 @@ function drawSidebar() {
   // not going to it.
   const went = wentBeside
   renderSidebar({
-    notes: knownNotes,
-    folders: knownFolders,
+    notes: vault.notes,
+    folders: vault.folders,
     current: openNotes.current,
-    backlinks: backlinksFor(knownLinks, knownNotes, openNotes.current),
+    backlinks: backlinksFor(vault.links, vault.notes, openNotes.current),
     onOpen: (path, newTab) => {
       openNote(path, newTab)
       backToNote()
@@ -1744,40 +1694,17 @@ async function vaultChanged(notes: string[] | null) {
     while (unswept) {
       const changed = unswept
       unswept = null
-      if (changed === "all" || [...changed].some((note) => !knownNotes.includes(note))) {
+      if (changed === "all" || [...changed].some((note) => !vault.has(note))) {
         await rereadOpenNotes()
         await refreshIndex()
       } else {
         await rereadOpenNotes(changed)
-        await refreshLinks([...changed])
+        await readLinks([...changed])
       }
     }
   } finally {
     sweeping = false
   }
-}
-
-/** `base`, with what `newer` has for `notes`, which may be nothing. */
-function keepNewer(base: Record<string, string[]>, newer: Record<string, string[]>, notes: Iterable<string>) {
-  const next = { ...base }
-  for (const note of notes) {
-    if (newer[note]) next[note] = newer[note]
-    else delete next[note]
-  }
-  return next
-}
-
-/** Read the links and tags of `notes` again, keeping everyone else's. */
-function refreshLinks(notes: string[]) {
-  const olderReads = [...fullLinkReads]
-  return trackLinkRead(
-    loadLinks(notes).then(({ links, tags }) => {
-      for (const readSince of olderReads) for (const note of notes) readSince.add(note)
-      knownLinks = keepNewer(knownLinks, links, notes)
-      knownTags = keepNewer(knownTags, tags, notes)
-      drawSidebar()
-    }),
-  )
 }
 
 /**
@@ -1803,7 +1730,7 @@ async function rereadOpenNotes(only?: Set<string>) {
     if (only && !only.has(path)) continue
     // Let go of while the ones before it were read.
     if (!openNotes.has(path)) continue
-    if (saves.busy(path) || moving.has(path)) continue
+    if (saves.busy(path) || vault.isMoving(path)) continue
 
     const stampBefore = saves.stamp(path)
     let fresh
@@ -1815,7 +1742,7 @@ async function rereadOpenNotes(only?: Set<string>) {
     // A save that started or landed during the read is this window's own
     // change, and the read may have caught the file from before it. The
     // save's own event brings the reader back to look again.
-    if (saves.busy(path) || moving.has(path)) continue
+    if (saves.busy(path) || vault.isMoving(path)) continue
     if (saves.stamp(path) !== stampBefore) continue
     // Navigation can also have moved on while it was read.
     const showing = path === openNotes.loaded
@@ -1913,7 +1840,7 @@ function buildState(doc: string) {
       noteMarkdown({ codeLanguages: languages, extensions: [wikiLink, tagSyntax] }),
       markdownLanguage.data.of({ autocomplete: completeWikiLink }),
       markdownLanguage.data.of({ autocomplete: completeTag }),
-      vaultTags.of(() => ({ tags: knownTags, note: openNotes.current })),
+      vaultTags.of(() => ({ tags: vault.tags, note: openNotes.current })),
       syntaxHighlighting(codeHighlighting),
       noteIndex,
       livePreview,
@@ -2183,7 +2110,7 @@ async function main() {
     preview: async (path) => (await startOf(path, PREVIEW_CHARS)) ?? "",
     // The history outlives deletes and renames made elsewhere, as
     // `startupNote` says; only a note the vault still has gets a tile.
-    recent: () => recentNotes().filter((note) => knownNotes.includes(note)),
+    recent: () => recentNotes().filter((note) => vault.has(note)),
     onDismiss: backToNote,
   })
   mountTabs({

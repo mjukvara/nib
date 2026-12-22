@@ -25,6 +25,9 @@ own.
   program, and asked for as a new one.
 - Going back to a note before the next one has been read shows what another
   program changed in it meanwhile. It showed the text from before.
+- A note just renamed, deleted or made no longer goes back to how it was in the
+  tree when nib had been slow to read the vault. An older read that came in late
+  replaced a newer one, and the old name then opened an empty note.
 
 ## 2026-12-21
 
