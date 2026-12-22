@@ -88,10 +88,29 @@ Every release has a file for each platform under
 
 | Platform | |
 |---|---|
-| Linux | AppImage, `deb` or `rpm`, or `./install.sh` from a clone |
+| Linux | `dnf` or `apt` (see below), an AppImage, `deb` or `rpm`, or `./install.sh` from a clone |
 | Windows | `-setup.exe` installer, or the plain `.exe` to run without installing |
 | macOS | `.dmg`, for Apple silicon |
 | Android | APK |
+
+On Fedora, Debian and Ubuntu, on x86-64, nib can come from a repository of
+its own, and is then updated with the rest of the system. On Fedora:
+
+```sh
+sudo dnf config-manager addrepo --from-repofile=https://mjukvara.github.io/nib/nib.repo
+sudo dnf install nib
+```
+
+`dnf` asks whether to trust the key the repository is signed with. Its
+fingerprint is `5634F8B5A3FA56CD2B3AE603608280ACDB93081F`.
+
+On Debian and Ubuntu:
+
+```sh
+sudo wget -O /etc/apt/sources.list.d/nib.sources https://mjukvara.github.io/nib/nib.sources
+sudo apt update
+sudo apt install nib
+```
 
 Or build it yourself, as [docs/development.md](docs/development.md#installing-from-source)
 says for each platform.

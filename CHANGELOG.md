@@ -8,6 +8,9 @@ own.
 
 ## 2026-12-22
 
+- On Fedora, Debian and Ubuntu, nib can be installed with `dnf` or `apt`, and is
+  then updated with the rest of the system. The README's *Install* section has
+  the commands.
 - What you type in a note while it is being renamed or moved stays in that
   note. Finding the links to it can take seconds, and what was typed meanwhile
   was saved under the old name: nib asked whose text to keep, or left a second

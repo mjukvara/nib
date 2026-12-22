@@ -236,17 +236,18 @@ the `deb` and the `rpm` of the last five into an `apt` and a `dnf` repository
 on GitHub Pages, at `https://mjukvara.github.io/nib/`.
 `packaging/repositories.sh` builds them and signs their metadata with the key
 in the `PACKAGES_GPG_KEY` secret. An installed nib trusts that key alone, so
-with another one everybody has to add the repository again. Until the secret is
-set and Pages is on, the workflow says so and deploys nothing.
-`packaging/check.sh` installs and upgrades nib from such repositories in
-Debian and Fedora containers, and sees that tampered metadata is refused. The
-workflow runs it before it deploys, and on a pull request that changes either.
-It upgrades from the second newest release, so one that does not install keeps
-the next one out too, until it is marked as a pre-release, which leaves it out.
-Marking it starts nothing, so the workflow then has to be started by hand on
-`main`. That deploys to users, so agents never do it, nor mark a release. The
-`site` job's log names the algorithm, fingerprint and user ID of the key it
-signed with. To run the check here, which needs `podman`:
+with another one everybody has to add the repository again, and the README,
+which gives its fingerprint, has to change. Until the secret is set and Pages
+is on, the workflow says so and deploys nothing. `packaging/check.sh` installs
+and upgrades nib from such repositories in Debian and Fedora containers, and
+sees that tampered metadata is refused. The workflow runs it before it deploys,
+and on a pull request that changes either. It upgrades from the second newest
+release, so one that does not install keeps the next one out too, until it is
+marked as a pre-release, which leaves it out. Marking it starts nothing, so the
+workflow then has to be started by hand on `main`. That deploys to users, so
+agents never do it, nor mark a release. The `site` job's log names the
+algorithm, fingerprint and user ID of the key it signed with. To run the check
+here, which needs `podman`:
 
 ```sh
 packaging/download.sh /tmp/nib-packages
