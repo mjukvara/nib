@@ -57,6 +57,7 @@ import { showChangelog } from "./changelog"
 import { rewriteWikiLinks } from "./rewrite"
 import { Saves } from "./saves"
 import { tagSyntax, taggedWith } from "./tags"
+import { OpenNotes } from "./openNotes"
 import { mountOverview, PREVIEW_CHARS } from "./overview"
 import { mountTabs, openTabs, pinnedTabs, showTabs } from "./tabs"
 import { mountPath, pathMargin, showModified, showPath } from "./path"
@@ -263,14 +264,11 @@ async function resolveConflict(note: string, text: string) {
     // what was just given up, and no longer stopped by the stamp.
     saves.givenUp(note, fresh.stamp)
     showEdited()
-    if (note === loadedNote) {
-      states.delete(note)
-      loadedNote = null
+    if (note === openNotes.loaded) {
       showState(buildState(fresh.text ?? ""))
       view.dispatch({ effects: setNoteIndex.of(knownNotes) })
-      loadedNote = note
     } else {
-      states.delete(note)
+      openNotes.drop(note)
     }
     status(`loaded ${note} from disk`)
     refocusNote(view)
@@ -395,7 +393,7 @@ async function moveNote(from: string, to: string): Promise<boolean> {
         await renameNote(from, to)
         followRename(from, to)
       })
-      drawTabs(currentNote)
+      drawTabs(openNotes.current)
       return repointLinks(notes, from, to)
     })
   } catch (err) {
@@ -420,24 +418,21 @@ function followRename(from: string, to: string) {
   movedTo.set(from, to)
   positionRenamed(from, to)
   noteRenamed(from, to)
-  const held = states.get(from)
-  states.delete(from)
-  if (held) states.set(to, held)
   saves.moved(from, to)
-  tabs = tabs.map((tab) => (tab === from ? to : tab))
-  pinned = pinned.map((tab) => (tab === from ? to : tab))
+  const [wasCurrent, wasLoaded] = [openNotes.current, openNotes.loaded]
+  openNotes.moved(from, to)
 
   titleMoved(from, to, titleOf(to))
-  if (from === loadedNote) loadedNote = to
-  if (from === currentNote) {
-    currentNote = to
+  if (from === wasCurrent) {
     // Not by assigning the hash, which would fire hashchange and reload a
     // note that is already open.
     renameEntry(to)
     showPath(vaultName(), to)
-    // Still being read, under the name it no longer has.
-    if (loadedNote !== to) void showNote(to)
   }
+  // The text of a note that was open as `to` without existing is no note's.
+  if (wasLoaded === to) holdText()
+  // Still being read, under the name it no longer has, or as it was before.
+  if (openNotes.current === to && (openNotes.loaded !== to || wasCurrent === to)) void showNote(to)
 }
 
 /**
@@ -470,31 +465,13 @@ async function repointLinks(notes: string[], from: string, to: string): Promise<
   return changed
 }
 
-let currentNote = noteFromHash()
-// The note whose text the editor holds. Distinct from `currentNote`, the one
-// asked for: until that has been read, the editor still holds the one before,
-// and what is typed there is that note's.
-let loadedNote: string | null = null
-/** Counts the notes asked for, so a slow one can tell that it is not the last. */
-let opens = 0
-/** The notes that are open, in the order their tabs appear. */
-let tabs: string[] = []
-/** The open notes that opening more never closes. */
-let pinned: string[] = []
 /**
  * How many tabs stay open. Opening one more closes the one looked at
  * longest ago, so tabs do not pile up; a closed note is still among the
  * recent ones, in the palette and the phone's overview.
  */
 const TAB_LIMIT = 8
-/**
- * The editor state of every open note.
- *
- * Reloading a note from disk on every tab switch would work, but it would
- * throw away the undo history each time, and switching tabs is exactly what
- * one does constantly.
- */
-const states = new Map<string, EditorState>()
+const openNotes = new OpenNotes<EditorState>(noteFromHash())
 /**
  * Say in the path when the note showing last changed on disk.
  *
@@ -502,7 +479,7 @@ const states = new Map<string, EditorState>()
  * every save, and when the note is changed somewhere else.
  */
 function showEdited() {
-  showModified(stampTime(saves.stamp(currentNote)))
+  showModified(stampTime(saves.stamp(openNotes.current)))
 }
 let knownNotes: string[] = []
 let knownLinks: LinkMap = {}
@@ -598,7 +575,7 @@ function openNote(path: string, newTab = false) {
   // modifier or clicking a middle button, and a phone has neither, so
   // without this a second tab could not be opened at all -- and following a
   // link would be a one-way trip out of the note you were reading.
-  placeTab(path, newTab || android)
+  openNotes.place(path, newTab || android)
 
   const encoded = encodeURIComponent(path)
   if (location.hash.slice(1) === encoded) void showNote(path)
@@ -611,27 +588,6 @@ async function openUrl(url: string, newTab: boolean) {
   // desktop app never leaves, so there is nothing to race.
   if (!desktop && !newTab) await saves.flush()
   await openExternal(url, newTab)
-}
-
-/**
- * Decide which tab a note is about to be shown in.
- *
- * A note that is already open is shown in the tab holding it. Otherwise it
- * takes over the tab that is showing, unless a new one was asked for.
- */
-function placeTab(path: string, newTab: boolean) {
-  if (tabs.includes(path)) return
-
-  const showing = tabs.indexOf(currentNote)
-  if (newTab || showing < 0) {
-    // Next to the one it was opened from, not at the far end.
-    tabs =
-      showing < 0
-        ? [...tabs, path]
-        : [...tabs.slice(0, showing + 1), path, ...tabs.slice(showing + 1)]
-  } else {
-    tabs = tabs.map((tab, index) => (index === showing ? path : tab))
-  }
 }
 
 /** Who is waiting for a note to be shown, by its path. */
@@ -653,12 +609,12 @@ let asked = ""
 async function showNote(path: string) {
   asked = path
   const showing = displayNote(path)
-  const turn = opens
+  const turn = openNotes.turn
   try {
     await showing
   } finally {
     // Asked for again meanwhile: whoever waits for it, waits for that.
-    const again = turn !== opens && asked === path
+    const again = turn !== openNotes.turn && asked === path
     const waiting = again ? [] : (showWaiters.get(path) ?? [])
     if (!again) showWaiters.delete(path)
     for (const resolve of waiting) resolve()
@@ -674,53 +630,47 @@ async function displayNote(path: string) {
   const hitLine = pendingLine
   pendingLine = null
   const before = wentBeside
-  const turn = ++opens
   let held: EditorState | undefined
   let doc: string | null = null
   // What was typed in the note before is written behind this, not waited
   // for: it stays that note's in `saves` until its write starts, also when
   // it is typed while this one is read.
   void saves.flush()
-  currentNote = path
+  const turn = openNotes.ask(path)
   // The one in the editor already, as on going back to it before the next
   // one was read, is newer there than what is held for its tab.
-  held = path === loadedNote ? view.state : states.get(path)
+  held = path === openNotes.loaded ? view.state : openNotes.heldState(path)
   if (!held) {
     // The one in the editor was closed, so its text is nobody's.
-    if (loadedNote === null) holdText()
+    if (openNotes.loaded === null) holdText()
     // A write of this very note still to land would make what is read from
     // disk older than what was typed, and its stamp would refuse the next save.
     while (saves.busy(path)) {
       await saves.flush()
       // Another note was asked for meanwhile, and that is the one to show.
-      if (turn !== opens) return
+      if (turn !== openNotes.turn) return
     }
     try {
       const note = await loadNote(path)
-      if (turn !== opens) return
+      if (turn !== openNotes.turn) return
       doc = note.text
       saves.seen(path, note.stamp)
     } catch (err) {
       // With the old vault's note still showing, which may have the same name,
       // the path alone would not say which of them it is.
       const where = oldNoteShows() ? `${vaultRoot}/${path}` : path
-      if (turn !== opens) return
+      if (turn !== openNotes.turn) return
       status(`could not read ${where}: ${err}`, "error")
       // The tab of the note that was closed or deleted may still be drawn.
-      if (loadedNote === null) drawTabs(path)
+      if (openNotes.loaded === null) drawTabs(path)
       return
     }
   }
 
   // Only now, with nothing left to wait for, so that it has all that was
   // typed there.
-  if (loadedNote !== null) {
-    savePosition(loadedNote, view)
-    // Hold on to the state so going back to this tab is where it was left,
-    // unless the tab it belonged to has just been replaced.
-    if (tabs.includes(loadedNote)) states.set(loadedNote, view.state)
-    else states.delete(loadedNote)
-  }
+  if (openNotes.loaded !== null) savePosition(openNotes.loaded, view)
+  const leaving = view.state
 
   // Asked before the new state is shown, which takes the find panel away, or
   // brings back one left open there.
@@ -733,13 +683,12 @@ async function displayNote(path: string) {
   wentBeside = went
   // setState discards the old field values, so the index has to be put back.
   view.dispatch({ effects: setNoteIndex.of(knownNotes) })
-  loadedNote = path
+  openNotes.show(path, leaving)
   // Before the note is given the focus, which it cannot take until then.
   noteArriving?.()
   noteArriving = null
-  // A hash typed by hand can name a note no tab is holding.
-  if (!tabs.includes(path)) tabs = [...tabs, path]
-  closeOldTabs(path)
+  // Nothing typed is held only in a tab: what is not on disk yet is in `saves`.
+  openNotes.closeOldest(TAB_LIMIT, recentNotes())
   drawTabs(path)
   noteOpened(path)
   drawSidebar()
@@ -792,7 +741,7 @@ async function showSwitcher() {
     notes: knownNotes,
     // The note already on screen is the least useful thing to offer, and it
     // is always the newest entry, so it would otherwise sit at the top.
-    recent: recentNotes().filter((note) => note !== currentNote),
+    recent: recentNotes().filter((note) => note !== openNotes.current),
     folders: knownFolders,
     onFolder: revealFolder,
     onPick: (path, newTab) => void createNote(path, newTab),
@@ -810,16 +759,16 @@ async function showTag(tag: string) {
   // rather than late; on a phone the first read of every note takes seconds.
   // Only those: reads that start meanwhile, as during a sync, would keep it
   // waiting for as long as changes arrive.
-  const from = currentNote
+  const from = openNotes.current
   if (linkReads.size) {
     await Promise.allSettled([...linkReads])
     // Moved on meanwhile: the palette would open over something else.
-    if (currentNote !== from || askingSomething()) return
+    if (openNotes.current !== from || askingSomething()) return
   }
   const notes = taggedWith(knownTags, tag)
   openSwitcher({
     notes,
-    recent: recentNotes().filter((note) => note !== currentNote),
+    recent: recentNotes().filter((note) => note !== openNotes.current),
     placeholder: `#${tag}: ${notes.length === 1 ? "1 note" : `${notes.length} notes`}`,
     create: false,
     // On a phone the keyboard would cover the list, which is there to tap.
@@ -878,8 +827,8 @@ function pinToHome(path: string) {
  * storage a walk takes seconds, and every tap on the icon would wait for it.
  */
 async function openPinned(path: string) {
-  const asked = opens
-  let found = path === loadedNote || states.has(path)
+  const asked = openNotes.turn
+  let found = openNotes.has(path)
   if (!found) {
     try {
       found = (await loadNote(path)).text !== null
@@ -888,7 +837,7 @@ async function openPinned(path: string) {
       return
     }
     // Another note was opened while this one was looked for.
-    if (opens !== asked) return
+    if (openNotes.turn !== asked) return
   }
   if (found) openNote(path)
   else status(`${path} is not in the vault any more`, "error")
@@ -1188,7 +1137,7 @@ async function moveFolder(path: string, to: string) {
         await renameFolder(path, to)
         for (const note of held) followRename(note, to + note.slice(path.length))
       })
-      drawTabs(currentNote)
+      drawTabs(openNotes.current)
       return repointFolderLinks(notes, new Set(held), path, to)
     })
     if (updated === null) {
@@ -1247,10 +1196,8 @@ async function repointFolderLinks(
  */
 function forgetNote(path: string) {
   saves.gone(path)
-  states.delete(path)
-  if (path !== loadedNote) return
-  loadedNote = null
-  holdText()
+  openNotes.forget(path)
+  if (openNotes.loaded === null) holdText()
 }
 
 async function removeFolder(path: string) {
@@ -1279,16 +1226,16 @@ async function removeFolder(path: string) {
   }
 
   // Whatever was in it is gone, so nothing may still be holding it open.
-  const showingWentAway = held.includes(currentNote)
-  const index = tabs.findIndex((tab) => held.includes(tab))
-  tabs = tabs.filter((tab) => !held.includes(tab))
+  const showingWentAway = held.includes(openNotes.current)
+  const index = openNotes.tabs.findIndex((tab) => held.includes(tab))
+  openNotes.close(...held)
 
   const failed = await indexWithout(held)
   if (failed === null) return
   if (showingWentAway) {
-    await openAfterDelete(tabs[Math.max(0, index - 1)] ?? defaultNote(), failed)
+    await openAfterDelete(openNotes.tabs[Math.max(0, index - 1)] ?? defaultNote(), failed)
   } else {
-    drawTabs(currentNote)
+    drawTabs(openNotes.current)
   }
   if (!failed) status(`deleted ${path}`)
   else if (!showingWentAway) status(failed, "error")
@@ -1321,7 +1268,7 @@ async function openAfterDelete(next: string, failed: string) {
   if (!failed) return
   await arrived
   // If it could not be read either, the status line says that.
-  if (loadedNote === next && vaultRoot === root) status(failed, "error")
+  if (openNotes.loaded === next && vaultRoot === root) status(failed, "error")
 }
 
 /** `name`, `name 2`, `name 3` -- the first that is not taken. */
@@ -1360,7 +1307,7 @@ async function renameFromMenu(path: string) {
   path = nameNow(path)
   // The one opened last may still be on its way, with the title of the note
   // before it above the text.
-  if (path !== currentNote || path !== loadedNote) {
+  if (path !== openNotes.current || path !== openNotes.loaded) {
     // Not a fixed wait: a note can take far longer than that to read on a
     // phone, and showing it gives the editor the cursor, after the title had it.
     const arrived = shown(path)
@@ -1369,7 +1316,7 @@ async function renameFromMenu(path: string) {
     await arrived
     // Another note opened meanwhile, or this one failed to load: the title
     // on screen is not this note's.
-    if (loadedNote !== path) return
+    if (openNotes.loaded !== path) return
     // Something else was gone to while waiting, perhaps the title while it
     // was still that of the note before: what is typed there is not this name.
     if (keyboardTaken(before)) return
@@ -1410,12 +1357,12 @@ async function removeNotes(paths: string[]) {
     return
   }
 
-  const wasShowing = gone.includes(currentNote)
-  const index = tabs.indexOf(currentNote)
-  const left = tabs.filter((tab) => !gone.includes(tab))
+  const wasShowing = gone.includes(openNotes.current)
+  const index = openNotes.tabs.indexOf(openNotes.current)
   // The tab before the one showing, as closing it would, or else the first.
-  const before = tabs.slice(0, Math.max(0, index)).filter((tab) => !gone.includes(tab))
-  tabs = left
+  const before = openNotes.tabs.slice(0, Math.max(0, index)).filter((tab) => !gone.includes(tab))
+  openNotes.close(...gone)
+  const left = openNotes.tabs
 
   const unlisted = await indexWithout(gone)
   if (unlisted === null) return
@@ -1423,71 +1370,29 @@ async function removeNotes(paths: string[]) {
   if (wasShowing) {
     await openAfterDelete(before.at(-1) ?? left[0] ?? defaultNote(), failed)
   } else {
-    drawTabs(currentNote)
+    drawTabs(openNotes.current)
   }
   if (failed) {
     if (!wasShowing) status(failed, "error")
   } else status(gone.length === 1 ? `deleted ${gone[0]}` : `deleted ${gone.length} notes`)
 }
 
-/**
- * Move the note showing one place along the strip.
- *
- * Clamped rather than wrapped, unlike stepping between tabs: a tab pushed
- * off one end and back on the other is a tab lost track of, and the end of
- * the strip is where a hand doing this is aiming anyway.
- */
+/** Move the note showing one place along the strip. */
 function moveTab(step: number) {
-  const from = tabs.indexOf(currentNote)
-  if (from < 0 || tabs.length < 2) return
-  const to = Math.min(Math.max(from + step, 0), tabs.length - 1)
-  if (to === from) return
-  const next = [...tabs]
-  const [moved] = next.splice(from, 1)
-  if (moved !== undefined) next.splice(to, 0, moved)
-  tabs = next
-  drawTabs(currentNote)
+  if (openNotes.shift(step)) drawTabs(openNotes.current)
 }
 
-/** Show the tabs, with a closed one no longer pinned. */
 function drawTabs(current: string) {
-  pinned = pinned.filter((tab) => tabs.includes(tab))
-  showTabs(tabs, current, pinned)
-}
-
-/**
- * Past `TAB_LIMIT`, close the tabs looked at longest ago, never the one
- * showing or a pinned one. One never looked at in this vault's history
- * counts as longest ago, and of those the leftmost goes first.
- */
-function closeOldTabs(showing: string) {
-  const looked = recentNotes()
-  const age = (tab: string) => {
-    const at = looked.indexOf(tab)
-    return at < 0 ? Number.POSITIVE_INFINITY : at
-  }
-  while (tabs.length > TAB_LIMIT) {
-    const closable = tabs.filter((tab) => tab !== showing && !pinned.includes(tab))
-    const oldest = closable.reduce<string | null>(
-      (found, tab) => (found === null || age(tab) > age(found) ? tab : found),
-      null,
-    )
-    if (oldest === null) return
-    // Not the one showing, so nothing typed is held only here: what is not on
-    // disk yet is in `saves`.
-    tabs = tabs.filter((tab) => tab !== oldest)
-    states.delete(oldest)
-  }
+  showTabs([...openNotes.tabs], current, [...openNotes.pinned])
 }
 
 function tabMenu(path: string, x: number, y: number) {
-  const isPinned = pinned.includes(path)
   openMenu(x, y, [
     {
-      label: isPinned ? "Unpin tab" : "Pin tab",
+      label: openNotes.pinned.includes(path) ? "Unpin tab" : "Pin tab",
       run: () => {
-        pinned = isPinned ? pinned.filter((tab) => tab !== path) : [...pinned, path]
-        drawTabs(currentNote)
+        openNotes.togglePin(path)
+        drawTabs(openNotes.current)
       },
     },
   ])
@@ -1495,30 +1400,26 @@ function tabMenu(path: string, x: number, y: number) {
 
 /** Move `step` tabs along, wrapping. */
 function cycleTab(step: number) {
-  if (tabs.length < 2) return
-  const showing = tabs.indexOf(currentNote)
-  const next = tabs[(showing + step + tabs.length) % tabs.length]
+  if (openNotes.tabs.length < 2) return
+  const showing = openNotes.tabs.indexOf(openNotes.current)
+  const next = openNotes.tabs[(showing + step + openNotes.tabs.length) % openNotes.tabs.length]
   if (next) openNote(next)
 }
 
 async function closeTab(path: string) {
-  const index = tabs.indexOf(path)
+  const index = openNotes.tabs.indexOf(path)
   if (index < 0) return
 
-  if (path === currentNote) await saves.flush()
-  states.delete(path)
-  tabs = tabs.filter((tab) => tab !== path)
+  if (path === openNotes.current) await saves.flush()
+  openNotes.close(path)
 
-  if (path !== currentNote) {
-    drawTabs(currentNote)
+  if (path !== openNotes.current) {
+    drawTabs(openNotes.current)
     return
   }
 
-  // Its state is gone, so nothing to save from it. Not so when it was still
-  // being read: the editor then holds the note before, which stays open.
-  if (loadedNote === path) loadedNote = null
   // Land on the neighbour to the left, the way closing a tab usually does.
-  const next = tabs[Math.max(0, index - 1)] ?? defaultNote()
+  const next = openNotes.tabs[Math.max(0, index - 1)] ?? defaultNote()
   openNote(next)
 }
 
@@ -1693,8 +1594,6 @@ async function openVault(root: string, said: string) {
   abandonTitle()
   noteArriving = hold("note")
   leaveVault()
-  // A note of the old vault still being read is not to be shown in this one.
-  opens++
   vaultRoot = root
   adopting = null
   clearPanels()
@@ -1702,12 +1601,9 @@ async function openVault(root: string, said: string) {
   reloadSidebarState()
   knownLinks = {}
   knownTags = {}
-  loadedNote = null
-  states.clear()
+  openNotes.clear()
   saves.clear()
   movedTo.clear()
-  tabs = []
-  pinned = []
   knownNotes = []
   knownFolders = []
   drawSidebar()
@@ -1720,12 +1616,12 @@ async function openVault(root: string, said: string) {
   }
   // Yet another vault was opened, rather than wait for this one.
   if (vaultRoot !== root) return
-  const next = knownNotes.includes(currentNote) ? currentNote : startupNote()
+  const next = knownNotes.includes(openNotes.current) ? openNotes.current : startupNote()
   await restartHistory(next)
   const arrived = shown(next)
   openNote(next)
   await arrived
-  if (loadedNote === next) status(said)
+  if (openNotes.loaded === next) status(said)
 }
 
 // The latest read of the index, settled once it is in `knownNotes`.
@@ -1740,7 +1636,7 @@ function refreshIndex(): Promise<void> {
 async function readIndex() {
   // The notes and the folders come from one walk of the vault: on a phone's
   // storage a walk takes seconds, and this runs after every save.
-  const tabsBefore = new Set(tabs)
+  const tabsBefore = new Set(openNotes.tabs)
   const root = vaultRoot
   const index = await listIndex()
   // A big vault can be left before it has been read.
@@ -1751,20 +1647,20 @@ async function readIndex() {
 
   // Tabs are remembered across restarts, and a note can be deleted or moved
   // in between. Keep the ones that still exist, the one showing, and any
-  // whose text is only in the editor because it has not been saved yet. A
-  // note being moved is not gone, and a tab that came or was renamed during
-  // the read may name a note the read was too early to find.
-  const live = tabs.filter(
+  // whose text is here, which may be the only copy. A note being moved is
+  // not gone, and a tab that came or was renamed during the read may name a
+  // note the read was too early to find.
+  const gone = openNotes.tabs.filter(
     (tab) =>
-      knownNotes.includes(tab) ||
-      tab === currentNote ||
-      states.has(tab) ||
-      moving.has(tab) ||
-      !tabsBefore.has(tab),
+      !knownNotes.includes(tab) &&
+      tab !== openNotes.current &&
+      !openNotes.has(tab) &&
+      !moving.has(tab) &&
+      tabsBefore.has(tab),
   )
-  if (live.length !== tabs.length) {
-    tabs = live
-    drawTabs(currentNote)
+  if (gone.length) {
+    openNotes.close(...gone)
+    drawTabs(openNotes.current)
   }
 
   drawSidebar()
@@ -1795,8 +1691,8 @@ function drawSidebar() {
   renderSidebar({
     notes: knownNotes,
     folders: knownFolders,
-    current: currentNote,
-    backlinks: backlinksFor(knownLinks, knownNotes, currentNote),
+    current: openNotes.current,
+    backlinks: backlinksFor(knownLinks, knownNotes, openNotes.current),
     onOpen: (path, newTab) => {
       openNote(path, newTab)
       backToNote()
@@ -1806,8 +1702,8 @@ function drawSidebar() {
     onMove: (notes, folder) => void changing(() => moveInto(notes, folder)),
     onMoveFolder: (folder, into) => void moveFolderInto(folder, into),
     // Where Mod-N puts one, and for the same reason.
-    onNewNote: () => void newNoteIn(folderOf(currentNote)),
-    onNewFolder: () => void newFolderIn(folderOf(currentNote)),
+    onNewNote: () => void newNoteIn(folderOf(openNotes.current)),
+    onNewFolder: () => void newFolderIn(folderOf(openNotes.current)),
     onOpenVault: desktop ? () => void switchVault() : undefined,
   })
   wentBeside = went
@@ -1901,13 +1797,13 @@ function refreshLinks(notes: string[]) {
  * not read.
  */
 async function rereadOpenNotes(only?: Set<string>) {
-  for (const path of new Set([...tabs, currentNote])) {
+  // A tab that has not been opened yet has no text here; it will be read when
+  // it is.
+  for (const path of openNotes.withText()) {
     if (only && !only.has(path)) continue
-    let showing = path === loadedNote
+    // Let go of while the ones before it were read.
+    if (!openNotes.has(path)) continue
     if (saves.busy(path) || moving.has(path)) continue
-    // Nothing is held for a tab that has not been opened yet; it will be
-    // read when it is.
-    if (!showing && !states.has(path)) continue
 
     const stampBefore = saves.stamp(path)
     let fresh
@@ -1922,23 +1818,23 @@ async function rereadOpenNotes(only?: Set<string>) {
     if (saves.busy(path) || moving.has(path)) continue
     if (saves.stamp(path) !== stampBefore) continue
     // Navigation can also have moved on while it was read.
-    showing = path === loadedNote
+    const showing = path === openNotes.loaded
     // The same stamp is the usual answer: most events are this window's own
     // writes coming back.
     if (fresh.stamp === stampBefore) continue
     saves.seen(path, fresh.stamp)
-    if (path === currentNote) showEdited()
+    if (path === openNotes.current) showEdited()
 
     if (fresh.text === null) {
       // Deleted somewhere else. What the editor holds is the only copy left,
       // so it stays; the stamp now says the note is gone, which is what lets
       // the next save write it back rather than ask about a clash.
-      if (!showing) states.delete(path)
+      if (!showing) openNotes.drop(path)
       continue
     }
 
     if (showing) replaceShowing(fresh.text)
-    else states.delete(path)
+    else openNotes.drop(path)
   }
 }
 
@@ -1951,7 +1847,7 @@ function replaceShowing(text: string) {
     selection: { anchor: head },
     annotations: [fromDisk.of(true), Transaction.addToHistory.of(false)],
   })
-  status(`${loadedNote} reloaded`)
+  status(`${openNotes.loaded} reloaded`)
 }
 
 // --- editor ---------------------------------------------------------------
@@ -1962,7 +1858,7 @@ function replaceShowing(text: string) {
  * Null for a note that cannot be read.
  */
 async function startOf(path: string, chars: number): Promise<string | null> {
-  const held = path === loadedNote ? view.state : states.get(path)
+  const held = path === openNotes.loaded ? view.state : openNotes.heldState(path)
   if (held) return held.doc.sliceString(0, chars)
   const { text } = await loadNote(path)
   return text === null ? null : text.slice(0, chars)
@@ -2017,7 +1913,7 @@ function buildState(doc: string) {
       noteMarkdown({ codeLanguages: languages, extensions: [wikiLink, tagSyntax] }),
       markdownLanguage.data.of({ autocomplete: completeWikiLink }),
       markdownLanguage.data.of({ autocomplete: completeTag }),
-      vaultTags.of(() => ({ tags: knownTags, note: currentNote })),
+      vaultTags.of(() => ({ tags: knownTags, note: openNotes.current })),
       syntaxHighlighting(codeHighlighting),
       noteIndex,
       livePreview,
@@ -2033,7 +1929,7 @@ function buildState(doc: string) {
       openTagHandler.of(showTag),
       // Asked when an image is drawn, which is only ever in the note showing.
       imageSource.of((url) => {
-        const path = imagePath(currentNote, url)
+        const path = imagePath(openNotes.current, url)
         return path === null ? url : imageUrl(path)
       }),
       EditorView.updateListener.of((update) => {
@@ -2044,11 +1940,11 @@ function buildState(doc: string) {
         // No note is loaded when the one showing was closed or deleted, and
         // the next is still being read: its text is nobody's then, least of
         // all the next note's.
-        if (update.docChanged && typed && loadedNote !== null) {
-          saves.typed(loadedNote, update.state.doc.toString())
+        if (update.docChanged && typed && openNotes.loaded !== null) {
+          saves.typed(openNotes.loaded, update.state.doc.toString())
           status("unsaved", "pending")
         }
-        if (update.selectionSet && loadedNote !== null) savePosition(loadedNote, update.view)
+        if (update.selectionSet && openNotes.loaded !== null) savePosition(openNotes.loaded, update.view)
         // The typing keys are on the keyboard while the note has the
         // cursor. On a desktop there is no such bar and this does nothing.
         if (update.focusChanged) showKeyBar(update.view.hasFocus)
@@ -2124,7 +2020,7 @@ async function main() {
   // and on a desktop nobody has them open when a freeze comes.
   watchForStalls({
     doing: () =>
-      `${currentNote}, ${view.state.doc.length} chars` + (saves.underWay ? ", unsaved" : ""),
+      `${openNotes.current}, ${view.state.doc.length} chars` + (saves.underWay ? ", unsaved" : ""),
     onStall: (stall) => status(describeStall(stall), "error"),
   })
   // A handle on the editor, for the browser checks, and for the devtools of
@@ -2198,7 +2094,7 @@ async function main() {
     const key = event.key.toLowerCase()
     if (key === "w" && !event.shiftKey) {
       event.preventDefault()
-      void closeTab(currentNote)
+      void closeTab(openNotes.current)
       return
     }
     if (key === "b") {
@@ -2234,7 +2130,7 @@ async function main() {
       // Beside the note showing rather than at the root: a new note usually
       // belongs with the one it is being written next to, and the question
       // names the folder, so where it is going is never a guess.
-      void newNoteIn(folderOf(currentNote))
+      void newNoteIn(folderOf(openNotes.current))
     } else if (key === "f") {
       event.preventDefault()
       // Shifted is the vault, unshifted the note in front of you. The
@@ -2295,8 +2191,8 @@ async function main() {
     onClose: (path) => void closeTab(path),
     onMenu: tabMenu,
     onReorder: (order) => {
-      tabs = order
-      drawTabs(currentNote)
+      openNotes.reorder(order)
+      drawTabs(openNotes.current)
     },
   })
   // Reopen what was open, with the address deciding which is showing. The
@@ -2304,8 +2200,8 @@ async function main() {
   // An address naming no note leaves which one shows until the vault is
   // read, and gives no tab of its own.
   const stored = openTabs()
-  tabs = !currentNote || stored.includes(currentNote) ? stored : [...stored, currentNote]
-  pinned = pinnedTabs()
+  const named = noteFromHash()
+  openNotes.restore(!named || stored.includes(named) ? stored : [...stored, named], pinnedTabs())
   // Going back is navigation like any other: it belongs in the tab that is
   // showing, or in the one already holding that note. Without this it
   // arrived at `showNote` with no tab decided and opened a new one.
@@ -2337,13 +2233,13 @@ async function main() {
     // Empty means going back to an entry from before the app named the one
     // it started on, which is the same question as starting up again.
     const path = noteFromHash() || startupNote()
-    placeTab(path, false)
+    openNotes.place(path, false)
     void showNote(path)
   })
   // Leaving the page is the case this exists for, and it is the one moment
   // there is no chance to save asynchronously.
   window.addEventListener("beforeunload", () => {
-    if (loadedNote !== null) savePosition(loadedNote, view)
+    if (openNotes.loaded !== null) savePosition(openNotes.loaded, view)
     // A reload that did not come from the keys below, such as the browser's
     // own button. The page is gone before an answer could arrive, so this
     // is handed over and not waited for, and a conflict goes unasked.
@@ -2378,7 +2274,7 @@ async function main() {
   const remember = () => {
     clearTimeout(scrollTimer)
     scrollTimer = setTimeout(() => {
-      if (loadedNote !== null) savePosition(loadedNote, view)
+      if (openNotes.loaded !== null) savePosition(openNotes.loaded, view)
     }, 250)
   }
   view.scrollDOM.addEventListener("scroll", remember, { passive: true })
@@ -2459,9 +2355,9 @@ async function main() {
     if (vaultRoot === root) status(`could not read ${root}: ${err}`, "error")
     return false
   }
-  const named = noteFromHash()
-  if (named) {
-    await showNote(named)
+  const toShow = noteFromHash()
+  if (toShow) {
+    await showNote(toShow)
     void refreshIndex().catch(unreadable)
   } else if (await refreshIndex().then(() => vaultRoot === root, unreadable)) {
     // Nothing named: which note to open depends on what the vault holds, so
@@ -2481,7 +2377,7 @@ async function main() {
   // Last, so a shortcut that started the app acts on an editor that is there.
   followShortcuts({
     today: () => void openDailyNote(),
-    new: () => void newNoteIn(folderOf(currentNote)),
+    new: () => void newNoteIn(folderOf(openNotes.current)),
     search: () => openSearch({ onOpen: openAt, onClose: backToNote }),
     note: (path) => void openPinned(path),
   })

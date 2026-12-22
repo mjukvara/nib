@@ -1010,6 +1010,70 @@ try {
   )
   if (folder.asking) await page.locator(".nib-choice-button", { hasText: "Keep mine" }).click()
 
+  // A link followed to a note that is not there leaves it open, empty. A note
+  // moved to that name is the one there from then on, with its own text.
+  const [ONTO, inFolder] = [`${TYPED} onto`, `${LEFT_DIR} 2/${TYPED} onto.md`]
+  writeFileSync(typedFile(ONTO), "moved here")
+  await indexed(`${ONTO}.md`)
+  await pick(ONTO)
+  await noteOpen(`${ONTO}.md`)
+  await page.evaluate((path) => (location.hash = encodeURIComponent(path)), inFolder)
+  await noteOpen(inFolder)
+  await page.locator(`.nib-tree-file[data-path="${ONTO}.md"]`).click({ button: "right" })
+  await page.locator(".nib-menu-item", { hasText: "Move to" }).click()
+  await page.locator(".nib-switcher-input").fill(`${LEFT_DIR} 2`)
+  await offered(`${LEFT_DIR} 2`)
+  await page.keyboard.press("Enter")
+  await until(() => existsSync(`${VAULT}/${inFolder}`))
+  await settled()
+  const ontoShown = await docNow()
+  await typeOn(" and on")
+  await settled()
+  const ontoDisk = holds(`${VAULT}/${inFolder}`)
+  check(
+    ontoShown === "moved here" && ontoDisk === "moved here and on",
+    "a note moved to the name of an empty one that is open shows its own text, and keeps it",
+    JSON.stringify({ shown: ontoShown, disk: ontoDisk }),
+  )
+  if (await asking()) await page.locator(".nib-choice-button", { hasText: "Keep mine" }).click()
+
+  // The note in the editor has no tab while the one that took it is read. A
+  // change made to it meanwhile is there on going back to it.
+  const [LEAVING, SLOW] = [`${TYPED} leaving`, `${TYPED} slow`]
+  for (const note of [LEAVING, SLOW]) writeFileSync(typedFile(note), note)
+  await indexed(`${LEAVING}.md`)
+  await indexed(`${SLOW}.md`)
+  await pick(LEAVING)
+  await noteOpen(`${LEAVING}.md`)
+  let readSlow = () => {}
+  const slowRead = new Promise<void>((done) => (readSlow = done))
+  let slowAsked = false
+  const holdSlow = async (route: Route) => {
+    if (!decodeURIComponent(route.request().url().replaceAll("+", " ")).includes(SLOW)) return route.continue()
+    slowAsked = true
+    await slowRead
+    await route.continue()
+  }
+  await page.route("**/api/file?*", holdSlow)
+  await page.locator(`.nib-tree-file[data-path="${SLOW}.md"]`).click()
+  await until(() => slowAsked)
+  writeFileSync(typedFile(LEAVING), "changed elsewhere")
+  await page.waitForTimeout(1_000)
+  await page.locator(`.nib-tree-file[data-path="${LEAVING}.md"]`).click()
+  await page.waitForTimeout(300)
+  const back = { title: await page.inputValue("#note-title"), shown: await docNow() }
+  readSlow()
+  await settled()
+  await page.unroute("**/api/file?*", holdSlow)
+  check(
+    back.title === LEAVING && back.shown === "changed elsewhere",
+    "a note gone back to before the next one was read shows what another program changed meanwhile",
+    JSON.stringify(back),
+  )
+  for (const note of [LEAVING, SLOW]) unlinkSync(typedFile(note))
+  await pick(`${LEFT_DIR} 2/${TYPED}`)
+  await noteOpen(`${LEFT_DIR} 2/${TYPED}.md`)
+
   const gone = `${LEFT_DIR} 2/${TYPED}.md`
   const deleteCall = await holdCall("file?*", "DELETE", "after")
   await page.locator(`.nib-tree-file[data-path="${gone}"]`).click({ button: "right" })

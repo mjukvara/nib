@@ -13,6 +13,9 @@ own.
   was saved under the old name: nib asked whose text to keep, or left a second
   note under that name. The same went for a note in a folder being renamed. A
   note typed in while it is being deleted no longer asks either.
+- A note moved or renamed to the name of an empty one you have open, such as
+  one opened from a link to a note that was not there, shows its own text. The
+  empty one stayed on screen, and typing in it wrote over the note you moved.
 
 ### Smaller changes
 
@@ -20,6 +23,8 @@ own.
   read the whole vault again, the second press gave an error, "changed on disk
   since it was opened". The same went for any note just made, here or by another
   program, and asked for as a new one.
+- Going back to a note before the next one has been read shows what another
+  program changed in it meanwhile. It showed the text from before.
 
 ## 2026-12-21
 
