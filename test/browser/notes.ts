@@ -644,35 +644,46 @@ try {
   if (existsSync(madeRoot)) unlinkSync(madeRoot)
 }
 
+/** Hold every read of the index from now on, until `release`. */
+async function holdIndex() {
+  let release = () => {}
+  const released = new Promise<void>((resolve) => (release = resolve))
+  const held = { reads: 0, release, stop: async () => {} }
+  const hold = async (route: Route) => {
+    held.reads++
+    const response = await route.fetch()
+    await released
+    await route.fulfill({ response })
+  }
+  await page.route("**/api/index", hold)
+  held.stop = async () => {
+    release()
+    await page.unroute("**/api/index", hold)
+  }
+  return held
+}
+
 // A new note opens once it is written, while the walk of the vault after it is
 // still under way: on a busy disk, or a phone's storage, that walk takes
 // seconds. Every read of the index from then on is held until the note shows.
 const BEFORE_INDEX = "browser-check-before-index"
 const beforeIndex = `${VAULT}/${BEFORE_INDEX}.md`
 {
-  let releaseIndex = () => {}
-  const indexReleased = new Promise<void>((resolve) => (releaseIndex = resolve))
-  let indexHeld = 0
-  const holdEveryIndex = async (route: Route) => {
-    indexHeld++
-    const response = await route.fetch()
-    await indexReleased
-    await route.fulfill({ response })
-  }
+  let index: Awaited<ReturnType<typeof holdIndex>> | undefined
   try {
     // Held only once the palette is open, which waits for a read under way.
     await openSwitcher()
     await page.keyboard.type(BEFORE_INDEX)
-    await page.route("**/api/index", holdEveryIndex)
+    const held = (index = await holdIndex())
     await page.keyboard.press("Enter")
-    const opened = await until(async () => (await titled(BEFORE_INDEX)) && indexHeld > 0)
+    const opened = await until(async () => (await titled(BEFORE_INDEX)) && held.reads > 0)
     await page.keyboard.type("written early")
     check(
-      opened && existsSync(beforeIndex) && indexHeld > 0,
+      opened && existsSync(beforeIndex) && held.reads > 0,
       "a new note opens once written, before the vault has been read again",
-      `opened: ${opened}; index reads held: ${indexHeld}`,
+      `opened: ${opened}; index reads held: ${held.reads}`,
     )
-    releaseIndex()
+    held.release()
     await settled()
     check(
       readFileSync(beforeIndex, "utf8") === "written early" &&
@@ -681,11 +692,74 @@ const beforeIndex = `${VAULT}/${BEFORE_INDEX}.md`
       JSON.stringify(existsSync(beforeIndex) ? readFileSync(beforeIndex, "utf8") : null),
     )
   } finally {
-    releaseIndex()
-    await page.unroute("**/api/index", holdEveryIndex)
+    await index?.stop()
     if (existsSync(beforeIndex)) unlinkSync(beforeIndex)
   }
 }
+
+// Asked for again before that walk is done, today's note is opened as it is,
+// though the index does not have it yet.
+{
+  const goToRoadmap = async () => {
+    await page.locator('.nib-tree-file[data-path="TODO.md"]').click()
+    return until(() => titled("TODO"))
+  }
+  await goToRoadmap()
+  await settled()
+  const index = await holdIndex()
+  try {
+    await page.keyboard.press("Control+d")
+    await until(() => titled(TODAY))
+    await page.keyboard.type("the first thing")
+    await until(() => existsSync(dailyFile) && readFileSync(dailyFile, "utf8") === "the first thing")
+    const left = await goToRoadmap()
+    await page.keyboard.press("Control+d")
+    const back = await until(() => titled(TODAY))
+    const shown = await docNow()
+    check(
+      left && back && index.reads > 0 && shown === "the first thing",
+      "Mod-D again before the vault has been read opens today's note as it is",
+      `left: ${left}; back: ${back}; shows ${JSON.stringify(shown)}; status: ${await textOf("#status")}`,
+    )
+    await page.keyboard.press("Control+End")
+    await page.keyboard.type(", and more")
+    index.release()
+    await settled()
+    check(
+      readFileSync(dailyFile, "utf8") === "the first thing, and more" &&
+        (await page.locator(".nib-ask").count()) === 0,
+      "and it is saved without asking whose to keep",
+      JSON.stringify(readFileSync(dailyFile, "utf8")),
+    )
+  } finally {
+    await index.stop()
+    clearDaily()
+  }
+
+  // On a disk where case does not count in a name, the vault refuses a note
+  // that differs from another only in that. Stood in for here, as the disk
+  // may well tell them apart.
+  await goToRoadmap()
+  await settled()
+  const refuse = (route: Route) =>
+    route.request().method() === "PUT" ? route.fulfill({ status: 409, body: "" }) : route.continue()
+  await page.route("**/api/file?path=todo.md", refuse)
+  try {
+    await page.keyboard.press("Control+n")
+    await askOpen()
+    await page.keyboard.type("todo")
+    await page.keyboard.press("Enter")
+    const refused = await until(async () => (await page.locator("#status").getAttribute("data-state")) === "error")
+    check(
+      refused && (await titled("TODO")),
+      "a new note whose name is another's but for case is refused, not opened as a second one",
+      `refused: ${refused}; ${await activeTitle()}; status: ${await textOf("#status")}`,
+    )
+  } finally {
+    await page.unroute("**/api/file?path=todo.md", refuse)
+  }
+}
+
 // Mod-D writes today's note and opens it: `Daily/YYYY-MM-DD.md`, named off
 // the local clock rather than off UTC, which names the wrong day either side
 // of midnight.

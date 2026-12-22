@@ -1111,6 +1111,26 @@ async function pickFolder(placeholder: string, current: string): Promise<string 
 }
 
 /**
+ * Write an empty note, unless it is there already.
+ *
+ * The index can be behind: a note made a moment ago, here or elsewhere, is not
+ * in it until the vault has been walked again. The vault then refuses the
+ * write, and the note is there to be opened as it is.
+ *
+ * Where case does not count in a file's name, as on a phone or a Mac, it also
+ * refuses when the file is another note's. Opening that one under this name
+ * would have it open twice, so then the refusal stands.
+ */
+async function writeNew(path: string) {
+  try {
+    stamps.set(path, await saveNote(path, "", null))
+  } catch (err) {
+    const differsInCase = (note: string) => note !== path && note.toLowerCase() === path.toLowerCase()
+    if (!(err instanceof Conflict) || [...knownNotes, ...stamps.keys()].some(differsInCase)) throw err
+  }
+}
+
+/**
  * Write an empty note and open it.
  *
  * Asking for a note is asking for it to exist. Following a link to one that
@@ -1121,7 +1141,7 @@ async function createNote(path: string, newTab = false, write = false) {
   if (!knownNotes.includes(path)) {
     const root = vaultRoot
     try {
-      stamps.set(path, await changing(() => saveNote(path, "", null)))
+      await changing(() => writeNew(path))
     } catch (err) {
       if (vaultRoot === root) status(String(err), "error")
       return

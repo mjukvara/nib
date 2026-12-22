@@ -6,6 +6,15 @@ describes what is on that branch, and a change dropped from it takes its
 line along. Small changes come last in their day, under a heading of their
 own.
 
+## 2026-12-22
+
+### Smaller changes
+
+- Today's note opens when asked for again just after it was made. Until nib had
+  read the whole vault again, the second press gave an error, "changed on disk
+  since it was opened". The same went for any note just made, here or by another
+  program, and asked for as a new one.
+
 ## 2026-12-21
 
 - Another note opens without waiting for what you typed in the last one to be
