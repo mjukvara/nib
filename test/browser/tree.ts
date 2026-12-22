@@ -1091,6 +1091,33 @@ try {
   check(relinked === `[[${LINKED}]] undone`, "and shows the new link", JSON.stringify(relinked))
   await settled()
 
+  // Another program that changes it before each write of its links keeps its
+  // change, and nib says that the links are as they were.
+  let theirs = ""
+  const changeFirst = async (route: Route) => {
+    const request = route.request()
+    if (request.method() === "PUT" && decodeURIComponent(request.url()).includes(REFERS)) {
+      theirs += " theirs"
+      writeFileSync(typedFile(REFERS), `[[${LINKED}]]${theirs}`)
+    }
+    await route.continue()
+  }
+  await pick(LINKED)
+  await noteOpen(`${LINKED}.md`)
+  await page.route("**/api/file?*", changeFirst)
+  await page.fill("#note-title", `${LINKED} unsaid`)
+  await page.keyboard.press("Enter")
+  const saidSo = await until(async () => ((await page.textContent("#status")) ?? "").includes("links were not updated"))
+  await indexed(`${LINKED} unsaid.md`)
+  await settled()
+  await page.unroute("**/api/file?*", changeFirst)
+  const kept = { saidSo, said: await page.textContent("#status"), theirs, disk: holds(typedFile(REFERS)) }
+  check(
+    saidSo && kept.said!.includes("links were not updated") && theirs !== "" && kept.disk === `[[${LINKED}]]${theirs}`,
+    "links that could not be updated after a rename are said to be so, and what another program wrote is kept",
+    JSON.stringify(kept),
+  )
+
   // The same through its folder.
   renameSync(typedFile(name), `${leftDir}/${TYPED}.md`)
   await indexed(`${LEFT_DIR}/${TYPED}.md`)

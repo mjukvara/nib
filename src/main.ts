@@ -361,7 +361,7 @@ async function moveNote(from: string, to: string): Promise<boolean> {
   // gone from `vault.notes`.
   const notes = vault.notes
 
-  let updated: number
+  let updated: Repointed
   vault.moving([from])
   try {
     updated = await changing(async () => {
@@ -382,7 +382,7 @@ async function moveNote(from: string, to: string): Promise<boolean> {
     vault.moveDone([[from, to]])
   }
 
-  status(updated ? `${to} - ${updated} link${updated === 1 ? "" : "s"} updated` : to)
+  sayMoved(to, updated)
   await readMoved([[from, to]])
   return true
 }
@@ -413,14 +413,30 @@ function followRename(from: string, to: string) {
   if (openNotes.current === to && (openNotes.loaded !== to || wasCurrent === to)) void showNote(to)
 }
 
+/** How updating the links to what was moved went. */
+interface Repointed {
+  /** How many links were changed. */
+  changed: number
+  /** Why not all of them were, if so. */
+  failed?: unknown
+}
+
+/** Say where something was moved, and what became of the links to it. */
+function sayMoved(to: string, { changed, failed }: Repointed) {
+  // The move itself has already happened, so this is a note about the links
+  // rather than a failure of the move.
+  if (failed !== undefined) status(`renamed, but links were not updated: ${failed}`, "error")
+  else status(changed ? `${to} - ${changed} link${changed === 1 ? "" : "s"} updated` : to)
+}
+
 /**
  * Point every link that named `from` at `to`.
  *
  * `notes` is the vault index from before the move, describing the note under
  * its old name, which is what makes a link written `[[todo]]` recognisable as
- * one that meant it. Returns how many links were changed.
+ * one that meant it.
  */
-async function repointLinks(notes: string[], from: string, to: string): Promise<number> {
+async function repointLinks(notes: string[], from: string, to: string): Promise<Repointed> {
   const name = titleOf(to)
   let changed = 0
   try {
@@ -432,12 +448,10 @@ async function repointLinks(notes: string[], from: string, to: string): Promise<
         rewriteWikiLinks(text, (t) => resolveTarget(notes, t) === from, name),
       )
     }
-  } catch (err) {
-    // The rename itself has already happened, so this is a note about the
-    // links rather than a failure of the rename.
-    status(`renamed, but links were not updated: ${err}`, "error")
+  } catch (failed) {
+    return { changed, failed }
   }
-  return changed
+  return { changed }
 }
 
 /** How often a note is read again when another program keeps changing it before its links are written. */
@@ -1123,7 +1137,7 @@ async function moveFolder(path: string, to: string) {
   const notes = vault.notes
   const held = notes.filter((note) => note.startsWith(`${path}/`))
   const moves = held.map((note): [string, string] => [note, to + note.slice(path.length)])
-  let updated: number | null
+  let updated: Repointed | null
   vault.moving(held)
   try {
     updated = await changing(async () => {
@@ -1154,21 +1168,21 @@ async function moveFolder(path: string, to: string) {
   }
 
   folderRenamed(path, to)
-  status(updated ? `${to} - ${updated} link${updated === 1 ? "" : "s"} updated` : to)
+  sayMoved(to, updated)
   await readMoved(moves)
 }
 
 /**
  * Point the links that name a note in a renamed folder by its path at the
  * new path, written as they were otherwise: `[[old/Note.md|label]]` becomes
- * `[[new/Note.md|label]]`. Returns how many links were changed.
+ * `[[new/Note.md|label]]`.
  */
 async function repointFolderLinks(
   notes: string[],
   held: Set<string>,
   from: string,
   to: string,
-): Promise<number> {
+): Promise<Repointed> {
   const renamed = (note: string) => (held.has(note) ? to + note.slice(from.length) : note)
   const names = (target: string) => target.includes("/") && held.has(resolveTarget(notes, target) ?? "")
   let changed = 0
@@ -1183,10 +1197,10 @@ async function repointFolderLinks(
         rewriteWikiLinks(text, names, (target) => to + target.slice(from.length)),
       )
     }
-  } catch (err) {
-    status(`renamed, but links were not updated: ${err}`, "error")
+  } catch (failed) {
+    return { changed, failed }
   }
-  return changed
+  return { changed }
 }
 
 /**

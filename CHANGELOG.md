@@ -35,6 +35,8 @@ own.
   or a folder is renamed, is kept. A save that landed just then was written over,
   and the text went from the editor too. A note in another tab also keeps its
   undo when a link in it is updated.
+- When the links to a renamed note or folder could not be updated, nib keeps
+  saying so. The new name took the place of that message at once.
 
 ## 2026-12-21
 
