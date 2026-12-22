@@ -171,6 +171,12 @@ Playwright was released with, as CI does; when Playwright moves, `bunx
 playwright install chromium` fetches the new one. `CHROME_PATH` points it at
 another.
 
+The page and the desktop shell share no types a compiler sees both sides of.
+`src/ipcSamples.ts` holds calls and their answers instead: `bun run check`
+checks them against `Commands` in `src/backend.ts`, and the shell's `cargo
+test --manifest-path src-tauri/Cargo.toml` makes them for real. Run both after
+changing a command or what it answers, and give a new one a sample.
+
 Run the first four before committing anything that touches the front end.
 A check that fails identically with your work stashed is not yours -- prove
 it that way before chasing it.

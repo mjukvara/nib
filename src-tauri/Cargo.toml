@@ -38,6 +38,10 @@ tauri-plugin-opener = "2"
 [target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
 tauri = { version = "2", features = ["devtools"] }
 
+# Calls the commands without a window, to check them against the page's types.
+[dev-dependencies]
+tauri = { version = "2", features = ["test"] }
+
 # `vault` is a workspace of its own, so that it can be tested without
 # resolving Tauri's dependency graph. Nested inside this one it has to be
 # excluded by name, or cargo sees two roots in one workspace and refuses.

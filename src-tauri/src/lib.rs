@@ -24,7 +24,7 @@ use std::time::{Duration, Instant};
 use nib_vault::{Error as VaultError, Vault};
 use notify::{RecommendedWatcher, RecursiveMode, Watcher};
 use serde::Serialize;
-use tauri::{AppHandle, Emitter, Manager, State};
+use tauri::{AppHandle, Emitter, Manager, Runtime, State};
 
 mod system;
 
@@ -277,7 +277,11 @@ fn current_vault(notes: State<'_, Notes>) -> String {
 
 /// Point the app at another directory, and remember it for next time.
 #[tauri::command(async)]
-fn set_vault(path: String, app: AppHandle, notes: State<'_, Notes>) -> Result<String, String> {
+fn set_vault<R: Runtime>(
+    path: String,
+    app: AppHandle<R>,
+    notes: State<'_, Notes>,
+) -> Result<String, String> {
     let root = PathBuf::from(&path);
     if !root.is_dir() {
         return Err(format!("not a directory: {path}"));
@@ -400,7 +404,7 @@ fn browse_start(notes: &Notes) -> PathBuf {
 /// meanwhile, which puts the phone's keyboard away. That is worth it for the
 /// one move, not every time the window returns to the front.
 #[tauri::command(async)]
-fn shared_vault_waits(app: AppHandle, notes: State<'_, Notes>) -> bool {
+fn shared_vault_waits<R: Runtime>(app: AppHandle<R>, notes: State<'_, Notes>) -> bool {
     #[cfg(target_os = "android")]
     {
         vault(&notes).root() == private_vault(&app) && shared_vault().is_some()
@@ -420,7 +424,10 @@ fn shared_vault_waits(app: AppHandle, notes: State<'_, Notes>) -> bool {
 /// front. The new root is returned when there is one, and nothing when the
 /// app is already there or is still not allowed.
 #[tauri::command(async)]
-fn adopt_shared_vault(app: AppHandle, notes: State<'_, Notes>) -> Result<Option<String>, String> {
+fn adopt_shared_vault<R: Runtime>(
+    app: AppHandle<R>,
+    notes: State<'_, Notes>,
+) -> Result<Option<String>, String> {
     #[cfg(target_os = "android")]
     {
         // Only the vault nobody chose is moved out of. Starting in the app's
@@ -453,7 +460,7 @@ fn adopt_shared_vault(app: AppHandle, notes: State<'_, Notes>) -> Result<Option<
 }
 
 /// Open `root` as the vault, in place of whatever was open.
-fn open_vault(root: &Path, app: &AppHandle, notes: &Notes) {
+fn open_vault<R: Runtime>(root: &Path, app: &AppHandle<R>, notes: &Notes) {
     *held(notes) = Vault::new(root);
     // The watch belongs to the vault, not to the app. The old one stops
     // here rather than being left reporting a directory nobody is in; the
@@ -479,7 +486,7 @@ fn open_vault(root: &Path, app: &AppHandle, notes: &Notes) {
 /// the vault has moved on is dropped rather than installed: the app stays
 /// usable while this is being set up, which is the whole point of it being
 /// here, and what it is usable for includes opening another vault.
-fn watch_later(app: &AppHandle, root: PathBuf, generation: u64) {
+fn watch_later<R: Runtime>(app: &AppHandle<R>, root: PathBuf, generation: u64) {
     let app = app.clone();
     std::thread::spawn(move || {
         let watcher = watch(&app, &root);
@@ -492,6 +499,9 @@ fn watch_later(app: &AppHandle, root: PathBuf, generation: u64) {
 }
 
 // --- the vault changing underneath ----------------------------------------
+
+/// The event the front end is told of changes with.
+const VAULT_CHANGED: &str = "vault-changed";
 
 /// How long changes are collected for before the front end is told.
 const SETTLE: Duration = Duration::from_millis(120);
@@ -551,6 +561,11 @@ fn changed_notes<'a>(
         .collect()
 }
 
+/// Tell the front end what a burst of changes touched.
+fn tell_page<R: Runtime>(app: &AppHandle<R>, paths: &BTreeSet<PathBuf>, root: &Path) {
+    let _ = app.emit(VAULT_CHANGED, changed_notes(paths, root));
+}
+
 /// Watch a vault, and tell the front end when anything in it moves.
 ///
 /// The event carries the notes that changed, or nothing when more than notes
@@ -558,7 +573,7 @@ fn changed_notes<'a>(
 ///
 /// The watch is returned so that whoever holds it decides how long it lives.
 /// Dropping it closes the channel, which ends the thread below with it.
-fn watch(app: &AppHandle, root: &Path) -> Option<RecommendedWatcher> {
+fn watch<R: Runtime>(app: &AppHandle<R>, root: &Path) -> Option<RecommendedWatcher> {
     let (tx, rx) = mpsc::channel::<Vec<PathBuf>>();
     // Events name absolute paths, so what counts as hidden is judged against
     // the vault's own root rather than against wherever it happens to live.
@@ -587,7 +602,7 @@ fn watch(app: &AppHandle, root: &Path) -> Option<RecommendedWatcher> {
             while let Ok(more) = rx.recv_timeout(SETTLE) {
                 paths.extend(more);
             }
-            let _ = app.emit("vault-changed", changed_notes(&paths, &root));
+            tell_page(&app, &paths, &root);
         }
     });
 
@@ -797,6 +812,41 @@ impl Closing {
     }
 }
 
+/// The handler for the commands named, and for the tests their names.
+macro_rules! commands {
+    ($($name:ident),* $(,)?) => {
+        fn handler<R: Runtime>() -> impl Fn(tauri::ipc::Invoke<R>) -> bool + Send + Sync + 'static {
+            tauri::generate_handler![$($name),*]
+        }
+
+        #[cfg(test)]
+        const COMMANDS: &[&str] = &[$(stringify!($name)),*];
+    };
+}
+
+// Each is called by the page as `Commands` in `src/backend.ts` says, and has
+// samples in `src/ipcSamples.ts` that hold the two together.
+commands![
+    list_index,
+    read_note,
+    write_note,
+    rename_note,
+    rename_folder,
+    delete_note,
+    reveal_note,
+    open_url,
+    list_folders,
+    create_folder,
+    delete_folder,
+    search_notes,
+    note_links,
+    current_vault,
+    browse_folders,
+    set_vault,
+    shared_vault_waits,
+    adopt_shared_vault,
+];
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -860,26 +910,7 @@ pub fn run() {
             }
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            list_index,
-            read_note,
-            write_note,
-            rename_note,
-            rename_folder,
-            delete_note,
-            reveal_note,
-            open_url,
-            list_folders,
-            create_folder,
-            delete_folder,
-            search_notes,
-            note_links,
-            current_vault,
-            browse_folders,
-            set_vault,
-            shared_vault_waits,
-            adopt_shared_vault
-        ])
+        .invoke_handler(handler())
         .run(tauri::generate_context!())
         .expect("nib failed to start");
 }
@@ -888,6 +919,9 @@ pub fn run() {
 mod tests {
     use super::*;
     use notify::event::{CreateKind, EventKind};
+    use serde_json::Value;
+    use tauri::test::{get_ipc_response, mock_builder, mock_context, noop_assets, INVOKE_KEY};
+    use tauri::Listener;
 
     fn created(path: &str) -> notify::Event {
         notify::Event::new(EventKind::Create(CreateKind::File)).add_path(PathBuf::from(path))
@@ -1061,5 +1095,125 @@ mod tests {
             let named = changed_notes(&burst, &root);
             assert_eq!(named, None, "{} should mean reading the vault again", other.display());
         }
+    }
+
+    /// The page's half of the commands and the event: see the file.
+    fn ipc_samples() -> Value {
+        let file = include_str!("../../src/ipcSamples.ts");
+        let (_, json) = file.split_once("export const samples = ").expect("the samples");
+        // Only the one value: what follows it is TypeScript.
+        serde_json::Deserializer::from_str(json)
+            .into_iter()
+            .next()
+            .expect("a value")
+            .expect("the samples are JSON between the first line and `satisfies`")
+    }
+
+    /// Change every string in `value`.
+    fn each_string(value: &mut Value, change: &impl Fn(&str) -> String) {
+        match value {
+            Value::String(text) => *text = change(text),
+            Value::Array(items) => items.iter_mut().for_each(|item| each_string(item, change)),
+            Value::Object(fields) => fields.values_mut().for_each(|item| each_string(item, change)),
+            _ => {}
+        }
+    }
+
+    /// An app on the mock runtime whose vault is `<dir>/vault`, holding what
+    /// the samples count on.
+    fn sample_app(dir: &Path) -> tauri::App<tauri::test::MockRuntime> {
+        let vault = Vault::new(dir.join("vault"));
+        vault.write("note.md", "see [[other]] #tag").unwrap();
+        vault.create_folder("folder").unwrap();
+        let app = mock_builder()
+            .invoke_handler(handler())
+            .build(mock_context(noop_assets()))
+            .unwrap();
+        app.manage(Notes {
+            vault: Mutex::new(vault),
+            changes: Mutex::new(()),
+            settings: dir.join("settings.json"),
+            watcher: Mutex::new(None),
+            generation: AtomicU64::new(0),
+        });
+        app
+    }
+
+    /// Call each command as the page does, through Tauri, and see that it
+    /// answers what the page was compiled to expect.
+    #[test]
+    fn the_commands_take_and_answer_what_the_page_expects() {
+        let samples = ipc_samples();
+        let commands = samples["commands"].as_object().unwrap();
+        assert_eq!(
+            commands.keys().map(String::as_str).collect::<BTreeSet<_>>(),
+            COMMANDS.iter().copied().collect::<BTreeSet<_>>(),
+            "the shell's commands and the page's"
+        );
+
+        let dir = std::env::temp_dir().join(format!("nib-shell-test-ipc-{}", std::process::id()));
+        let shown = dir.display().to_string();
+        let mut wrong = Vec::new();
+        for (command, cases) in commands {
+            for case in cases.as_array().unwrap() {
+                let _ = std::fs::remove_dir_all(&dir);
+                let app = sample_app(&dir);
+                let window = tauri::WebviewWindowBuilder::new(&app, "main", Default::default())
+                    .build()
+                    .unwrap();
+                // No arguments reach Tauri as an empty object, as from the page.
+                let mut args = case.get("args").cloned().unwrap_or_else(|| serde_json::json!({}));
+                each_string(&mut args, &|text| text.replace("<dir>", &shown));
+                let request = tauri::webview::InvokeRequest {
+                    cmd: command.clone(),
+                    callback: tauri::ipc::CallbackFn(0),
+                    error: tauri::ipc::CallbackFn(1),
+                    url: if cfg!(windows) { "http://tauri.localhost" } else { "tauri://localhost" }
+                        .parse()
+                        .unwrap(),
+                    body: args.into(),
+                    headers: Default::default(),
+                    invoke_key: INVOKE_KEY.to_string(),
+                };
+                let (outcome, mut answer) = match get_ipc_response(&window, request) {
+                    Ok(body) => ("returns", body.deserialize::<Value>().unwrap()),
+                    Err(err) => ("throws", err),
+                };
+                each_string(&mut answer, &|text| {
+                    // As `stampTime` in the page reads one.
+                    match text.split_once('-') {
+                        Some((time, _)) if time.parse::<u64>().is_ok() => "<stamp>".to_string(),
+                        _ => text.replace(&shown, "<dir>"),
+                    }
+                });
+                if case.get(outcome) != Some(&answer) {
+                    wrong.push(format!("{command}: {case}\n  but it {outcome} {answer}"));
+                }
+            }
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        assert!(wrong.is_empty(), "not as in src/ipcSamples.ts:\n{}", wrong.join("\n"));
+    }
+
+    #[test]
+    fn the_page_is_told_of_changes_in_the_form_it_expects() {
+        let samples = ipc_samples();
+        let events = samples["events"].as_object().unwrap();
+        assert_eq!(events.keys().collect::<Vec<_>>(), [VAULT_CHANGED]);
+
+        let dir = std::env::temp_dir().join(format!("nib-shell-test-event-{}", std::process::id()));
+        let app = sample_app(&dir);
+        let root = dir.join("vault");
+        let (tell, told) = mpsc::channel();
+        app.listen_any(VAULT_CHANGED, move |event| {
+            let _ = tell.send(serde_json::from_str::<Value>(event.payload()).unwrap());
+        });
+        let mut payloads = Vec::new();
+        for changed in ["note.md", "folder"] {
+            tell_page(app.handle(), &BTreeSet::from([root.join(changed)]), &root);
+            payloads.push(told.recv_timeout(Duration::from_secs(5)).expect("an event"));
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(events[VAULT_CHANGED], Value::Array(payloads));
     }
 }

@@ -61,8 +61,47 @@ async function timed<T>(name: string, run: () => Promise<T>): Promise<T> {
   }
 }
 
-function invoke<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-  return timed(command, () => invokeCommand<T>(command, args))
+/**
+ * The desktop shell's commands: what each is asked with, and answers.
+ *
+ * The other half is the functions of the same names in
+ * `src-tauri/src/lib.rs`. `ipcSamples.ts` holds the two together.
+ */
+export interface Commands {
+  list_index(): Index
+  read_note(args: { path: string }): Note
+  write_note(args: { path: string; text: string; expected: string | null; check: boolean }): string
+  rename_note(args: { from: string; to: string }): void
+  rename_folder(args: { from: string; to: string }): void
+  delete_note(args: { path: string }): void
+  reveal_note(args: { path: string }): void
+  open_url(args: { url: string }): void
+  list_folders(): string[]
+  create_folder(args: { path: string }): void
+  delete_folder(args: { path: string }): void
+  search_notes(args: { query: string }): Match[]
+  note_links(args: { paths: string[] }): Links
+  current_vault(): string
+  browse_folders(args: { path: string | null }): Browse
+  set_vault(args: { path: string }): string
+  shared_vault_waits(): boolean
+  adopt_shared_vault(): string | null
+}
+
+/** What the shell tells the page unasked, and what comes with it. */
+export interface Events {
+  "vault-changed": string[] | null
+}
+
+function invoke<C extends keyof Commands>(
+  command: C,
+  ...[args]: Parameters<Commands[C]>
+): Promise<ReturnType<Commands[C]>> {
+  return timed(command, () => invokeCommand(command, args))
+}
+
+function listenTo<E extends keyof Events>(event: E, heard: (payload: Events[E]) => void): Promise<() => void> {
+  return listen<Events[E]>(event, ({ payload }) => heard(payload))
 }
 
 async function http<T>(name: string, path: string, init?: RequestInit): Promise<T> {
@@ -122,7 +161,7 @@ export class Conflict extends Error {
 }
 
 export async function loadNote(path: string): Promise<Note> {
-  if (desktop) return invoke<Note>("read_note", { path })
+  if (desktop) return invoke("read_note", { path })
 
   return timed("read_note", async () => {
     const res = await fetch(`/api/file?path=${encodeURIComponent(path)}`)
@@ -151,7 +190,7 @@ export async function saveNote(
 
   if (desktop) {
     try {
-      return await invoke<string>("write_note", { path, text, expected: expected ?? null, check })
+      return await invoke("write_note", { path, text, expected: expected ?? null, check })
     } catch (err) {
       if (String(err).includes("changed on disk")) throw new Conflict(path)
       throw err
@@ -298,7 +337,7 @@ export function watchVault(onChange: (notes: string[] | null) => void): () => vo
     // after the caller has already given up listening.
     let off: (() => void) | null = null
     let stopped = false
-    void listen<string[] | null>("vault-changed", (event) => onChange(event.payload)).then((undo) => {
+    void listenTo("vault-changed", onChange).then((undo) => {
       if (stopped) undo()
       else off = undo
     })
@@ -315,7 +354,7 @@ export function watchVault(onChange: (notes: string[] | null) => void): () => vo
 
 /** Where the open vault is. In a browser it is fixed, and named for it. */
 export function currentVault(): Promise<string> {
-  return desktop ? invoke<string>("current_vault") : Promise.resolve("notes")
+  return desktop ? invoke("current_vault") : Promise.resolve("notes")
 }
 
 /**
@@ -329,7 +368,7 @@ export function currentVault(): Promise<string> {
  */
 export async function adoptSharedVault(): Promise<string | null> {
   if (!desktop || !android) return null
-  return invoke<string | null>("adopt_shared_vault")
+  return invoke("adopt_shared_vault")
 }
 
 /**
@@ -339,7 +378,7 @@ export async function adoptSharedVault(): Promise<string | null> {
  */
 export async function sharedVaultWaits(): Promise<boolean> {
   if (!desktop || !android) return false
-  return invoke<boolean>("shared_vault_waits")
+  return invoke("shared_vault_waits")
 }
 
 /** A directory that could become the vault, as the picker sees it. */
@@ -365,7 +404,7 @@ export interface Browse {
  */
 export function browseFolders(path?: string): Promise<Browse> {
   if (!desktop) return Promise.reject(new Error("no filesystem to browse here"))
-  return invoke<Browse>("browse_folders", { path: path ?? null })
+  return invoke("browse_folders", { path: path ?? null })
 }
 
 /**
@@ -375,7 +414,7 @@ export function browseFolders(path?: string): Promise<Browse> {
  * asked for before the front end exists.
  */
 export function openVaultAt(path: string): Promise<string> {
-  return invoke<string>("set_vault", { path })
+  return invoke("set_vault", { path })
 }
 
 /**
