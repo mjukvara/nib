@@ -30,6 +30,7 @@ import {
   indexed,
   arrived,
   activeTitle,
+  checkDoc,
   hashNow,
   noteOpen,
   offered,
@@ -1031,6 +1032,64 @@ try {
     JSON.stringify(await docNow()),
   )
   name = elsewhere
+
+  // Typed on while the links in that very note are updated, here one it has to
+  // itself: the save must not be written over, nor taken for a clash.
+  const LINKED = `${TYPED} linked`
+  writeFileSync(typedFile(LINKED), `[[${LINKED}]]`)
+  await indexed(`${LINKED}.md`)
+  await pick(LINKED)
+  await noteOpen(`${LINKED}.md`)
+  let linked = LINKED
+  for (const [method, when, step] of [
+    ["GET", "after", "read"],
+    ["PUT", "before", "written"],
+  ] as const) {
+    const [to, typed, was] = [`${LINKED} ${step}`, ` ${step}`, await docNow()]
+    const call = await holdCall("file?*", method, when)
+    await page.fill("#note-title", to)
+    await page.keyboard.press("Enter")
+    await call.reached()
+    await typeOn(typed)
+    await page.waitForTimeout(300)
+    await call.release()
+    const want = was.replace(`[[${linked}]]`, `[[${to}]]`) + typed
+    await until(async () => holds(typedFile(to)) === want || (await asking()), 5_000)
+    const got = { asking: await asking(), disk: holds(typedFile(to)), shown: await docNow() }
+    check(
+      !got.asking && got.disk === want && got.shown === want,
+      `what is typed in a note as its links are ${step} after a rename is kept, and so are the new links`,
+      JSON.stringify(got),
+    )
+    if (got.asking) await page.locator(".nib-choice-button", { hasText: "Keep mine" }).click()
+    linked = to
+  }
+
+  // One with a link to it, in another tab, has the new link there too, and can
+  // still have undone what was typed in it.
+  const REFERS = `${TYPED} refers`
+  writeFileSync(typedFile(REFERS), `[[${linked}]]`)
+  await indexed(`${REFERS}.md`)
+  await pick(REFERS)
+  await noteOpen(`${REFERS}.md`)
+  await typeOn(" undone")
+  await settled()
+  await openSwitcher()
+  await page.keyboard.type(linked)
+  await offered(linked)
+  await page.keyboard.press("Control+Enter")
+  await noteOpen(`${linked}.md`)
+  await page.fill("#note-title", LINKED)
+  await page.keyboard.press("Enter")
+  await until(() => holds(typedFile(REFERS)) === `[[${LINKED}]] undone`)
+  await settled()
+  await pick(REFERS)
+  await noteOpen(`${REFERS}.md`)
+  const relinked = await docNow()
+  await page.keyboard.press("Control+z")
+  await checkDoc(`[[${LINKED}]]`, "a note in another tab keeps its undo when a link in it is updated")
+  check(relinked === `[[${LINKED}]] undone`, "and shows the new link", JSON.stringify(relinked))
+  await settled()
 
   // The same through its folder.
   renameSync(typedFile(name), `${leftDir}/${TYPED}.md`)

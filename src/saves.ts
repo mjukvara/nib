@@ -175,6 +175,25 @@ export class Saves {
     }
   }
 
+  /**
+   * nib itself changed the note on disk, by `rewrite`, from what looked like
+   * `was` to what looks like `now`. What is typed and not there yet is changed
+   * the same way, and goes on top of it. Returns false, with nothing done, when
+   * what is known here is not the note as it was, but as another program left
+   * it or as it is now.
+   */
+  rewritten(note: string, was: string | null, now: string, rewrite: (text: string) => string): boolean {
+    if (!this.stamps.has(note) || this.stamp(note) !== was) return false
+    this.stamps.set(note, now)
+    const typed = this.pending.get(note)
+    if (typed !== undefined) this.pending.set(note, rewrite(typed))
+    const failed = this.failed.get(note)
+    if (failed?.expected === was) {
+      this.failed.set(note, { ...failed, text: rewrite(failed.text), expected: now })
+    }
+    return true
+  }
+
   /** The note was deleted, and what was typed in it meanwhile with it. */
   gone(note: string) {
     for (const byNote of [this.pending, this.stamps, this.failed]) byNote.delete(note)

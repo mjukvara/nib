@@ -16,6 +16,8 @@ export interface Rewrite {
   text: string
   /** How many links were changed. */
   changed: number
+  /** What was changed, by where it was in the text before, first to last. */
+  edits: { from: number; to: number; insert: string }[]
 }
 
 /**
@@ -29,7 +31,7 @@ export function rewriteWikiLinks(
   matches: (target: string) => boolean,
   replacement: string | ((target: string) => string),
 ): Rewrite {
-  const edits: { from: number; to: number; with: string }[] = []
+  const edits: Rewrite["edits"] = []
 
   parser.parse(text).iterate({
     enter(node) {
@@ -45,16 +47,14 @@ export function rewriteWikiLinks(
 
       const target = text.slice(from, to).trim()
       if (!matches(target)) return
-      edits.push({ from, to, with: typeof replacement === "string" ? replacement : replacement(target) })
+      edits.push({ from, to, insert: typeof replacement === "string" ? replacement : replacement(target) })
     },
   })
 
-  if (!edits.length) return { text, changed: 0 }
-
   // Back to front, so earlier offsets stay valid.
   let out = text
-  for (const edit of edits.reverse()) {
-    out = out.slice(0, edit.from) + edit.with + out.slice(edit.to)
+  for (const edit of [...edits].reverse()) {
+    out = out.slice(0, edit.from) + edit.insert + out.slice(edit.to)
   }
-  return { text: out, changed: edits.length }
+  return { text: out, changed: edits.length, edits }
 }

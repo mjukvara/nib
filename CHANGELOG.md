@@ -31,6 +31,10 @@ own.
 - A note just renamed, deleted or made no longer goes back to how it was in the
   tree when nib had been slow to read the vault. An older read that came in late
   replaced a newer one, and the old name then opened an empty note.
+- What you type in a note while nib updates the links in it, after another note
+  or a folder is renamed, is kept. A save that landed just then was written over,
+  and the text went from the editor too. A note in another tab also keeps its
+  undo when a link in it is updated.
 
 ## 2026-12-21
 

@@ -118,6 +118,13 @@ test("a tab never looked at closes first, the leftmost of them", () => {
   expect(open.tabs).toEqual(["y", "a", "b"])
 })
 
+test("only a state held for a tab can be changed there", () => {
+  const open = opened("a", "b")
+  for (const note of ["a", "b", "c"]) open.changeHeld(note, (state) => `${state}, changed`)
+  expect(["a", "b", "c"].map((note) => open.heldState(note))).toEqual(["text of a, changed", undefined, undefined])
+  expect(open.withText()).toEqual(["b", "a"])
+})
+
 test("a pin goes with its tab, and does not come back with it", () => {
   const open = opened("a", "b")
   open.togglePin("a")

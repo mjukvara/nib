@@ -7,6 +7,10 @@ test("the target of each matching link is replaced, and the others are left", ()
   expect(rewriteWikiLinks("See [[old]] and [[other]], then [[old]].", is("old"), "new")).toEqual({
     text: "See [[new]] and [[other]], then [[new]].",
     changed: 2,
+    edits: [
+      { from: 6, to: 9, insert: "new" },
+      { from: 34, to: 37, insert: "new" },
+    ],
   })
 })
 
@@ -14,6 +18,7 @@ test("a label is kept, and only the target changes", () => {
   expect(rewriteWikiLinks("[[old|the old one]]", is("old"), "new")).toEqual({
     text: "[[new|the old one]]",
     changed: 1,
+    edits: [{ from: 2, to: 5, insert: "new" }],
   })
   // A label that reads like the target is not a target.
   expect(rewriteWikiLinks("[[other|old]]", is("old"), "new").changed).toBe(0)
@@ -36,12 +41,12 @@ test("a function makes the replacement from the old target", () => {
     (t) => t.startsWith("a/"),
     (t) => "c/" + t.slice(2),
   )
-  expect(moved).toEqual({ text: "[[c/x]] [[c/y|why]] [[b/z]]", changed: 2 })
+  expect(moved).toMatchObject({ text: "[[c/x]] [[c/y|why]] [[b/z]]", changed: 2 })
 })
 
 test("text that is not a link is left alone", () => {
   for (const text of ["old", "[old](old.md)", "`[[old]]`", "```\n[[old]]\n```", "[[old"]) {
-    expect(rewriteWikiLinks(text, is("old"), "new")).toEqual({ text, changed: 0 })
+    expect(rewriteWikiLinks(text, is("old"), "new")).toEqual({ text, changed: 0, edits: [] })
   }
 })
 

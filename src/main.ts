@@ -52,7 +52,7 @@ import { setStorageNamespace } from "./storage"
 import { describeStall, watchForStalls } from "./stall"
 import { askText, chooseAction, clearPanels, confirmAction, openMenu } from "./menu"
 import { showChangelog } from "./changelog"
-import { rewriteWikiLinks } from "./rewrite"
+import { rewriteWikiLinks, type Rewrite } from "./rewrite"
 import { Saves } from "./saves"
 import { tagSyntax, taggedWith } from "./tags"
 import { OpenNotes } from "./openNotes"
@@ -428,12 +428,9 @@ async function repointLinks(notes: string[], from: string, to: string): Promise<
     // itself.
     const { links } = await loadLinks(notes.map((note) => (note === from ? to : note)))
     for (const note of backlinksFor(links, notes, from)) {
-      const { text } = await loadNote(note)
-      if (text === null) continue
-      const rewritten = rewriteWikiLinks(text, (t) => resolveTarget(notes, t) === from, name)
-      if (!rewritten.changed) continue
-      await saveNote(note, rewritten.text)
-      changed += rewritten.changed
+      changed += await rewriteLinksIn(note, (text) =>
+        rewriteWikiLinks(text, (t) => resolveTarget(notes, t) === from, name),
+      )
     }
   } catch (err) {
     // The rename itself has already happened, so this is a note about the
@@ -441,6 +438,47 @@ async function repointLinks(notes: string[], from: string, to: string): Promise<
     status(`renamed, but links were not updated: ${err}`, "error")
   }
   return changed
+}
+
+/** How often a note is read again when another program keeps changing it before its links are written. */
+const REWRITE_TRIES = 3
+
+/**
+ * Change the links in a note, on disk and where it is open. Returns how many
+ * were changed.
+ *
+ * In a turn of `saves`, as a save landing between the read and the write would
+ * be written over. What is typed meanwhile gets the same change, in the editor
+ * too, or the next save would put the old links back, or ask whose text to keep.
+ */
+function rewriteLinksIn(note: string, rewrite: (text: string) => Rewrite): Promise<number> {
+  return saves.change(async () => {
+    for (let tries = 1; ; tries++) {
+      const { text, stamp } = await loadNote(note)
+      if (text === null) return 0
+      const rewritten = rewrite(text)
+      if (!rewritten.changed) return 0
+      try {
+        const written = await saveNote(note, rewritten.text, stamp)
+        if (saves.rewritten(note, stamp, written, (typed) => rewrite(typed).text)) rewriteOpen(note, rewrite)
+        return rewritten.changed
+      } catch (err) {
+        if (!(err instanceof Conflict) || tries === REWRITE_TRIES) throw err
+      }
+    }
+  })
+}
+
+/** Make a change nib made to a note on disk where its text is open too, keeping the cursor and what can be undone. */
+function rewriteOpen(note: string, rewrite: (text: string) => Rewrite) {
+  const change = (state: EditorState) =>
+    state.update({
+      changes: rewrite(state.doc.toString()).edits,
+      annotations: [fromDisk.of(true), Transaction.addToHistory.of(false)],
+    })
+  if (note === openNotes.loaded) view.dispatch(change(view.state))
+  else openNotes.changeHeld(note, (state) => change(state).state)
+  if (note === openNotes.current) showEdited()
 }
 
 /**
@@ -1139,14 +1177,11 @@ async function repointFolderLinks(
     const { links } = await loadLinks(notes.map(renamed))
     for (const [note, targets] of Object.entries(links)) {
       if (!targets.some(names)) continue
-      const { text } = await loadNote(note)
-      if (text === null) continue
-      // The path is matched without regard to case, as links are, so
-      // only its length is taken from `from`.
-      const rewritten = rewriteWikiLinks(text, names, (target) => to + target.slice(from.length))
-      if (!rewritten.changed) continue
-      await saveNote(note, rewritten.text)
-      changed += rewritten.changed
+      changed += await rewriteLinksIn(note, (text) =>
+        // The path is matched without regard to case, as links are, so
+        // only its length is taken from `from`.
+        rewriteWikiLinks(text, names, (target) => to + target.slice(from.length)),
+      )
     }
   } catch (err) {
     status(`renamed, but links were not updated: ${err}`, "error")

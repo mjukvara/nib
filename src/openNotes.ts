@@ -114,6 +114,12 @@ export class OpenNotes<State> {
     this.pins = [...this.pinned]
   }
 
+  /** Change the state held for a note's tab, if there is one. */
+  changeHeld(note: string, change: (state: State) => State) {
+    const state = this.held.get(note)
+    if (state !== undefined) this.held.set(note, change(state))
+  }
+
   /** Read the note from disk when it is next shown, if it is not in the editor. */
   drop(note: string) {
     this.held.delete(note)

@@ -158,6 +158,50 @@ test("a failed save is not tried again over newer text", async () => {
   expect(saves.unsaved.size).toBe(0)
 })
 
+test("what is typed while nib rewrites the note gets the same change, and is saved on top of it", async () => {
+  const { saves, disk, conflicts, land } = setup()
+  disk.set("a", "old")
+  saves.seen("a", "old")
+  const change = (text: string) => text.replace("old", "new")
+  await saves.change(async () => {
+    saves.typed("a", "old and on")
+    disk.set("a", "new")
+    expect(saves.rewritten("a", "old", "new", change)).toBe(true)
+  })
+  const done = saves.flush()
+  await land()
+  await done
+  expect(disk.get("a")).toBe("new and on")
+  expect(conflicts).toEqual([])
+})
+
+test("so does what an earlier save failed to write", async () => {
+  const { saves, disk, conflicts, land, refuse } = setup()
+  disk.set("a", "old")
+  saves.seen("a", "old")
+  saves.typed("a", "old and on")
+  const failed = saves.flush()
+  await refuse("disk full")
+  await failed
+  disk.set("a", "new")
+  saves.rewritten("a", "old", "new", (text) => text.replace("old", "new"))
+  saves.retry()
+  const done = saves.flush()
+  await land()
+  await done
+  expect(disk.get("a")).toBe("new and on")
+  expect(conflicts).toEqual([])
+})
+
+test("a note another program changed before nib rewrote it is left to clash", () => {
+  const { saves } = setup()
+  saves.seen("a", "old")
+  saves.typed("a", "old and on")
+  expect(saves.rewritten("a", "theirs", "theirs, new", (text) => text.replace("old", "new"))).toBe(false)
+  expect(saves.rewritten("never seen", null, "new", (text) => text)).toBe(false)
+  expect(saves.takeAll()).toEqual([{ note: "a", text: "old and on", expected: "old" }])
+})
+
 test("a page that is leaving is handed what is typed, with the stamps, once", async () => {
   const { saves, log } = setup()
   saves.seen("a", "one")
