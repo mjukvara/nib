@@ -153,8 +153,8 @@ checked there rather than in the browser suite. So is the production build,
 which nothing else here loads: `bundle.test.ts` builds it and checks what the
 window loads first.
 
-`check:browser` runs its checks in four groups side by side: `editor`,
-`tree`, `notes` and `phone`, in `test/browser/`. Each is a process that
+`check:browser` runs its checks in five groups side by side: `editor`,
+`tree`, `notes`, `phone` and `text`, in `test/browser/`. Each is a process that
 starts a dev server of its own, on 127.0.0.1 from port 5175 up, on a fresh
 copy of `test/vault`, and drives a real page against it. `bun run
 check:browser tree` runs one group alone, which is enough while working on
@@ -170,6 +170,23 @@ halfway through is not a result. It drives the Chromium the locked
 Playwright was released with, as CI does; when Playwright moves, `bunx
 playwright install chromium` fetches the new one. `CHROME_PATH` points it at
 another.
+
+The `text` group is a hunt for lost and overwritten text: sequences of typing,
+opening, renaming, deleting and writes by other programs, with the vault's
+answers delayed, against a model of what each note should hold. The check runs
+a few fixed ones. After a change to how notes are opened, saved or moved, let it
+look further, and vary the first seed:
+
+```sh
+bun run test/browser/text.ts hunt 1000 50          # 50 sequences from seed 1000; shrinks what fails
+bun run test/browser/text.ts replay '<sequence>'   # one of them again, step by step
+```
+
+A sequence takes 10 to 20 seconds, and up to 40 on a busy machine. Each group
+has ports of its own, so set `NIB_CHECK_PORT` to run a hunt beside another
+check. A sequence that found a bug goes into `KEPT` there, shrunk, with the
+fix. Whether a sequence fails can hang on timing, so replay it a few times
+before calling it fixed.
 
 The page and the desktop shell share no types a compiler sees both sides of.
 `src/ipcSamples.ts` holds calls and their answers instead: `bun run check`

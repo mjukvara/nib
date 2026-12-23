@@ -17,7 +17,7 @@ import { spawn } from "node:child_process"
 import { createInterface } from "node:readline"
 import { fileURLToPath } from "node:url"
 
-const GROUPS = ["editor", "tree", "notes", "phone"]
+const GROUPS = ["editor", "tree", "notes", "phone", "text"]
 const FIRST_PORT = 5175
 
 const asked = process.argv.slice(2)

@@ -1,0 +1,588 @@
+/**
+ * A hunt for lost and overwritten text: random sequences of what is done to
+ * notes, in nib and by other programs, against a plain model of what each
+ * note's text should be then.
+ *
+ * Every word typed or written is new, so a word missing, or in another note,
+ * says what went wrong. The model is told nothing of tabs, saves or reads: a
+ * word belongs to the note whose title is on screen as it is typed. The answers
+ * of the vault are delayed, each by its own amount, so that saves, reads and
+ * moves overlap as they do on a slow disk.
+ *
+ *   bun run test/browser.ts text                       # the kept sequences and a few seeds
+ *   bun run test/browser/text.ts hunt 1000 50          # seeds 1000 to 1049; shrinks what fails
+ *   bun run test/browser/text.ts replay '<sequence>'   # one sequence, as a failure prints it
+ */
+import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import type { Page, Route } from "playwright"
+import { APP_URL, LIMIT, VAULT, browser, check, finish } from "./setup.ts"
+
+/** `note` counts through the notes there are at that point, so a sequence with steps left out still runs. */
+type Step =
+  | { do: "type"; link?: number }
+  | { do: "undo" }
+  | { do: "open"; note: number; newTab?: boolean }
+  | { do: "follow" }
+  | { do: "nextTab" }
+  | { do: "closeTab" }
+  | { do: "create"; reuse?: boolean; newTab?: boolean }
+  /** The name takes `ms` to type, and another note can be shown meanwhile. */
+  | { do: "rename"; reuse?: boolean; ms?: number }
+  | { do: "delete"; note: number }
+  /** Another program writes to notes, over each or, as a sync does, by putting a new file in its place. */
+  | { do: "outside"; notes: number[]; replace?: boolean }
+  | { do: "outsideNew" }
+  | { do: "wait"; ms: number }
+  | { do: "settle" }
+
+interface Sequence {
+  /** Decides the delays, and how a question about a clash is answered. */
+  seed: number
+  /** The longest delay of a call to the vault, in ms. */
+  slow: number
+  steps: Step[]
+}
+
+/**
+ * Sequences that failed once, shrunk, each named after what went wrong. A new
+ * one goes here with the fix.
+ */
+const KEPT: { label: string; sequence: Sequence }[] = [
+  {
+    label: "what is typed while the next note is read stays in the note it was typed in",
+    sequence: { seed: 2, slow: 600, steps: [{ do: "open", note: 1 }, { do: "type" }, { do: "type" }] },
+  },
+  {
+    label: "a title left after another note was opened renames its own note",
+    sequence: { seed: 0, slow: 600, steps: [{ do: "open", note: 1 }, { do: "rename", ms: 700 }] },
+  },
+  {
+    label: "what is typed while a note is renamed is saved under the new name",
+    sequence: { seed: 1, slow: 600, steps: [{ do: "rename" }, { do: "type" }] },
+  },
+]
+/** The seeds the check runs. The same ones each time, so that a change is what fails it, and chance as little as can be. */
+const SEEDS = [1, 2, 3, 4]
+/** How long a random sequence is, and how many notes there are at its start. */
+const STEPS = 40
+const FIRST_NOTES = 4
+/** Without a call to the vault for this long, past the debounce of a save and of the watch, nothing is under way. */
+const QUIET_MS = 700
+/** How long the word of another program's write may take on a busy machine. */
+const LATE_MS = 4000
+/** What is in the page while the note takes no typing. */
+const UNTYPED = ".nib-switcher-backdrop, [inert] .cm-editor"
+
+interface Note {
+  /** The name it was given last, and with them the others it had since all was last quiet. */
+  name: string
+  names: Set<string>
+  /** What the editor should have. */
+  text: string
+  /** What another program wrote last and the editor has not been seen to have. */
+  theirs: string | null
+  /** What it wrote before that, which the editor can still come to show. */
+  earlier: string[]
+  /** Whether there was text of nib's own to lose when it did, so that nib has to ask. */
+  clash: boolean
+  /** Every word that was ever the note's. */
+  words: Set<string>
+  /** Whether it should be on disk: a note a link led to is not until it is typed in. */
+  made: boolean
+  deleted: boolean
+}
+
+class Failure extends Error {}
+
+/** Mulberry32. */
+const randomFrom = (seed: number) => () => {
+  seed = (seed + 0x6d2b79f5) | 0
+  let t = Math.imul(seed ^ (seed >>> 15), 1 | seed)
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+}
+const hash = (text: string) => [...text].reduce((h, c) => Math.imul(h ^ c.charCodeAt(0), 0x01000193), 0x811c9dc5)
+
+function sequenceFrom(seed: number): Sequence {
+  const random = randomFrom(seed)
+  const some = (n: number) => Math.floor(random() * n)
+  const often = (chance: number) => (random() < chance ? true : undefined)
+  const kinds: [number, () => Step][] = [
+    [30, () => ({ do: "type", link: often(0.2) && some(10) })],
+    [3, () => ({ do: "undo" })],
+    [18, () => ({ do: "open", note: some(10), newTab: often(0.5) })],
+    [3, () => ({ do: "follow" })],
+    [6, () => ({ do: "nextTab" })],
+    [4, () => ({ do: "closeTab" })],
+    [6, () => ({ do: "create", reuse: often(0.5), newTab: often(0.3) })],
+    [9, () => ({ do: "rename", reuse: often(0.4), ms: often(0.4) && 100 + some(800) })],
+    [4, () => ({ do: "delete", note: some(10) })],
+    [9, () => ({ do: "outside", notes: Array.from({ length: 1 + some(3) }, () => some(10)), replace: often(0.5) })],
+    [2, () => ({ do: "outsideNew" })],
+    [20, () => ({ do: "wait", ms: [20, 100, 300, 550, 800][some(5)]! })],
+    [6, () => ({ do: "settle" })],
+  ]
+  const all = kinds.reduce((sum, [weight]) => sum + weight, 0)
+  const step = () => {
+    let at = random() * all
+    return kinds.find(([weight]) => (at -= weight) < 0)![1]()
+  }
+  return { seed, slow: [0, 150, 600, 1500][some(4)]!, steps: Array.from({ length: STEPS }, step) }
+}
+
+/** Links are followed by a rename, sooner or later, so where they lead is left out of what is compared. */
+const plain = (text: string) => text.replace(/\[\[[^\]]*\]\]/g, "[[]]")
+const wordsOf = (text: string) => plain(text).split(/\s+/).filter(Boolean)
+const fileOf = (name: string) => `${VAULT}/${name}.md`
+const notesOnDisk = () => readdirSync(VAULT).filter((file) => file.endsWith(".md")).map((file) => file.slice(0, -3))
+/** The vault's own notes, which the sequences leave alone. */
+const OTHERS = new Set(notesOnDisk())
+
+/** What is on screen, taken in one go. */
+interface Screen {
+  title: string
+  text: string
+  question: string | null
+}
+
+/** Run a sequence in a window of its own. Returns what went wrong, or null. `trace` prints each step, and what is on screen before it. */
+async function run({ seed, slow, steps }: Sequence, trace = false): Promise<string | null> {
+  for (const name of notesOnDisk()) if (!OTHERS.has(name)) rmSync(fileOf(name))
+  const notes: Note[] = []
+  let words = 0
+  const word = () => `w${++words}`
+  let named = 0
+  const free: string[] = []
+  const newName = (reuse?: boolean) => (reuse && free.length ? free.shift()! : `note${++named}`)
+  const add = (name: string, text: string, made = true) => {
+    const note = { name, names: new Set([name]), text, theirs: null, earlier: [], clash: false, words: new Set(wordsOf(text)), made, deleted: false }
+    notes.push(note)
+    return note
+  }
+  for (let n = 0; n < FIRST_NOTES; n++) {
+    const text = `${word()} `
+    writeFileSync(fileOf(add(newName(), text).name), text)
+  }
+
+  const context = await browser.newContext({ viewport: { width: 1000, height: 900 } })
+  const page = await context.newPage()
+  const errors: string[] = []
+  page.on("pageerror", (err) => errors.push(String(err)))
+
+  // The calls the page waits for, and those of them that are changing the
+  // vault right now: the helper checks a note's stamp and then writes it, and
+  // another program's write between the two is lost whatever nib does.
+  const calls = new Set<string>()
+  let changing = 0
+  /** Settles once another program is done writing. */
+  let written = Promise.resolve()
+  let lastCall = Date.now()
+  const made = new Map<string, number>()
+  const delayed = async (route: Route) => {
+    const request = route.request()
+    const what = `${request.method()} ${request.url()}`
+    const nth = (made.get(what) ?? 0) + 1
+    made.set(what, nth)
+    const call = `${nth} ${what}`
+    // By what is called, not by the order of the calls, which differs from run to run.
+    const random = randomFrom(hash(`${seed} ${call}`))
+    const delay = () => (random() < 0.4 ? 0 : random() * slow)
+    const changes = request.method() !== "GET" && !request.url().endsWith("/links")
+    calls.add(call)
+    try {
+      await sleep(delay())
+      if (changes) {
+        await written
+        changing++
+      }
+      const response = await route.fetch().finally(() => changes && changing--)
+      await sleep(delay())
+      await route.fulfill({ response })
+    } catch (err) {
+      if (!page.isClosed()) throw err
+    } finally {
+      calls.delete(call)
+      lastCall = Date.now()
+    }
+  }
+  await page.route(/\/api\/(?!watch)/, delayed)
+
+  const living = () => notes.filter((note) => !note.deleted)
+  const pick = (nth: number) => living()[nth % living().length]
+  const called = (name: string) => notes.find((note) => note.names.has(name))
+  const show = (note: Note) => `${note.name} ${JSON.stringify(note.text)}`
+
+  const screen = (): Promise<Screen> =>
+    page.evaluate(() => ({
+      title: document.querySelector<HTMLInputElement>("#note-title")!.value,
+      text: (window as any).__view.state.doc.toString(),
+      question: document.querySelector(".nib-choice .nib-confirm-text")?.textContent ?? null,
+    }))
+
+  /** Hold what the editor has against the model, as it is typed in or once all is quiet. */
+  const compare = (title: string, shown: string) => {
+    let note = called(title)
+    // A name nobody has: a note not made yet, which a link led to.
+    if (!note && !OTHERS.has(title)) note = add(title, "", false)
+    // What is typed in a note as it is being deleted is not looked at.
+    if (!note || note.deleted) return null
+    const text = plain(shown)
+    if (note.theirs !== null && text !== plain(note.text) && [note.theirs, ...note.earlier].some((t) => plain(t) === text)) {
+      if (note.clash) throw new Failure(`what was typed in ${show(note)} was replaced by what another program wrote, unasked`)
+      note.text = shown
+      if (text === plain(note.theirs)) taken(note)
+    }
+    if (text !== plain(note.text)) throw new Failure(`the editor shows ${JSON.stringify(shown)} as ${title}, which is ${show(note)}`)
+    return note
+  }
+
+  /** What another program wrote is dealt with. */
+  const taken = (note: Note) => {
+    note.theirs = null
+    note.earlier = []
+    note.clash = false
+  }
+
+  /** Something was typed in the note, which makes its text `text`. */
+  const typed = (note: Note, text: string) => {
+    note.text = text
+    note.made = true
+    if (note.theirs !== null) note.clash = true
+  }
+
+  /** Answer nib if it asks whose text to keep. */
+  const answer = async () => {
+    const { question } = await screen()
+    if (question === null) return false
+    const note = called(question.match(/^"(.*)\.md" was changed/)?.[1] ?? "")
+    if (!note) throw new Failure(`nib asks about a note there is not: ${question}`)
+    if (note.theirs === null && !note.deleted) throw new Failure(`nib asks whose ${show(note)} to keep, and only nib changed it`)
+    const mine = hash(`${seed} ${note.theirs}`) % 2 === 0
+    if (!mine && note.theirs !== null) note.text = note.theirs
+    taken(note)
+    await page.locator(".nib-choice-button", { hasText: mine ? "Keep mine" : "Load theirs" }).click()
+    // Either is done without looking at the note again, so nothing else happens to it meanwhile.
+    await waitFor(() => calls.size === 0)
+    return true
+  }
+
+  /** What is wrong with the files, once all is quiet. */
+  const wrongOnDisk = (): string | null => {
+    const there = new Set(notesOnDisk().filter((name) => !OTHERS.has(name)))
+    for (const note of notes) {
+      const files = [...note.names].filter((name) => there.has(name))
+      if (note.deleted || !note.made) {
+        if (files.length) return `${files} is on disk, and ${note.deleted ? "was deleted" : "was never typed in"}`
+        continue
+      }
+      if (files.length !== 1) return `${show(note)} is on disk as ${files.length ? files.join(" and ") : "nothing"}`
+      const text = readFileSync(fileOf(files[0]!), "utf8")
+      if (note.clash) return `another program wrote ${JSON.stringify(note.theirs)} to ${show(note)}, and nib did not ask`
+      if (plain(text) !== plain(note.theirs ?? note.text))
+        return `${files[0]} is ${JSON.stringify(text)} on disk, not ${JSON.stringify(note.theirs ?? note.text)}`
+      there.delete(files[0]!)
+    }
+    return there.size ? `${[...there]} is on disk, and nobody made it` : null
+  }
+
+  /** Wait until nothing is under way, and hold all there is against the model. */
+  const settle = async () => {
+    const end = Date.now() + 2 * LIMIT
+    let wrong: string | null = null
+    let quiet = false
+    while (Date.now() < end) {
+      if (await answer()) continue
+      // On the page's clock, which a busy machine holds up as it does the debounce.
+      const before = lastCall
+      await page.evaluate((ms) => new Promise((done) => setTimeout(done, ms)), QUIET_MS)
+      if (calls.size || lastCall !== before) continue
+      const now = await screen()
+      if (now.question !== null) continue
+      quiet = true
+      const shown = called(now.title)
+      wrong = wrongOnDisk()
+      if (!wrong && shown && !shown.deleted && plain(now.text) !== plain(shown.theirs ?? shown.text))
+        wrong = `the editor shows ${JSON.stringify(now.text)} as ${now.title}, which is ${show(shown)}, and ${JSON.stringify(shown.theirs)} by another program`
+      if (!wrong) break
+      // The word of another program's write can be late. Not for long.
+      if (Date.now() - lastCall > LATE_MS) break
+    }
+    if (!quiet) throw new Error(`still under way: ${[...calls].join(", ") || "calls, one after the other"}`)
+    if (wrong) throw new Failure(wrong)
+    const there = new Set(notesOnDisk())
+    for (const note of notes) {
+      const name = [...note.names].find((name) => there.has(name)) ?? note.name
+      if (note.theirs !== null) note.text = note.theirs
+      taken(note)
+      for (const old of note.names) if (note.deleted || old !== name) free.push(old)
+      note.name = name
+      note.names = note.deleted ? new Set() : new Set([name])
+    }
+  }
+
+  /**
+   * Write to files as another program does, never while nib's own write is
+   * halfway. With a pause around each: of files written within some 5 ms, the
+   * dev server's watch reports only some (Bun 1.3.13's `fs.watch`; under Node
+   * it reports all, and the app watches with `notify`).
+   */
+  const write = async (writes: (() => void)[]) => {
+    let done = () => {}
+    written = new Promise((resolve) => (done = resolve))
+    await waitFor(() => changing === 0)
+    for (const one of writes) {
+      await sleep(WATCH_GAP)
+      one()
+    }
+    await sleep(WATCH_GAP)
+    done()
+  }
+
+  const outside = (which: Note[], replace?: boolean) =>
+    write([...new Set(which)].map((note) => () => writeTo(note, replace)))
+  const writeTo = (note: Note, replace?: boolean) => {
+    const name = [...note.names].find((name) => existsSync(fileOf(name)))
+    if (!name || note.deleted) return
+    const was = readFileSync(fileOf(name), "utf8")
+    if (note.theirs === null) note.clash = plain(was) !== plain(note.text)
+    else note.earlier.push(note.theirs)
+    const mark = word()
+    note.words.add(mark)
+    note.theirs = `${was}${mark} `
+    // A name the vault does not list, as sync programs use.
+    const target = replace ? `${VAULT}/.sync-${name}.tmp` : fileOf(name)
+    writeFileSync(target, note.theirs)
+    if (replace) renameSync(target, fileOf(name))
+  }
+
+  const take = async (step: Step) => {
+    switch (step.do) {
+      case "type": {
+        const link = step.link === undefined ? undefined : pick(step.link)
+        const mark = word()
+        const insert = `${link ? `[[${link.name}]] ` : ""}${mark} `
+        const was = await page.evaluate(({ insert, untyped }) => {
+          if (document.querySelector(untyped)) return null
+          const view = (window as any).__view
+          const [title, text] = [document.querySelector<HTMLInputElement>("#note-title")!.value, view.state.doc.toString()]
+          view.dispatch({
+            changes: { from: text.length, insert },
+            selection: { anchor: text.length + insert.length },
+            userEvent: "input.type",
+          })
+          return { title, text }
+        }, { insert, untyped: UNTYPED })
+        const note = was && compare(was.title, was.text)
+        if (!note) return
+        note.words.add(mark)
+        typed(note, was.text + insert)
+        return
+      }
+      case "undo": {
+        const did = await page.evaluate((untyped) => {
+          if (document.querySelector(untyped)) return null
+          const view = (window as any).__view
+          const text = () => view.state.doc.toString()
+          const [title, was] = [document.querySelector<HTMLInputElement>("#note-title")!.value, text()]
+          view.contentDOM.dispatchEvent(
+            new KeyboardEvent("keydown", { key: "z", code: "KeyZ", ctrlKey: true, bubbles: true, cancelable: true }),
+          )
+          return { title, was, now: text() }
+        }, UNTYPED)
+        const note = did && compare(did.title, did.was)
+        if (!note || did.now === did.was) return
+        const strange = wordsOf(did.now).filter((w) => w !== "[[]]" && !note.words.has(w))
+        if (strange.length) throw new Failure(`undo put ${strange} into ${show(note)}, where it never was`)
+        typed(note, did.now)
+        return
+      }
+      case "open": {
+        const note = pick(step.note)
+        if (!note) return
+        await page.evaluate(
+          ({ paths, ctrlKey }) => {
+            const rows = [...document.querySelectorAll<HTMLElement>(".nib-tree-file[data-path]")]
+            rows.find((row) => paths.includes(row.dataset.path!))?.dispatchEvent(new MouseEvent("click", { ctrlKey, bubbles: true }))
+          },
+          { paths: [...note.names].map((name) => `${name}.md`), ctrlKey: !!step.newTab },
+        )
+        return
+      }
+      case "follow": {
+        // To a note there is not, as a link to one leads to.
+        const name = newName()
+        add(name, "", false)
+        await page.evaluate((path) => void (location.hash = encodeURIComponent(path)), `${name}.md`)
+        return
+      }
+      case "nextTab":
+        return page.keyboard.press("Control+PageDown")
+      case "closeTab":
+        return page.evaluate(() => document.querySelector<HTMLElement>(".nib-tab.is-active .nib-tab-close")?.click())
+      case "create": {
+        const name = newName(step.reuse)
+        const asked = await page.evaluate(
+          ({ name, ctrlKey }) => {
+            if (document.querySelector(".nib-switcher-backdrop")) return false
+            window.dispatchEvent(new KeyboardEvent("keydown", { key: "n", code: "KeyN", ctrlKey: true, cancelable: true }))
+            const question = document.querySelector(".nib-ask")!
+            question.querySelector<HTMLInputElement>(".nib-ask-field")!.value = name
+            question
+              .querySelector(".nib-confirm-buttons .nib-choice-button")!
+              .dispatchEvent(new MouseEvent("click", { ctrlKey, bubbles: true }))
+            return true
+          },
+          { name, ctrlKey: !!step.newTab },
+        )
+        if (asked) add(name, "")
+        return
+      }
+      case "rename": {
+        const to = newName(step.reuse)
+        const from = await page.evaluate(
+          ({ to, able, ms }) => {
+            const title = document.querySelector<HTMLInputElement>("#note-title")!
+            const was = title.value
+            if (document.querySelector(".nib-switcher-backdrop, [inert] #note-title") || !able.includes(was)) return null
+            title.focus()
+            title.value = to
+            if (!ms) title.blur()
+            return was
+          },
+          { to, ms: step.ms, able: living().filter((note) => note.made && note.names.size === 1).map((note) => note.name) },
+        )
+        const note = from === null ? undefined : called(from)
+        if (!note) return
+        // Before it is asked for, since a question can take the title's cursor.
+        note.name = to
+        note.names.add(to)
+        if (!step.ms) return
+        await page.waitForTimeout(step.ms)
+        return page.evaluate(() => document.querySelector<HTMLElement>("#note-title")!.blur())
+      }
+      case "delete": {
+        const note = pick(step.note)
+        // One left at least, for the next steps to be done to. And not one just
+        // renamed, whose row in the tree can still have the old name.
+        if (!note?.made || note.names.size > 1 || living().length < 3) return
+        const gone = await page.evaluate((path) => {
+          if (document.querySelector(".nib-switcher-backdrop")) return false
+          const rows = [...document.querySelectorAll<HTMLElement>(".nib-tree-file[data-path]")]
+          const row = rows.find((row) => row.dataset.path === path)
+          row?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 50, clientY: 50 }))
+          const items = [...document.querySelectorAll<HTMLElement>(".nib-menu-item")]
+          items.find((item) => item.textContent === "Delete")?.click()
+          const go = document.querySelector<HTMLElement>(".nib-confirm-go")
+          go?.click()
+          return !!go
+        }, `${note.name}.md`)
+        if (gone) note.deleted = true
+        return
+      }
+      case "outside":
+        return outside(step.notes.flatMap((nth) => pick(nth) ?? []), step.replace)
+      case "outsideNew": {
+        const text = `${word()} `
+        const { name } = add(newName(), text)
+        return write([() => writeFileSync(fileOf(name), text)])
+      }
+      case "wait":
+        return page.waitForTimeout(step.ms)
+      case "settle":
+        return settle()
+    }
+  }
+
+  let at = -1
+  try {
+    await page.goto(`${APP_URL}#${encodeURIComponent(`${notes[0]!.name}.md`)}`)
+    await page.waitForSelector(".nib-tree-file[data-path]")
+    await settle()
+    for (const [index, step] of steps.entries()) {
+      at = index
+      await answer()
+      if (trace) console.log(index, JSON.stringify(step), JSON.stringify(await screen()))
+      await take(step)
+    }
+    at = steps.length
+    await settle()
+    // What is held for a tab, or read again, is what the disk has.
+    for (const note of living().filter((note) => note.made)) {
+      // One another program just made can still be on its way into the tree.
+      await waitFor(() => page.evaluate((path) => !!document.querySelector(`.nib-tree-file[data-path="${path}"]`), `${note.name}.md`))
+      await take({ do: "open", note: living().indexOf(note) })
+      await waitFor(async () => (await screen()).title === note.name && calls.size === 0)
+      if ((await screen()).title !== note.name) throw new Failure(`${show(note)} does not open; ${(await screen()).title} shows`)
+      // Another program's write can be told of late, and is then read here.
+      const from = Date.now()
+      await waitFor(async () => plain((await screen()).text) === plain(note.text) || Date.now() - from > LATE_MS)
+      if (trace) console.log(`${note.name} right after ${Date.now() - from} ms`)
+      const now = await screen()
+      compare(now.title, now.text)
+    }
+    if (errors.length) throw new Failure(`the page threw ${errors.join("; ")}`)
+    return null
+  } catch (err) {
+    const step = steps[at] ? `at step ${at}, ${JSON.stringify(steps[at])}` : at < 0 ? "at the start" : "at the end"
+    if (err instanceof Failure) return `${step}: ${err.message}`
+    throw new Error(`${step} of ${JSON.stringify({ seed, slow, steps })}`, { cause: err })
+  } finally {
+    // Closed with what it has under way, which is no part of the next.
+    await page.close()
+    await waitFor(() => changing === 0)
+    await context.close()
+  }
+}
+
+/** See `write`. */
+const WATCH_GAP = 30
+const sleep = (ms: number) => (ms ? new Promise<void>((done) => setTimeout(done, ms)) : Promise.resolve())
+/** Wait until `test` holds, for up to `LIMIT`; whoever waits looks at what there is then. */
+async function waitFor(test: () => boolean | Promise<boolean>) {
+  for (const end = Date.now() + LIMIT; Date.now() < end && !(await test()); ) await sleep(20)
+}
+
+/**
+ * Leave out steps, and then the delays, for as long as it goes on failing. A
+ * sequence can fail by chance, so each is tried twice before its steps count
+ * as needed.
+ */
+async function shrink(sequence: Sequence): Promise<Sequence> {
+  const fails = async (tried: Sequence) => !!((await run(tried)) ?? (await run(tried)))
+  let { steps } = sequence
+  for (let size = Math.ceil(steps.length / 2); size >= 1; size = size === 1 ? 0 : Math.ceil(size / 2)) {
+    for (let from = 0; from < steps.length; ) {
+      const fewer = steps.toSpliced(from, size)
+      if (await fails({ ...sequence, steps: fewer })) steps = fewer
+      else from += size
+    }
+  }
+  const atOnce = { ...sequence, steps, slow: 0 }
+  return (await fails(atOnce)) ? atOnce : { ...sequence, steps }
+}
+
+const [mode, ...rest] = process.argv.slice(2)
+if (mode === "hunt") {
+  const [first, count] = [Number(rest[0] ?? 1000), Number(rest[1] ?? 20)]
+  for (let seed = first; seed < first + count; seed++) {
+    const wrong = await run(sequenceFrom(seed))
+    check(!wrong, `seed ${seed}`, wrong ?? "")
+    if (!wrong || rest[2] === "quick") continue
+    console.log(JSON.stringify(sequenceFrom(seed)))
+    const small = await shrink(sequenceFrom(seed))
+    console.log(`shrunk to ${JSON.stringify(small)}\n  ${(await run(small)) ?? "which passed when run once more"}`)
+  }
+} else if (mode === "replay") {
+  const wrong = await run(JSON.parse(rest[0]!), true)
+  check(!wrong, "the sequence", wrong ?? "")
+} else {
+  for (const { label, sequence } of KEPT) {
+    const wrong = await run(sequence)
+    check(!wrong, label, wrong ?? "")
+  }
+  for (const seed of SEEDS) {
+    const wrong = await run(sequenceFrom(seed))
+    check(!wrong, `every note keeps its text through random sequence ${seed}`, wrong ?? "")
+  }
+}
+await finish()
