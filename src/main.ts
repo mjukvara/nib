@@ -1,5 +1,5 @@
 import { autocompletion } from "@codemirror/autocomplete"
-import { defaultKeymap, history, historyKeymap, redo, redoDepth, undo, undoDepth } from "@codemirror/commands"
+import { defaultKeymap, historyKeymap, redo, redoDepth, undo, undoDepth } from "@codemirror/commands"
 import { markdownLanguage } from "@codemirror/lang-markdown"
 import { syntaxHighlighting } from "@codemirror/language"
 import { languages } from "@codemirror/language-data"
@@ -52,6 +52,7 @@ import { setStorageNamespace } from "./storage"
 import { describeStall, watchForStalls } from "./stall"
 import { askText, chooseAction, clearPanels, confirmAction, openMenu } from "./menu"
 import { showChangelog } from "./changelog"
+import { relink, undoableHistory } from "./relink"
 import { rewriteWikiLinks, type Rewrite } from "./rewrite"
 import { Saves } from "./saves"
 import { tagSyntax, taggedWith } from "./tags"
@@ -520,13 +521,9 @@ function rewriteLinksIn(note: string, rewrite: (text: string) => Rewrite): Promi
 
 /** Make a change nib made to a note on disk where its text is open too, keeping the cursor and what can be undone. */
 function rewriteOpen(note: string, rewrite: (text: string) => Rewrite) {
-  const change = (state: EditorState) =>
-    state.update({
-      changes: rewrite(state.doc.toString()).edits,
-      annotations: [fromDisk.of(true), Transaction.addToHistory.of(false)],
-    })
+  const change = (state: EditorState) => relink(state, rewrite(state.doc.toString()).edits, fromDisk.of(true))
   if (note === openNotes.loaded) view.dispatch(change(view.state))
-  else openNotes.changeHeld(note, (state) => change(state).state)
+  else openNotes.changeHeld(note, (state) => change(state).at(-1)!.state)
   if (note === openNotes.current) showEdited()
 }
 
@@ -1934,7 +1931,7 @@ function buildState(doc: string) {
   return EditorState.create({
     doc,
     extensions: [
-      history(),
+      undoableHistory,
       autocompletion(),
       EditorView.lineWrapping,
       // GFM, so strikethrough and task lists, and without HTML. This also

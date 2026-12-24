@@ -93,6 +93,10 @@ const KEPT: { label: string; sequence: Sequence }[] = [
       ],
     },
   },
+  {
+    label: "undoing the typing of a link after a rename takes the new name too",
+    sequence: { seed: 1, slow: 0, steps: [{ do: "type", link: 0 }, { do: "rename" }, { do: "settle" }, { do: "undo" }] },
+  },
 ]
 /** The seeds the check runs. The same ones each time, so that a change is what fails it, and chance as little as can be. */
 const SEEDS = [1, 2, 3, 4]

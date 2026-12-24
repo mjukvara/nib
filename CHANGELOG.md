@@ -18,6 +18,8 @@ own.
 - Typing right after closing a tab no longer goes into the text of the note just
   closed, where it was saved nowhere. The editor takes no typing until the next
   note shows, a moment later.
+- Undo after renaming a note takes back a link to it that you had typed as a
+  whole. The new name stayed behind as loose text.
 
 ## 2026-12-22
 
