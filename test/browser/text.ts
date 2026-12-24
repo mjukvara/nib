@@ -25,6 +25,8 @@ type Step =
   | { do: "follow" }
   | { do: "nextTab" }
   | { do: "closeTab" }
+  | { do: "back" }
+  | { do: "forward" }
   | { do: "create"; reuse?: boolean; newTab?: boolean }
   /** The name takes `ms` to type, and another note can be shown meanwhile. */
   | { do: "rename"; reuse?: boolean; ms?: number }
@@ -97,6 +99,26 @@ const KEPT: { label: string; sequence: Sequence }[] = [
     label: "undoing the typing of a link after a rename takes the new name too",
     sequence: { seed: 1, slow: 0, steps: [{ do: "type", link: 0 }, { do: "rename" }, { do: "settle" }, { do: "undo" }] },
   },
+  {
+    label: "going back to a note renamed a while ago shows its text",
+    sequence: {
+      seed: 1,
+      slow: 0,
+      steps: [
+        { do: "open", note: 1 },
+        { do: "settle" },
+        { do: "open", note: 0 },
+        { do: "settle" },
+        { do: "rename" },
+        { do: "settle" },
+        { do: "back" },
+        { do: "settle" },
+        { do: "back" },
+        { do: "settle" },
+        { do: "type" },
+      ],
+    },
+  },
 ]
 /** The seeds the check runs. The same ones each time, so that a change is what fails it, and chance as little as can be. */
 const SEEDS = [1, 2, 3, 4]
@@ -151,6 +173,8 @@ function sequenceFrom(seed: number): Sequence {
     [3, () => ({ do: "follow" })],
     [6, () => ({ do: "nextTab" })],
     [4, () => ({ do: "closeTab" })],
+    [6, () => ({ do: "back" })],
+    [3, () => ({ do: "forward" })],
     [6, () => ({ do: "create", reuse: often(0.5), newTab: often(0.3) })],
     [9, () => ({ do: "rename", reuse: often(0.4), ms: often(0.4) && 100 + some(800) })],
     [4, () => ({ do: "delete", note: some(10) })],
@@ -190,6 +214,8 @@ async function run({ seed, slow, steps }: Sequence, trace = false): Promise<stri
   const word = () => `w${++words}`
   let named = 0
   const free: string[] = []
+  /** Names that notes there still are had before, which nothing should lead to any more. */
+  const former = new Map<string, Note>()
   const newName = (reuse?: boolean) => (reuse && free.length ? free.shift()! : `note${++named}`)
   const add = (name: string, text: string, made = true) => {
     const note = { name, names: new Set([name]), text, theirs: null, earlier: [], clash: false, words: new Set(wordsOf(text)), made, deleted: false }
@@ -259,6 +285,8 @@ async function run({ seed, slow, steps }: Sequence, trace = false): Promise<stri
   /** Hold what the editor has against the model, as it is typed in or once all is quiet. */
   const compare = (title: string, shown: string) => {
     let note = called(title)
+    const was = former.get(title)
+    if (!note && was && !was.deleted) throw new Failure(`the editor shows ${JSON.stringify(shown)} as ${title}, which is now ${show(was)}`)
     // A name nobody has: a note not made yet, which a link led to.
     if (!note && !OTHERS.has(title)) note = add(title, "", false)
     // What is typed in a note as it is being deleted is not looked at.
@@ -351,7 +379,11 @@ async function run({ seed, slow, steps }: Sequence, trace = false): Promise<stri
       const name = [...note.names].find((name) => there.has(name)) ?? note.name
       if (note.theirs !== null) note.text = note.theirs
       taken(note)
-      for (const old of note.names) if (note.deleted || old !== name) free.push(old)
+      for (const old of note.names) {
+        if (!note.deleted && old === name) continue
+        free.push(old)
+        former.set(old, note)
+      }
       note.name = name
       note.names = note.deleted ? new Set() : new Set([name])
     }
@@ -456,6 +488,11 @@ async function run({ seed, slow, steps }: Sequence, trace = false): Promise<stri
         return page.keyboard.press("Control+PageDown")
       case "closeTab":
         return page.evaluate(() => document.querySelector<HTMLElement>(".nib-tab.is-active .nib-tab-close")?.click())
+      case "back":
+        // Not out of nib, to the empty page the window began with.
+        return page.evaluate(() => void (window.history.state?.index > 0 && window.history.back()))
+      case "forward":
+        return page.evaluate(() => window.history.forward())
       case "create": {
         const name = newName(step.reuse)
         const asked = await page.evaluate(

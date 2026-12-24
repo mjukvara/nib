@@ -13,17 +13,33 @@
  * arriving at an old entry goes straight back to where one was. Starting at
  * the first entry also lets Android's back leave the app, as it does when
  * there is nothing to go back to.
+ *
+ * Nor can the entries be renamed, but for the one showing. So the renames made
+ * here are kept for as long as the entries are, and each entry carries how
+ * many there had been when it was named: those since say what its note is
+ * called now. A note made later under the old name is thus not taken for it.
  */
 interface Place {
   /** Counts the vaults opened in this window, so a vault opened again is new. */
   opening: number
   index: number
+  /** How many of `renames` there were when the entry was named. */
+  renames: number
 }
+
+/** A note's old path and new one, or a folder's, which end in a slash. */
+export type Rename = [from: string, to: string]
 
 /** How long to wait for the way back to the first entry. */
 const REWIND_MS = 1000
 
-let here: Place = { opening: 0, index: 0 }
+let here: Place = { opening: 0, index: 0, renames: 0 }
+/** The renames made in the vault that is open, oldest first. */
+let renames: Rename[] = []
+/** Of the window, not of the browser: it goes with the entries, and a reload keeps both. */
+const RENAMES_KEY = "md:renames"
+/** The hash of the entry shown last. */
+let hash = ""
 /** Called on arriving at the first entry, while a switch is on its way there. */
 let rewound: (() => void) | null = null
 /**
@@ -38,29 +54,50 @@ function placeNow(): Place | null {
   return typeof state?.opening === "number" && typeof state.index === "number" ? (state as Place) : null
 }
 
+function keepRenames(kept: Rename[]) {
+  renames = kept
+  try {
+    sessionStorage.setItem(RENAMES_KEY, JSON.stringify(renames))
+  } catch {
+    // They then last until a reload.
+  }
+}
+
 /** Mark the entry showing as `here`, named after `path` if one is given. */
 function mark(path?: string) {
+  if (path !== undefined) here = { ...here, renames: renames.length }
   try {
     window.history.replaceState(here, "", path === undefined ? undefined : `#${encodeURIComponent(path)}`)
   } catch {
     // WebKit refuses more than a hundred of these in half a minute, which
     // holding down a tab key can reach. The note still opens.
   }
+  hash = location.hash
 }
 
 /** Take up the history where a reload left it, or start one. Call it once. */
 export function startHistory() {
-  here = placeNow() ?? here
+  try {
+    renames = JSON.parse(sessionStorage.getItem(RENAMES_KEY) ?? "[]") as Rename[]
+  } catch {
+    // None are known, as in a new window.
+  }
+  here = placeNow() ?? { ...here, renames: renames.length }
   mark()
   window.addEventListener("popstate", () => {
     if (rewound) return rewound()
     const place = placeNow()
     if (!place) {
       // A hash typed by hand: an entry nib did not add.
-      here = { ...here, index: here.index + 1 }
+      here = { ...here, index: here.index + 1, renames: renames.length }
       mark()
     } else if (place.opening === here.opening) {
+      // One note can have had the name the other has now. The browser sees no
+      // change of hash between their entries, and says nothing.
+      const unsaid = location.hash === hash && place.renames !== here.renames && place.index !== here.index
       here = place
+      hash = location.hash
+      if (unsaid) window.dispatchEvent(new HashChangeEvent("hashchange"))
     } else if (place.index !== here.index) {
       window.history.go(here.index - place.index)
     }
@@ -87,7 +124,7 @@ export function rewoundHere(): boolean {
 export function pushNote(path: string) {
   const index = here.index + 1
   location.hash = encodeURIComponent(path)
-  here = { ...here, index }
+  here = { ...here, index, renames: renames.length }
   mark()
 }
 
@@ -96,8 +133,29 @@ export function renameEntry(path: string) {
   mark(path)
 }
 
+/** A note was renamed or moved, or a folder, both of whose paths then end in a slash. */
+export function entriesRenamed(from: string, to: string) {
+  keepRenames([...renames, [from, to]])
+}
+
+/** What `path` is called after `made`, renames in the order they were made. */
+export function nameAfter(path: string, made: Rename[]): string {
+  for (const [from, to] of made) {
+    if (path === from) path = to
+    else if (from.endsWith("/") && path.startsWith(from)) path = to + path.slice(from.length)
+  }
+  return path
+}
+
+/** What the note the entry showing names, as `path`, has been renamed to since. */
+export function entryNow(path: string): string {
+  const place = placeNow()
+  return place ? nameAfter(path, renames.slice(place.renames)) : path
+}
+
 /** From here on, every entry there is belongs to a vault no longer open. */
 export function leaveVault() {
+  keepRenames([])
   here = { ...here, opening: here.opening + 1 }
 }
 

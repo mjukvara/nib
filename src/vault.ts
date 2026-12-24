@@ -75,6 +75,11 @@ export class Vault {
     return this.noteList.includes(note)
   }
 
+  /** Whether the note is there, or was moved there and the vault not read since. */
+  expects(note: string): boolean {
+    return this.has(note) || [...this.movedTo.values()].some(({ to }) => to === note)
+  }
+
   /** Read the notes and folders. Says whether they are here now, or were out of date by the time they came. */
   async readIndex(): Promise<boolean> {
     const read = ++this.clock

@@ -12,7 +12,17 @@ import { updateKeepingEnter } from "./enter"
 import { followLink, openNoteHandler, openTagHandler, openUrlHandler } from "./follow"
 import { MARKS, insertText, startLink, startWikiLink, toggleBold, toggleItalic, toggleMark, type MarkName } from "./format"
 import { codeHighlighting } from "./highlight"
-import { inThisVault, leaveVault, pushNote, renameEntry, restartHistory, rewoundHere, startHistory } from "./history"
+import {
+  entriesRenamed,
+  entryNow,
+  inThisVault,
+  leaveVault,
+  pushNote,
+  renameEntry,
+  restartHistory,
+  rewoundHere,
+  startHistory,
+} from "./history"
 import { imagePath, imageSource } from "./image"
 import { shownCursor } from "./inSight"
 import { continueListItem, deleteListMark, emptyItemOutdent, indentListItem } from "./indent"
@@ -372,6 +382,7 @@ async function moveNote(from: string, to: string): Promise<boolean> {
       // name, and saved under the old one it would bring that back.
       await saves.change(async () => {
         await renameNote(from, to)
+        entriesRenamed(from, to)
         followRename(from, to)
       })
       drawTabs(openNotes.current)
@@ -1191,6 +1202,7 @@ async function moveFolder(path: string, to: string) {
       // Followed at once, as in `moveNote`.
       await saves.change(async () => {
         await renameFolder(path, to)
+        entriesRenamed(`${path}/`, `${to}/`)
         for (const [from, now] of moves) followRename(from, now)
       })
       drawTabs(openNotes.current)
@@ -2260,9 +2272,12 @@ async function main() {
     // Empty means going back to an entry from before the app named the one
     // it started on, which is the same question as starting up again.
     const named = noteFromHash()
-    const path = vault.nameNow(named || startupNote())
     // By an entry from before the note was renamed, or asked for just before.
-    if (named && path !== named) renameEntry(path)
+    const now = vault.nameNow(entryNow(named))
+    // Unless another program has given it its old name back since.
+    const back = now !== named && !vault.expects(now) && vault.has(named)
+    const path = named ? (back ? named : now) : vault.nameNow(startupNote())
+    if (now !== named) renameEntry(path)
     openNotes.place(path, false)
     void showNote(path)
   })

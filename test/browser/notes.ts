@@ -9,6 +9,7 @@ import {
   mkdirSync,
   readdirSync,
   readFileSync,
+  renameSync,
   rmSync,
   unlinkSync,
   utimesSync,
@@ -1536,6 +1537,107 @@ try {
     await page.unroute("**/api/links", holdLinks)
   }
   await settled()
+
+  // Gone back to long after, when the vault has been read again: by its entry
+  // from before, also when there is a new note by that name, after a reload,
+  // and when its folder was renamed.
+  const goBack = async (steps: number) => {
+    await page.evaluate(
+      (steps) =>
+        new Promise((arrived) => {
+          window.addEventListener("hashchange", arrived, { once: true })
+          // Then it goes on, and the check says what shows.
+          setTimeout(arrived, 2000)
+          window.history.go(-steps)
+        }).then(() => {}),
+      steps,
+    )
+    await settled()
+  }
+  const arrivedAt = async () => JSON.stringify([await titleField.inputValue(), await docNow(), await hashNow()])
+  const at = (name: string, text: string, folder = NAMED) => JSON.stringify([name, text, `${folder}/${name}.md`])
+  const oldFile = `${namedDir}/old.md`
+  const newFile = `${namedDir}/new.md`
+  const gone = async (file: string) => {
+    rmSync(file)
+    await indexed(file.slice(VAULT.length + 1), true)
+  }
+  /** Leaves the entries: old by its old name, one of `NEXT`, and new, which it was renamed to. */
+  const renameOld = async () => {
+    writeFileSync(oldFile, "old text\n")
+    await indexed(`${NAMED}/old.md`)
+    await goToNote(`${NAMED}/old`)
+    await until(async () => (await docNow()) === "old text\n")
+    await goToNote(NEXT[0])
+    await until(async () => (await docNow()) === "next\n")
+    await goToNote(`${NAMED}/old`)
+    await until(async () => (await docNow()) === "old text\n")
+    await titleField.fill("new")
+    await page.keyboard.press("Enter")
+    await indexed(`${NAMED}/new.md`)
+    await settled()
+  }
+  await renameOld()
+  await goBack(2)
+  check((await arrivedAt()) === at("new", "old text\n"), "going back to a note renamed a while ago shows it", await arrivedAt())
+
+  await gone(newFile)
+  await renameOld()
+  writeFileSync(oldFile, "another\n")
+  await indexed(`${NAMED}/old.md`)
+  await goToNote(`${NAMED}/old`)
+  await until(async () => (await docNow()) === "another\n")
+  await goBack(3)
+  check((await arrivedAt()) === at("new", "old text\n"), "and not a new note that has its old name", await arrivedAt())
+  await goBack(-3)
+  await until(async () => (await docNow()) === "another\n")
+  check((await arrivedAt()) === at("old", "another\n"), "which going forward to shows", await arrivedAt())
+
+  await gone(newFile)
+  await gone(oldFile)
+  await renameOld()
+  await page.reload()
+  await until(async () => (await docNow()) === "old text\n")
+  await indexed(`${NAMED}/new.md`)
+  await goBack(2)
+  check((await arrivedAt()) === at("new", "old text\n"), "going back to a renamed note shows it after a reload too", await arrivedAt())
+
+  await gone(newFile)
+  await renameOld()
+  renameSync(newFile, oldFile)
+  await indexed(`${NAMED}/old.md`)
+  await page.waitForSelector(`.nib-tree-file[data-path="${NAMED}/new.md"]`, { state: "detached" })
+  await goBack(2)
+  check(
+    (await arrivedAt()) === at("old", "old text\n"),
+    "and by its old name when another program has given it that back",
+    await arrivedAt(),
+  )
+
+  const BOX = "browser-check-box"
+  mkdirSync(`${VAULT}/${BOX}`)
+  try {
+    writeFileSync(`${VAULT}/${BOX}/boxed.md`, "boxed\n")
+    await indexed(`${BOX}/boxed.md`)
+    await goToNote(`${BOX}/boxed`)
+    await until(async () => (await docNow()) === "boxed\n")
+    await goToNote(NEXT[0])
+    await until(async () => (await docNow()) === "next\n")
+    await page.locator(`.nib-tree-dir[data-path="${BOX}"]`).click({ button: "right" })
+    await page.locator(".nib-menu-item", { hasText: "Rename folder" }).click()
+    await page.locator(".nib-ask-field").fill(`${BOX} 2`)
+    await page.keyboard.press("Enter")
+    await indexed(`${BOX} 2/boxed.md`)
+    await goBack(1)
+    check(
+      (await arrivedAt()) === at("boxed", "boxed\n", `${BOX} 2`),
+      "going back to a note whose folder was renamed shows it",
+      await arrivedAt(),
+    )
+  } finally {
+    for (const folder of [BOX, `${BOX} 2`]) rmSync(`${VAULT}/${folder}`, { recursive: true, force: true })
+  }
+  await gone(oldFile)
 
   // And when the rename fails, as another program deleted the note.
   await openNamed("eight")

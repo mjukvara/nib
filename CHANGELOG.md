@@ -12,6 +12,9 @@ own.
   a slow disk it could show empty, and if you typed there and answered *Keep
   mine*, all that was in the note was replaced. Going back to a note just renamed
   shows it under its new name too.
+- Going back or forward to a note that was renamed or moved since shows that
+  note. A while after the rename, it showed an empty note by the old name, and
+  typing there made a second note.
 
 ### Smaller changes
 
