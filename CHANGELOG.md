@@ -23,6 +23,9 @@ own.
   note shows, a moment later.
 - Undo after renaming a note takes back a link to it that you had typed as a
   whole. The new name stayed behind as loose text.
+- Duplicating a note while it is still being renamed copies its text. The copy
+  could come out empty. A copy also no longer replaces a note that another
+  program has just made under the name the copy would get.
 
 ## 2026-12-22
 

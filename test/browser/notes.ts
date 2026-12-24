@@ -1727,6 +1727,88 @@ try {
     await page.unroute("**/api/rename", holdMove)
   }
   await settled()
+
+  // Duplicated by its old name while it is being renamed: the menu was opened
+  // before its file moved, and nib has not heard so yet.
+  const menuOf = async (name: string) => {
+    await page.locator(`.nib-tree-file[data-path="${NAMED}/${name}.md"]`).click({ button: "right" })
+    await page.locator(".nib-menu-item", { hasText: "Duplicate" }).waitFor()
+  }
+  const duplicate = () => page.locator(".nib-menu-item", { hasText: "Duplicate" }).click()
+  const inNamed = () => readdirSync(namedDir).sort().join()
+  let goOn = () => {}
+  const goesOn = new Promise<void>((resolve) => (goOn = resolve))
+  let hear = () => {}
+  const heard = new Promise<void>((resolve) => (hear = resolve))
+  const holdBoth = async (route: Route) => {
+    await goesOn
+    const response = await route.fetch()
+    await heard
+    await route.fulfill({ response })
+  }
+  await page.route("**/api/rename", holdBoth)
+  try {
+    const asked = page.waitForRequest("**/api/rename", { timeout: 5000 })
+    await titleField.fill("twelve")
+    await page.keyboard.press("Enter")
+    await asked
+    await menuOf("eleven")
+    goOn()
+    await until(() => existsSync(`${namedDir}/twelve.md`))
+    await duplicate()
+    await page.waitForTimeout(300)
+    hear()
+    await until(async () => (await titleField.inputValue()).endsWith(" 2"))
+    await settled()
+    check(
+      inNamed() === "twelve 2.md,twelve.md" && (await diskHolds(`${namedDir}/twelve 2.md`, FOUND)) && (await docNow()) === FOUND,
+      "a note duplicated while it is being renamed is copied with its text, under its new name",
+      JSON.stringify([inNamed(), await docNow()]),
+    )
+  } finally {
+    goOn()
+    hear()
+    await page.unroute("**/api/rename", holdBoth)
+  }
+
+  // The name the copy would get was taken by another program, and nib has not
+  // read the vault since.
+  let readOn = () => {}
+  const readsOn = new Promise<void>((resolve) => (readOn = resolve))
+  const holdIndex = async (route: Route) => {
+    await readsOn
+    await route.continue()
+  }
+  await page.route("**/api/index", holdIndex)
+  try {
+    writeFileSync(`${namedDir}/twelve 3.md`, "another's\n")
+    await menuOf("twelve")
+    await duplicate()
+    await until(() => existsSync(`${namedDir}/twelve 4.md`))
+    readOn()
+    await until(async () => (await titleField.inputValue()) === "twelve 4")
+    await settled()
+    check(
+      (await diskHolds(`${namedDir}/twelve 3.md`, "another's\n")) && (await diskHolds(`${namedDir}/twelve 4.md`, FOUND)),
+      "a copy does not write over a note nib has not heard of yet",
+      inNamed(),
+    )
+  } finally {
+    readOn()
+    await page.unroute("**/api/index", holdIndex)
+  }
+
+  await menuOf("twelve 3")
+  rmSync(`${namedDir}/twelve 3.md`)
+  await duplicate()
+  await until(async () => (await page.locator("#status").getAttribute("data-state")) === "error")
+  check(
+    inNamed() === "twelve 2.md,twelve 4.md,twelve.md" &&
+      ((await textOf("#status")) ?? "").includes("is not there any more"),
+    "a note that is gone is not copied as an empty one",
+    JSON.stringify([inNamed(), await textOf("#status")]),
+  )
+  await settled()
 } finally {
   nextRead.release()
   if (await filterInput.isVisible()) {

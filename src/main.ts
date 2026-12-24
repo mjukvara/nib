@@ -1338,27 +1338,43 @@ async function openAfterDelete(next: string, failed: string) {
   if (openNotes.loaded === next && vaultRoot === root) status(failed, "error")
 }
 
-/** `name`, `name 2`, `name 3` -- the first that is not taken. */
-function freeName(path: string): string {
-  const folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/") + 1) : ""
-  const base = titleOf(path)
+/**
+ * Write a copy of a note beside it, as `name 2`, `name 3` -- the first that is
+ * not taken -- and say which.
+ *
+ * The index can be behind, as in `writeNew`, so a name can be free there and a
+ * note's on disk. The vault then refuses it, and the next one is tried.
+ */
+async function writeCopy(of: string, text: string): Promise<string> {
+  const folder = of.includes("/") ? of.slice(0, of.lastIndexOf("/") + 1) : ""
+  const base = titleOf(of)
   for (let n = 2; ; n++) {
-    const candidate = `${folder}${base} ${n}.md`
-    if (!vault.has(candidate)) return candidate
+    const copy = `${folder}${base} ${n}.md`
+    if (vault.has(copy)) continue
+    try {
+      saves.seen(copy, await saveNote(copy, text, null))
+    } catch (err) {
+      if (err instanceof Conflict) continue
+      throw err
+    }
+    vault.made(copy)
+    return copy
   }
 }
 
 async function duplicateNote(path: string) {
   const root = vaultRoot
   try {
-    const copy = await changing(async () => {
-      // Its text can be waiting to be written also when another note shows.
-      if (saves.busy(path)) await saves.flush()
-      const { text } = await loadNote(path)
-      const free = freeName(path)
-      await saveNote(free, text ?? "")
-      return free
-    })
+    // In turn with saves and moves: what is typed in it is on disk by then,
+    // and a rename under way is done, so that it is found by its new name.
+    const copy = await changing(() =>
+      saves.change(async () => {
+        const now = vault.nameNow(path)
+        const { text } = await loadNote(now)
+        if (text === null) throw `${now} is not there any more`
+        return writeCopy(now, text)
+      }),
+    )
     await refreshIndex()
     if (vaultRoot === root) openNote(copy)
   } catch (err) {

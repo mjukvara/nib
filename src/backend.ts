@@ -177,8 +177,8 @@ export async function loadNote(path: string): Promise<Note> {
  * `expected` is what the writer last saw -- null meaning it believed there
  * was no such note -- and a note that moved on since raises `Conflict`
  * rather than being written over. Omitting it writes unconditionally, which
- * is what copying a note wants. `leaving` is for a page that is unloading,
- * whose request has to outlive it.
+ * is what keeping one's own side of a conflict wants. `leaving` is for a page
+ * that is unloading, whose request has to outlive it.
  */
 export async function saveNote(
   path: string,
