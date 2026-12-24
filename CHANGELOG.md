@@ -22,7 +22,8 @@ own.
   closed, where it was saved nowhere. The editor takes no typing until the next
   note shows, a moment later.
 - Undo after renaming a note takes back a link to it that you had typed as a
-  whole. The new name stayed behind as loose text.
+  whole. The new name stayed behind as loose text. A link you had taken out
+  before the rename comes back with the new name, not the old one.
 - Duplicating a note while it is still being renamed copies its text. The copy
   could come out empty. A copy also no longer replaces a note that another
   program has just made under the name the copy would get.

@@ -1,10 +1,12 @@
 import { expect, test } from "bun:test"
 import { history, isolateHistory, redo, redoDepth, undo, undoDepth } from "@codemirror/commands"
 import { Annotation, EditorState, type TransactionSpec } from "@codemirror/state"
-import { relink, undoableHistory } from "../../src/relink.ts"
+import { relink, relinkTakenOut, undoableHistory } from "../../src/relink.ts"
 import { rewriteWikiLinks } from "../../src/rewrite.ts"
 
 const mark = Annotation.define<boolean>()
+const links = (from: string, to: string) => (text: string) =>
+  rewriteWikiLinks(text, (target) => target === from, to).edits
 
 /** A note in which `old` can be renamed, and each edit is a step of its own to undo. */
 class Note {
@@ -25,8 +27,9 @@ class Note {
     return this
   }
   rename(from: string, to: string) {
-    const { edits } = rewriteWikiLinks(this.text, (target) => target === from, to)
-    this.state = relink(this.state, edits, mark.of(true)).at(-1)!.state
+    const find = links(from, to)
+    const made = find(this.text).length ? relink : relinkTakenOut
+    this.state = made(this.state, find, mark.of(true)).at(-1)?.state ?? this.state
     return this
   }
   /** Undo or redo all there is, and give the text after each step. */
@@ -61,7 +64,7 @@ test("what was undone before a rename can be done again, with the new name", () 
 test("a link typed in parts is taken apart again, and a label put on it comes off", () => {
   const note = new Note("").edit("[[ol").edit("d]]").edit("old|label", "old").rename("old", "new")
   expect(note.text).toBe("[[new|label]]")
-  expect(note.all(undo)).toEqual(["[[old]]", "[[ol", ""])
+  expect(note.all(undo)).toEqual(["[[new]]", "[[ol", ""])
   const labelled = new Note("[[old]]").change({ changes: { from: 5, insert: "|label" } }).rename("old", "new")
   expect(labelled.all(undo)).toEqual(["[[new]]"])
 })
@@ -77,6 +80,31 @@ test("a note renamed again has the last name wherever the link was", () => {
   expect(note.all(undo)).toEqual(["a [[newer]] b", "a [[newer]]", "a"])
 })
 
+test("a link taken out before the rename comes back with the new name", () => {
+  const note = new Note("a [[old]] b").edit("", "[[old]] ").rename("old", "new")
+  expect(note.text).toBe("a b")
+  expect(note.all(undo)).toEqual(["a [[new]] b"])
+  expect(note.all(redo)).toEqual(["a b"])
+  const beside = new Note("[[old]] [[old|label]]").edit("", "[[old|label]]").rename("old", "new")
+  expect(beside.all(undo)).toEqual(["[[new]] [[new|label]]"])
+})
+
+test("typing a link that was undone before the rename is done again with the new name", () => {
+  const note = new Note("a ").edit("[[old]]")
+  undo({ state: note.state, dispatch: (tr) => (note.state = tr.state) })
+  expect(note.rename("old", "new").all(redo)).toEqual(["a [[new]]"])
+})
+
+test("a link in code that was taken out comes back as it was", () => {
+  const note = new Note("```\n[[old]]\n```\n").edit("", "[[old]]").rename("old", "new")
+  expect(note.all(undo)).toEqual(["```\n[[old]]\n```\n"])
+})
+
+test("a note that never had the link is left alone", () => {
+  const { state } = new Note("[[other]] ").edit("", "[[other]]").edit("a")
+  expect(relinkTakenOut(state, links("old", "new"), mark.of(true))).toEqual([])
+})
+
 test("undo puts the cursor where it was", () => {
   const note = new Note("[[old]] x").change({ selection: { anchor: 9 } }).edit(" y").rename("old", "longer")
   undo({ state: note.state, dispatch: (tr) => (note.state = tr.state) })
@@ -84,10 +112,9 @@ test("undo puts the cursor where it was", () => {
 })
 
 test("each transaction is marked, and a note with nothing to undo gets one", () => {
-  const edits = [{ from: 2, to: 5, insert: "new" }]
   const typed = new Note("").edit("[[old]]")
   for (const { state } of [new Note("[[old]]"), typed]) {
-    const made = relink(state, edits, mark.of(true))
+    const made = relink(state, links("old", "new"), mark.of(true))
     expect(made.every((tr) => tr.annotation(mark))).toBe(true)
     expect(made.length).toBe(state === typed.state ? 2 : 1)
   }
@@ -116,18 +143,16 @@ test("random edits undo and redo to the same texts, with the links renamed", () 
         annotations: isolateHistory.of("full"),
       }).state
     }
-    const { edits } = rewriteWikiLinks(state.doc.toString(), (target) => target === "old", "the new one")
     const plain = new Note("")
     plain.state = state
     const after = new Note("")
-    after.state = relink(state, edits, mark.of(true)).at(-1)!.state
+    after.state = state
+    after.rename("old", "the new one")
     expect(after.text).toBe(renamed(plain.text))
-    if (!edits.length) continue
-    // A link taken out before the rename comes back with its old name, and a
-    // step that put back the same text is none any more.
+    // A step that put back the same text is none any more.
     const steps = (note: Note, command: typeof undo) =>
-      [note.text, ...note.all(command)].map(renamed).filter((text, n, all) => text !== all[n - 1])
-    expect(steps(after, undo)).toEqual(steps(plain, undo))
-    expect(steps(after, redo)).toEqual(steps(plain, redo))
+      [note.text, ...note.all(command)].filter((text, n, all) => text !== all[n - 1])
+    expect(steps(after, undo)).toEqual(steps(plain, undo).map(renamed))
+    expect(steps(after, redo)).toEqual(steps(plain, redo).map(renamed))
   }
 })

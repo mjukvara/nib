@@ -1091,6 +1091,55 @@ try {
   check(relinked === `[[${LINKED}]] undone`, "and shows the new link", JSON.stringify(relinked))
   await settled()
 
+  // A link taken out before the rename comes back with the new name, in a note
+  // in another tab, and in the one showing as a folder is renamed.
+  const [SOURCE, TARGET, TARGET_DIR] = [`${TYPED} source`, `${TYPED} target`, `${TYPED} dir`]
+  mkdirSync(`${VAULT}/${TARGET_DIR}`)
+  writeFileSync(typedFile(SOURCE), `[[${TARGET}]] [[${TARGET_DIR}/in]]`)
+  writeFileSync(typedFile(TARGET), "target")
+  writeFileSync(`${VAULT}/${TARGET_DIR}/in.md`, "in")
+  await indexed(`${TARGET_DIR}/in.md`)
+  await indexed(`${TARGET}.md`)
+  await pick(SOURCE)
+  await noteOpen(`${SOURCE}.md`)
+  const takeOut = async () => {
+    await page.evaluate(() => {
+      const view = (window as any).__view
+      view.dispatch({ changes: { from: 0, to: view.state.doc.length }, userEvent: "delete" })
+    })
+    await until(() => holds(typedFile(SOURCE)) === "")
+    await settled()
+  }
+  /** Undo, and see that the links are back, in the note and then on disk. */
+  const backAs = async (want: string, label: string) => {
+    await page.locator(".cm-content").focus()
+    await page.keyboard.press("Control+z")
+    await checkDoc(want, label)
+    check(await diskHolds(typedFile(SOURCE), want), "and is saved so", JSON.stringify(holds(typedFile(SOURCE))))
+    await settled()
+  }
+  await takeOut()
+  await openSwitcher()
+  await page.keyboard.type(TARGET)
+  await offered(TARGET)
+  await page.keyboard.press("Control+Enter")
+  await noteOpen(`${TARGET}.md`)
+  await page.fill("#note-title", `${TARGET} 2`)
+  await page.keyboard.press("Enter")
+  await indexed(`${TARGET} 2.md`)
+  await pick(SOURCE)
+  await noteOpen(`${SOURCE}.md`)
+  await backAs(`[[${TARGET} 2]] [[${TARGET_DIR}/in]]`, "undo brings back a link taken out before a rename with the new name")
+  await takeOut()
+  await page.locator(`.nib-tree-dir[data-path="${TARGET_DIR}"]`).click({ button: "right" })
+  await page.locator(".nib-menu-item", { hasText: "Rename folder" }).click()
+  await page.locator(".nib-ask-field").fill(`${TARGET_DIR} 2`)
+  await page.keyboard.press("Enter")
+  await indexed(`${TARGET_DIR} 2/in.md`)
+  await backAs(`[[${TARGET} 2]] [[${TARGET_DIR} 2/in]]`, "and one to a note whose folder was renamed")
+  rmSync(`${VAULT}/${TARGET_DIR} 2`, { recursive: true })
+  await indexed(`${TARGET_DIR} 2`, true)
+
   // Another program that changes it before each write of its links keeps its
   // change, and nib says that the links are as they were.
   let theirs = ""

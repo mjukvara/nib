@@ -62,7 +62,7 @@ import { setStorageNamespace } from "./storage"
 import { describeStall, watchForStalls } from "./stall"
 import { askText, chooseAction, clearPanels, confirmAction, openMenu } from "./menu"
 import { showChangelog } from "./changelog"
-import { relink, undoableHistory } from "./relink"
+import { relink, relinkTakenOut, undoableHistory } from "./relink"
 import { rewriteWikiLinks, type Rewrite } from "./rewrite"
 import { Saves } from "./saves"
 import { tagSyntax, taggedWith } from "./tags"
@@ -486,15 +486,15 @@ function sayMoved(to: string, { changed, failed }: Repointed) {
  */
 async function repointLinks(notes: string[], from: string, to: string): Promise<Repointed> {
   const name = titleOf(to)
+  const rewrite = (text: string) => rewriteWikiLinks(text, (t) => resolveTarget(notes, t) === from, name)
   let changed = 0
   try {
+    rewriteTakenOut(rewrite)
     // The note itself is read under its new name, for any link it has to
     // itself.
     const { links } = await loadLinks(notes.map((note) => (note === from ? to : note)))
     for (const note of backlinksFor(links, notes, from)) {
-      changed += await rewriteLinksIn(note, (text) =>
-        rewriteWikiLinks(text, (t) => resolveTarget(notes, t) === from, name),
-      )
+      changed += await rewriteLinksIn(note, rewrite)
     }
   } catch (failed) {
     return { changed, failed }
@@ -533,10 +533,25 @@ function rewriteLinksIn(note: string, rewrite: (text: string) => Rewrite): Promi
 
 /** Make a change nib made to a note on disk where its text is open too, keeping the cursor and what can be undone. */
 function rewriteOpen(note: string, rewrite: (text: string) => Rewrite) {
-  const change = (state: EditorState) => relink(state, rewrite(state.doc.toString()).edits, fromDisk.of(true))
+  const change = (state: EditorState) => relink(state, (text) => rewrite(text).edits, fromDisk.of(true))
   if (note === openNotes.loaded) view.dispatch(change(view.state))
   else openNotes.changeHeld(note, (state) => change(state).at(-1)!.state)
   if (note === openNotes.current) showEdited()
+}
+
+/**
+ * Change the links that undo or redo can bring back in the open notes that have
+ * none now. Nothing on disk says that they had, so `rewriteLinksIn` is not
+ * asked to change them.
+ */
+function rewriteTakenOut(rewrite: (text: string) => Rewrite) {
+  const change = (state: EditorState) => relinkTakenOut(state, (text) => rewrite(text).edits, fromDisk.of(true))
+  for (const note of openNotes.withText()) {
+    if (note === openNotes.loaded) {
+      const made = change(view.state)
+      if (made.length) view.dispatch(made)
+    } else openNotes.changeHeld(note, (state) => change(state).at(-1)?.state ?? state)
+  }
 }
 
 /**
@@ -1240,17 +1255,17 @@ async function repointFolderLinks(
 ): Promise<Repointed> {
   const renamed = (note: string) => (held.has(note) ? to + note.slice(from.length) : note)
   const names = (target: string) => target.includes("/") && held.has(resolveTarget(notes, target) ?? "")
+  // The path is matched without regard to case, as links are, so only its
+  // length is taken from `from`.
+  const rewrite = (text: string) => rewriteWikiLinks(text, names, (target) => to + target.slice(from.length))
   let changed = 0
   try {
+    rewriteTakenOut(rewrite)
     // Read under the new paths, which is where the notes are now.
     const { links } = await loadLinks(notes.map(renamed))
     for (const [note, targets] of Object.entries(links)) {
       if (!targets.some(names)) continue
-      changed += await rewriteLinksIn(note, (text) =>
-        // The path is matched without regard to case, as links are, so
-        // only its length is taken from `from`.
-        rewriteWikiLinks(text, names, (target) => to + target.slice(from.length)),
-      )
+      changed += await rewriteLinksIn(note, rewrite)
     }
   } catch (failed) {
     return { changed, failed }

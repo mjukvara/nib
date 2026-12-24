@@ -12,6 +12,8 @@ import {
 import type { Rewrite } from "./rewrite"
 
 type Edits = Rewrite["edits"]
+/** What to change in a text, for the links in it that lead to the renamed note. */
+type FindLinks = (text: string) => Edits
 
 /** The undo history of a note, where `relink` can replace it. */
 const undoable = new Compartment()
@@ -24,6 +26,19 @@ interface Step {
   changes: ChangeSet
 }
 
+/** A step, with the links in the text before it and after it. */
+interface LinkedStep {
+  step: Step
+  before: Edits
+  after: Edits
+}
+
+/** What can be undone and what can be done again, the nearest first. */
+interface History {
+  done: LinkedStep[]
+  undone: LinkedStep[]
+}
+
 /**
  * The transactions that change links in an open note, for a note they lead to
  * that was renamed, each marked with `mark`.
@@ -32,14 +47,30 @@ interface Step {
  * CodeMirror, which carries it over such a change as over one by another
  * author: undoing the typing of a link takes only what was typed, and leaves
  * the new name behind as loose text. So the history is made again, as if the
- * links had led to the new name all along.
+ * links had led to the new name all along, those that are in the text now and
+ * those that undoing or redoing brings back.
  */
-export function relink(state: EditorState, edits: Edits, mark: Annotation<unknown>): Transaction[] {
-  const annotations = [mark, Transaction.addToHistory.of(false)]
-  const steps = edits.length ? { done: walk(state, undo), undone: walk(state, redo) } : { done: [], undone: [] }
-  if (!steps.done.length && !steps.undone.length) return [state.update({ changes: edits, annotations })]
+export function relink(state: EditorState, find: FindLinks, mark: Annotation<unknown>): Transaction[] {
+  const edits = find(state.doc.toString())
+  return relinked(state, edits, linksInHistory(state, edits, find), mark)
+}
 
-  const made = relinkedHistory(state, edits, steps.done, steps.undone)
+/**
+ * The same for a note without such a link in its text, but where undoing or
+ * redoing can bring one back. None for any other note.
+ */
+export function relinkTakenOut(state: EditorState, find: FindLinks, mark: Annotation<unknown>): Transaction[] {
+  const past = linksInHistory(state, [], find)
+  const any = [...past.done, ...past.undone].some(({ before, after }) => before.length || after.length)
+  // The text is looked through last, as that takes the longest.
+  return any && !find(state.doc.toString()).length ? relinked(state, [], past, mark) : []
+}
+
+function relinked(state: EditorState, edits: Edits, past: History, mark: Annotation<unknown>): Transaction[] {
+  const annotations = [mark, Transaction.addToHistory.of(false)]
+  if (!past.done.length && !past.undone.length) return [state.update({ changes: edits, annotations })]
+
+  const made = relinkedHistory(state, edits, past)
   // A field takes a new first value only where there was none.
   const without = state.update({ changes: edits, effects: undoable.reconfigure([]), annotations })
   const again = [history(), historyField.init(() => made)]
@@ -66,32 +97,34 @@ function walk(state: EditorState, command: typeof undo): Step[] {
   return steps
 }
 
-/** The history that leads to `state` with `edits` made, from its steps, those nearest to `state` first. */
-function relinkedHistory(state: EditorState, edits: Edits, done: Step[], undone: Step[]): unknown {
-  // The links as they were in the text at each step, followed from where they
-  // are now.
-  const at = new Map<Step, { before: Edits; after: Edits }>()
+/** The steps of the history of `state`, whose text has the links `edits`. */
+function linksInHistory(state: EditorState, edits: Edits, find: FindLinks): History {
   let links = edits
-  for (const step of done) {
-    const before = follow(links, step.changes.invert(step.before.doc), step.before.doc)
-    at.set(step, { before, after: links })
-    links = before
-  }
-  const first = done.at(-1)?.before ?? state
-  const start = ChangeSet.of(links, first.doc.length)
+  const done = walk(state, undo).map((step) => {
+    const after = links
+    links = follow(after, step.changes.invert(step.before.doc), step.before.doc, find)
+    return { step, before: links, after }
+  })
   links = edits
-  for (const step of undone) {
-    const after = follow(links, step.changes, step.after.doc)
-    at.set(step, { before: links, after })
-    links = after
-  }
+  const undone = walk(state, redo).map((step) => {
+    const before = links
+    links = follow(before, step.changes, step.after.doc, find)
+    return { step, before, after: links }
+  })
+  return { done, undone }
+}
+
+/** The history that leads to `state` with `edits` made. */
+function relinkedHistory(state: EditorState, edits: Edits, { done, undone }: History): unknown {
+  const first = done.at(-1)
+  const doc = first?.step.before.doc ?? state.doc
+  const start = ChangeSet.of(first?.before ?? edits, doc.length)
 
   let now = EditorState.create({
-    doc: start.apply(first.doc),
+    doc: start.apply(doc),
     extensions: history(),
   })
-  const make = (step: Step) => {
-    const { before, after } = at.get(step)!
+  const make = ({ step, before, after }: LinkedStep) => {
     const was = ChangeSet.of(before, step.before.doc.length)
     const is = ChangeSet.of(after, step.after.doc.length)
     // What undoing the step goes back to.
@@ -111,11 +144,12 @@ function relinkedHistory(state: EditorState, edits: Edits, done: Step[], undone:
 }
 
 /**
- * The links a change left as they were, by where they are in `doc`, the text
- * after it. One it made, took away or gave another target is not among them.
+ * The links in `doc`, the text after a change, from those in the text before
+ * it. The whole text is looked through only when the change brought one back,
+ * as that takes long in a long note.
  */
-function follow(links: Edits, changes: ChangeSet, doc: Text): Edits {
-  return links.flatMap(({ from, to, insert }) => {
+function follow(links: Edits, changes: ChangeSet, doc: Text, find: FindLinks): Edits {
+  const left = links.flatMap(({ from, to, insert }) => {
     let changed = false
     changes.iterChangedRanges((fromA, toA) => {
       if (fromA < to && toA > from) changed = true
@@ -126,6 +160,22 @@ function follow(links: Edits, changes: ChangeSet, doc: Text): Edits {
     const linked = doc.sliceString(start - 2, start) === "[[" && /^(\]\]|\|)/.test(doc.sliceString(end, end + 2))
     return linked ? [{ from: start, to: end, insert }] : []
   })
+  return bringsBack(left, changes, doc, find) ? find(doc.toString()) : left
+}
+
+/** Whether there is a link where the text was changed, other than those `left` as they were. */
+function bringsBack(left: Edits, changes: ChangeSet, doc: Text, find: FindLinks): boolean {
+  let found = false
+  changes.iterChangedRanges((_fromA, _toA, fromB, toB) => {
+    if (found) return
+    const start = doc.lineAt(fromB).from
+    for (const { 0: link, index } of doc.sliceString(start, doc.lineAt(toB).to).matchAll(/\[\[.+?\]\]/g)) {
+      const [from, to] = [start + index, start + index + link.length]
+      if (to < fromB || from > toB || left.some((edit) => edit.from > from && edit.to < to)) continue
+      if (find(link).length) found = true
+    }
+  })
+  return found
 }
 
 /** `changes` to `doc`, less the text it would replace with the same. */
