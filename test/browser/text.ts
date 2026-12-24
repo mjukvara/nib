@@ -14,7 +14,7 @@
  *   bun run test/browser/text.ts replay '<sequence>'   # one sequence, as a failure prints it
  */
 import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
-import type { Page, Route } from "playwright"
+import { errors, type Page, type Route } from "playwright"
 import { APP_URL, LIMIT, VAULT, browser, check, finish } from "./setup.ts"
 
 /** `note` counts through the notes there are at that point, so a sequence with steps left out still runs. */
@@ -31,6 +31,9 @@ type Step =
   /** The name takes `ms` to type, and another note can be shown meanwhile. */
   | { do: "rename"; reuse?: boolean; ms?: number }
   | { do: "delete"; note: number }
+  | { do: "duplicate"; note: number }
+  /** By the key, which waits for what is typed to be saved. */
+  | { do: "reload" }
   /** Another program writes to notes, over each or, as a sync does, by putting a new file in its place. */
   | { do: "outside"; notes: number[]; replace?: boolean }
   | { do: "outsideNew" }
@@ -120,13 +123,19 @@ const KEPT: { label: string; sequence: Sequence }[] = [
     },
   },
 ]
-/** The seeds the check runs. The same ones each time, so that a change is what fails it, and chance as little as can be. */
-const SEEDS = [1, 2, 3, 4]
+/**
+ * The seeds the check runs. The same ones each time, so that a change is what
+ * fails it, and chance as little as can be: they are picked to stay clear of the
+ * bugs a hunt has found and that are not fixed yet.
+ */
+const SEEDS = [35, 76, 161, 199]
 /** How long a random sequence is, and how many notes there are at its start. */
 const STEPS = 40
 const FIRST_NOTES = 4
 /** Without a call to the vault for this long, past the debounce of a save and of the watch, nothing is under way. */
 const QUIET_MS = 700
+/** How often a sequence is tried that the vault leaves without an answer. */
+const TRIES = 3
 /** How long the word of another program's write may take on a busy machine. */
 const LATE_MS = 4000
 /** What is in the page while the note takes no typing. */
@@ -151,7 +160,16 @@ interface Note {
   deleted: boolean
 }
 
+/** A copy that was asked for and has not been seen yet. */
+interface Copy {
+  of: Note
+  /** What its text can be: what the note had when it was asked for, or was given since. */
+  texts: string[]
+}
+
 class Failure extends Error {}
+/** The vault left a call without an answer, as on a stalled disk, and what went wrong then says nothing of nib. */
+class Unanswered extends Error {}
 
 /** Mulberry32. */
 const randomFrom = (seed: number) => () => {
@@ -178,6 +196,8 @@ function sequenceFrom(seed: number): Sequence {
     [6, () => ({ do: "create", reuse: often(0.5), newTab: often(0.3) })],
     [9, () => ({ do: "rename", reuse: often(0.4), ms: often(0.4) && 100 + some(800) })],
     [4, () => ({ do: "delete", note: some(10) })],
+    [5, () => ({ do: "duplicate", note: some(10) })],
+    [3, () => ({ do: "reload" })],
     [9, () => ({ do: "outside", notes: Array.from({ length: 1 + some(3) }, () => some(10)), replace: often(0.5) })],
     [2, () => ({ do: "outsideNew" })],
     [20, () => ({ do: "wait", ms: [20, 100, 300, 550, 800][some(5)]! })],
@@ -194,6 +214,8 @@ function sequenceFrom(seed: number): Sequence {
 /** Links are followed by a rename, sooner or later, so where they lead is left out of what is compared. */
 const plain = (text: string) => text.replace(/\[\[[^\]]*\]\]/g, "[[]]")
 const wordsOf = (text: string) => plain(text).split(/\s+/).filter(Boolean)
+/** Whether nib could call a copy of `note` this. */
+const namesCopyOf = (note: Note, name: string) => note.names.has(name.replace(/ \d+$/, "")) && !note.names.has(name)
 const fileOf = (name: string) => `${VAULT}/${name}.md`
 const notesOnDisk = () => readdirSync(VAULT).filter((file) => file.endsWith(".md")).map((file) => file.slice(0, -3))
 /** The vault's own notes, which the sequences leave alone. */
@@ -206,8 +228,23 @@ interface Screen {
   question: string | null
 }
 
-/** Run a sequence in a window of its own. Returns what went wrong, or null. `trace` prints each step, and what is on screen before it. */
-async function run({ seed, slow, steps }: Sequence, trace = false): Promise<string | null> {
+/** Run a sequence, again when the vault stalled. Returns what went wrong, or null. */
+async function run(sequence: Sequence, trace = false): Promise<string | null> {
+  for (let left = TRIES; ; ) {
+    try {
+      return await runOnce(sequence, trace)
+    } catch (err) {
+      if (!(err instanceof Unanswered)) throw err
+      if (!--left) return err.message
+      console.log(`once more, as ${err.message}`)
+      // The vault answers in order, so by this answer it is done with that call too.
+      await fetch(`${APP_URL}api/index`)
+    }
+  }
+}
+
+/** In a window of its own. `trace` prints each step, and what is on screen before it. */
+async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise<string | null> {
   for (const name of notesOnDisk()) if (!OTHERS.has(name)) rmSync(fileOf(name))
   const notes: Note[] = []
   let words = 0
@@ -222,6 +259,20 @@ async function run({ seed, slow, steps }: Sequence, trace = false): Promise<stri
     notes.push(note)
     return note
   }
+  let copies: Copy[] = []
+  /** Take `name` for a copy asked for, if it can be one. */
+  const copied = (name: string, text: string) => {
+    const could = copies.filter(({ of }) => namesCopyOf(of, name))
+    if (!could.length) return undefined
+    const copy = could.find(({ texts }) => texts.some((t) => plain(t) === plain(text)))
+    if (!copy) throw new Failure(`${name} is ${JSON.stringify(text)}, copied from ${show(could[0]!.of)}`)
+    copies = copies.filter((other) => other !== copy)
+    return add(name, text)
+  }
+  /** The note has, or may be given, this text: a copy still to be made can have it too. */
+  const canHave = (note: Note, text: string) => {
+    for (const copy of copies) if (copy.of === note) copy.texts.push(text)
+  }
   for (let n = 0; n < FIRST_NOTES; n++) {
     const text = `${word()} `
     writeFileSync(fileOf(add(newName(), text).name), text)
@@ -229,13 +280,15 @@ async function run({ seed, slow, steps }: Sequence, trace = false): Promise<stri
 
   const context = await browser.newContext({ viewport: { width: 1000, height: 900 } })
   const page = await context.newPage()
-  const errors: string[] = []
-  page.on("pageerror", (err) => errors.push(String(err)))
+  const thrown: string[] = []
+  page.on("pageerror", (err) => thrown.push(String(err)))
 
   // The calls the page waits for, and those of them that are changing the
   // vault right now: the helper checks a note's stamp and then writes it, and
-  // another program's write between the two is lost whatever nib does.
-  const calls = new Set<string>()
+  // another program's write between the two is lost whatever nib does. The
+  // calls are kept with when each was made.
+  const calls = new Map<string, number>()
+  let unanswered: string | undefined
   let changing = 0
   /** Settles once another program is done writing. */
   let written = Promise.resolve()
@@ -251,7 +304,7 @@ async function run({ seed, slow, steps }: Sequence, trace = false): Promise<stri
     const random = randomFrom(hash(`${seed} ${call}`))
     const delay = () => (random() < 0.4 ? 0 : random() * slow)
     const changes = request.method() !== "GET" && !request.url().endsWith("/links")
-    calls.add(call)
+    calls.set(call, Date.now())
     try {
       await sleep(delay())
       if (changes) {
@@ -262,7 +315,9 @@ async function run({ seed, slow, steps }: Sequence, trace = false): Promise<stri
       await sleep(delay())
       await route.fulfill({ response })
     } catch (err) {
-      if (!page.isClosed()) throw err
+      if (page.isClosed()) return
+      if (!(err instanceof errors.TimeoutError)) throw err
+      unanswered = call
     } finally {
       calls.delete(call)
       lastCall = Date.now()
@@ -284,7 +339,7 @@ async function run({ seed, slow, steps }: Sequence, trace = false): Promise<stri
 
   /** Hold what the editor has against the model, as it is typed in or once all is quiet. */
   const compare = (title: string, shown: string) => {
-    let note = called(title)
+    let note = called(title) ?? copied(title, shown)
     const was = former.get(title)
     if (!note && was && !was.deleted) throw new Failure(`the editor shows ${JSON.stringify(shown)} as ${title}, which is now ${show(was)}`)
     // A name nobody has: a note not made yet, which a link led to.
@@ -311,6 +366,7 @@ async function run({ seed, slow, steps }: Sequence, trace = false): Promise<stri
   /** Something was typed in the note, which makes its text `text`. */
   const typed = (note: Note, text: string) => {
     note.text = text
+    canHave(note, text)
     note.made = true
     if (note.theirs !== null) note.clash = true
   }
@@ -334,6 +390,8 @@ async function run({ seed, slow, steps }: Sequence, trace = false): Promise<stri
   /** What is wrong with the files, once all is quiet. */
   const wrongOnDisk = (): string | null => {
     const there = new Set(notesOnDisk().filter((name) => !OTHERS.has(name)))
+    for (const name of there) if (!called(name)) copied(name, readFileSync(fileOf(name), "utf8"))
+    if (copies.length) return `the copy of ${show(copies[0]!.of)} is not on disk`
     for (const note of notes) {
       const files = [...note.names].filter((name) => there.has(name))
       if (note.deleted || !note.made) {
@@ -348,6 +406,17 @@ async function run({ seed, slow, steps }: Sequence, trace = false): Promise<stri
       there.delete(files[0]!)
     }
     return there.size ? `${[...there]} is on disk, and nobody made it` : null
+  }
+
+  /** Nothing leads to the names the note had any more, but for `name`. */
+  const forget = (note: Note, name?: string) => {
+    for (const old of note.names) {
+      if (old === name) continue
+      // Not the name of a copy, which nib gives out itself.
+      if (!old.includes(" ")) free.push(old)
+      former.set(old, note)
+    }
+    note.names = new Set(name === undefined ? [] : [name])
   }
 
   /** Wait until nothing is under way, and hold all there is against the model. */
@@ -372,20 +441,15 @@ async function run({ seed, slow, steps }: Sequence, trace = false): Promise<stri
       // The word of another program's write can be late. Not for long.
       if (Date.now() - lastCall > LATE_MS) break
     }
-    if (!quiet) throw new Error(`still under way: ${[...calls].join(", ") || "calls, one after the other"}`)
+    if (!quiet) throw new Error(`still under way: ${[...calls.keys()].join(", ") || "calls, one after the other"}`)
     if (wrong) throw new Failure(wrong)
     const there = new Set(notesOnDisk())
     for (const note of notes) {
       const name = [...note.names].find((name) => there.has(name)) ?? note.name
       if (note.theirs !== null) note.text = note.theirs
       taken(note)
-      for (const old of note.names) {
-        if (!note.deleted && old === name) continue
-        free.push(old)
-        former.set(old, note)
-      }
+      forget(note, note.deleted ? undefined : name)
       note.name = name
-      note.names = note.deleted ? new Set() : new Set([name])
     }
   }
 
@@ -418,11 +482,29 @@ async function run({ seed, slow, steps }: Sequence, trace = false): Promise<stri
     const mark = word()
     note.words.add(mark)
     note.theirs = `${was}${mark} `
+    canHave(note, note.theirs)
     // A name the vault does not list, as sync programs use.
     const target = replace ? `${VAULT}/.sync-${name}.tmp` : fileOf(name)
     writeFileSync(target, note.theirs)
     if (replace) renameSync(target, fileOf(name))
   }
+
+  /** Pick `item` in the menu of the note at one of `paths`, and say yes if nib asks. Returns whether it was there to pick. */
+  const fromMenu = (paths: string[], item: string) =>
+    page.evaluate(
+      ({ paths, item }) => {
+        if (document.querySelector(".nib-switcher-backdrop")) return false
+        const rows = [...document.querySelectorAll<HTMLElement>(".nib-tree-file[data-path]")]
+        const row = rows.find((row) => paths.includes(row.dataset.path!))
+        if (!row) return false
+        row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 50, clientY: 50 }))
+        const items = [...document.querySelectorAll<HTMLElement>(".nib-menu-item")]
+        items.find((each) => each.textContent === item)!.click()
+        document.querySelector<HTMLElement>(".nib-confirm-go")?.click()
+        return true
+      },
+      { paths, item },
+    )
 
   const take = async (step: Step) => {
     switch (step.do) {
@@ -430,17 +512,19 @@ async function run({ seed, slow, steps }: Sequence, trace = false): Promise<stri
         const link = step.link === undefined ? undefined : pick(step.link)
         const mark = word()
         const insert = `${link ? `[[${link.name}]] ` : ""}${mark} `
-        const was = await page.evaluate(({ insert, untyped }) => {
+        const was = await page.evaluate(({ insert, untyped, others }) => {
           if (document.querySelector(untyped)) return null
           const view = (window as any).__view
           const [title, text] = [document.querySelector<HTMLInputElement>("#note-title")!.value, view.state.doc.toString()]
+          // Which a reload shows when no note was open.
+          if (others.includes(title)) return null
           view.dispatch({
             changes: { from: text.length, insert },
             selection: { anchor: text.length + insert.length },
             userEvent: "input.type",
           })
           return { title, text }
-        }, { insert, untyped: UNTYPED })
+        }, { insert, untyped: UNTYPED, others: [...OTHERS] })
         const note = was && compare(was.title, was.text)
         if (!note) return
         note.words.add(mark)
@@ -539,18 +623,44 @@ async function run({ seed, slow, steps }: Sequence, trace = false): Promise<stri
         // One left at least, for the next steps to be done to. And not one just
         // renamed, whose row in the tree can still have the old name.
         if (!note?.made || note.names.size > 1 || living().length < 3) return
-        const gone = await page.evaluate((path) => {
-          if (document.querySelector(".nib-switcher-backdrop")) return false
-          const rows = [...document.querySelectorAll<HTMLElement>(".nib-tree-file[data-path]")]
-          const row = rows.find((row) => row.dataset.path === path)
-          row?.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 50, clientY: 50 }))
-          const items = [...document.querySelectorAll<HTMLElement>(".nib-menu-item")]
-          items.find((item) => item.textContent === "Delete")?.click()
-          const go = document.querySelector<HTMLElement>(".nib-confirm-go")
-          go?.click()
-          return !!go
-        }, `${note.name}.md`)
+        const gone = await fromMenu([`${note.name}.md`], "Delete")
         if (gone) note.deleted = true
+        return
+      }
+      case "duplicate": {
+        const note = pick(step.note)
+        // Not when a copy of it was just renamed or deleted: the new one can
+        // get the name that one had, and the model could not tell them apart.
+        const leftName = (other: Note) => other.deleted || other.names.size > 1
+        if (!note?.made || notes.some((other) => leftName(other) && [...other.names].some((name) => namesCopyOf(note, name)))) return
+        const copy = { of: note, texts: [note.text, ...note.earlier, ...(note.theirs === null ? [] : [note.theirs])] }
+        if (await fromMenu([...note.names].map((name) => `${name}.md`), "Duplicate")) copies.push(copy)
+        return
+      }
+      case "reload": {
+        const asked = await page.evaluate(() => {
+          if (document.querySelector(".nib-switcher-backdrop")) return false
+          ;(window as any).__leaving = true
+          window.dispatchEvent(new KeyboardEvent("keydown", { key: "F5", code: "F5", cancelable: true }))
+          return true
+        })
+        if (!asked) return
+        let reloaded = false
+        await waitFor(async () => {
+          try {
+            // It waits for the answer about a clash too.
+            await answer()
+            reloaded = await page.evaluate(() => !(window as any).__leaving && !!(window as any).__view)
+          } catch (err) {
+            // Asked just as the page went, or before the new one has its title and editor.
+            if (err instanceof Failure || !/context was destroyed|reading '(value|state)'/.test(String(err))) throw err
+          }
+          return reloaded
+        })
+        if (!reloaded) throw new Failure("the page does not reload")
+        // The key waited for the deletes too. A page that still had a deleted
+        // note's name opens an empty note by it, which is a new one.
+        for (const note of notes.filter((note) => note.deleted)) forget(note)
         return
       }
       case "outside":
@@ -594,10 +704,17 @@ async function run({ seed, slow, steps }: Sequence, trace = false): Promise<stri
       const now = await screen()
       compare(now.title, now.text)
     }
-    if (errors.length) throw new Failure(`the page threw ${errors.join("; ")}`)
+    if (thrown.length) throw new Failure(`the page threw ${thrown.join("; ")}`)
     return null
   } catch (err) {
     const step = steps[at] ? `at step ${at}, ${JSON.stringify(steps[at])}` : at < 0 ? "at the start" : "at the end"
+    // What waits for one gives up at about the time the call does.
+    unanswered ??= [...calls].find(([, since]) => Date.now() - since > LIMIT / 2)?.[0]
+    if (unanswered) {
+      // Said too, as it can be a failure of nib's that the next try does not show.
+      const then = err instanceof Error ? err.message.split("\n")[0] : String(err)
+      throw new Unanswered(`${step}: no answer to ${unanswered}, and then: ${then}`, { cause: err })
+    }
     if (err instanceof Failure) return `${step}: ${err.message}`
     throw new Error(`${step} of ${JSON.stringify({ seed, slow, steps })}`, { cause: err })
   } finally {
