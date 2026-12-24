@@ -3682,6 +3682,56 @@ async function moveBoth(app: Page) {
     await release("read_note")
     await nextTakesTyping("and the next one does once it shows")
 
+    // In the same task as the tab closes, before the hash change that shows the
+    // next note. One already read has its text held for its tab.
+    for (const read of [false, true]) {
+      await beside()
+      if (read) {
+        await app.locator(".nib-tab-label", { hasText: "a" }).click()
+        await inOther()
+        await app.locator(".nib-tab-label", { hasText: "b" }).click()
+        await until(async () => (await text()) === "two b")
+      }
+      await until(inNote)
+      const typedAt = await app.evaluate(async () => {
+        const doc = () => (window as any).__view.state.doc.toString() as string
+        const from = location.hash
+        let shown = false
+        window.addEventListener("hashchange", () => (shown = true), { once: true })
+        document.querySelector<HTMLElement>(".nib-tab.is-active .nib-tab-close")!.click()
+        for (let turns = 0; turns < 1000 && location.hash === from; turns++) await null
+        const closed = location.hash !== from
+        document.execCommand("insertText", false, "lost")
+        // The editor hears of it in a microtask.
+        for (let turns = 0; turns < 10; turns++) await null
+        return { closed, shown, text: doc() }
+      })
+      check(
+        typedAt.closed && !typedAt.shown && typedAt.text === "two b",
+        `nor does it right as its tab closes, with the next one ${read ? "read before" : "still to be read"}`,
+        JSON.stringify(typedAt),
+      )
+      await nextTakesTyping("and the next one takes it at once")
+    }
+
+    // The shell answers at once here, so the rename is done before the hash changes.
+    await beside()
+    await app.locator("#note-title").fill("c")
+    await close()
+    await until(() => app.evaluate(() => "c.md" in (window as any).__shell.vaults["/two"]))
+    await app.waitForTimeout(200)
+    const renamedTo = await app.evaluate(() => (window as any).__shell.vaults["/two"] as Record<string, string>)
+    check(
+      (await text()) === "two a" && !(await strip()).includes("c") && app.url().endsWith("#a.md"),
+      "a note closed while its name is being typed stays closed",
+      `${await text()}, ${await strip()}, ${app.url()}`,
+    )
+    check(
+      renamedTo["c.md"] === "two b" && !("b.md" in renamedTo),
+      "and gets that name",
+      JSON.stringify(renamedTo),
+    )
+
     await beside()
     await hold("list_index")
     await remove()

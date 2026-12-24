@@ -13,6 +13,12 @@ own.
   mine*, all that was in the note was replaced. Going back to a note just renamed
   shows it under its new name too.
 
+### Smaller changes
+
+- Typing right after closing a tab no longer goes into the text of the note just
+  closed, where it was saved nowhere. The editor takes no typing until the next
+  note shows, a moment later.
+
 ## 2026-12-22
 
 - On Fedora, Debian and Ubuntu, nib can be installed with `dnf` or `apt`, and is

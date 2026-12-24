@@ -1469,6 +1469,7 @@ async function closeTab(path: string) {
   if (index < 0) return
 
   if (path === openNotes.current) await saves.flush()
+  const inEditor = path === openNotes.loaded
   openNotes.close(path)
 
   if (path !== openNotes.current) {
@@ -1478,6 +1479,14 @@ async function closeTab(path: string) {
 
   // Land on the neighbour to the left, the way closing a tab usually does.
   const next = openNotes.tabs[Math.max(0, index - 1)] ?? defaultNote()
+  if (inEditor) {
+    // Now, not once the hash change shows the next note, a task later: what is
+    // typed in between would be no note's. Asked for first, as this takes the
+    // cursor out of the title too, and a rename that makes would otherwise
+    // take the note closed for the one showing, and bring it back.
+    openNotes.ask(next)
+    holdText()
+  }
   openNote(next)
 }
 

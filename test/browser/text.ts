@@ -76,6 +76,23 @@ const KEPT: { label: string; sequence: Sequence }[] = [
       ],
     },
   },
+  {
+    label: "nothing typed as a tab closes is taken and then lost",
+    sequence: {
+      // Typing on until well after the save that holds the tab open. On the
+      // code before the fix one time in four hits the moment after it closes;
+      // `editor` has the check that always does.
+      seed: 2,
+      slow: 60,
+      steps: [
+        { do: "open", note: 1, newTab: true },
+        { do: "settle" },
+        { do: "type" },
+        { do: "closeTab" },
+        ...Array.from({ length: 25 }, (): Step => ({ do: "type" })),
+      ],
+    },
+  },
 ]
 /** The seeds the check runs. The same ones each time, so that a change is what fails it, and chance as little as can be. */
 const SEEDS = [1, 2, 3, 4]
