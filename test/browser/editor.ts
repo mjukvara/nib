@@ -3732,6 +3732,53 @@ async function moveBoth(app: Page) {
       JSON.stringify(renamedTo),
     )
 
+    // Pressed with the mouse, which takes the cursor out of the title as the
+    // button goes down: the note is renamed, and the tabs drawn again, before it
+    // comes up. Or after that, when the rename is slow.
+    const tabOf = (name: string) => app.locator(".nib-tab", { has: app.locator(".nib-tab-label", { hasText: name }) })
+    const PRESS_MS = 150
+    for (const slow of [false, true]) {
+      await beside()
+      if (slow) await hold("rename_note")
+      await app.locator("#note-title").fill("c")
+      await tabOf("b").locator(".nib-tab-close").click({ delay: PRESS_MS })
+      if (slow) await release("rename_note")
+      const closed = await until(async () => (await text()) === "two a" && !/[bc]/.test((await strip()).join()))
+      // Past the end of the rename, which draws the tabs too.
+      await app.waitForTimeout(200)
+      const notes = await app.evaluate(() => (window as any).__shell.vaults["/two"] as Record<string, string>)
+      check(
+        closed && !/[bc]/.test((await strip()).join()) && app.url().endsWith("#a.md") && notes["c.md"] === "two b",
+        `a tab's close button closes it with its note's name just changed${slow ? ", and the rename slow" : ""}`,
+        `${await text()}, ${await strip()}, ${app.url()}, ${JSON.stringify(notes)}`,
+      )
+    }
+    await beside()
+    await app.locator("#note-title").fill("c")
+    await tabOf("a").locator(".nib-tab-label").click({ delay: PRESS_MS })
+    check(
+      (await inOther()) && (await strip()).join() === "a,c",
+      "and a click on another tab then opens that one",
+      `${await text()}, ${await strip()}`,
+    )
+
+    await beside()
+    await tabOf("a").click({ button: "right" })
+    await app.locator(".nib-menu-item", { hasText: "Pin tab" }).click()
+    const mark = app.locator(".nib-tab .nib-pin")
+    await mark.waitFor()
+    await app.locator("#note-title").fill("c")
+    const at = (await mark.boundingBox())!
+    await app.mouse.move(at.x + at.width / 2, at.y + at.height / 2)
+    await app.mouse.down()
+    await app.waitForTimeout(PRESS_MS)
+    await app.mouse.up()
+    check(
+      (await inOther()) && (await strip()).join() === "a,c",
+      "and so does a click on its pin mark",
+      `${await text()}, ${await strip()}`,
+    )
+
     await beside()
     await hold("list_index")
     await remove()

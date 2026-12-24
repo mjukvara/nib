@@ -26,6 +26,8 @@ own.
 - Duplicating a note while it is still being renamed copies its text. The copy
   could come out empty. A copy also no longer replaces a note that another
   program has just made under the name the copy would get.
+- A click on a tab, or on its close button, works right after changing the note's
+  name in the title. The click renamed the note and did nothing else.
 
 ## 2026-12-22
 

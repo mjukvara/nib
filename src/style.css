@@ -1080,6 +1080,8 @@ body.nib-with-sidebar #tabs { left: var(--sidebar-width); padding-left: 0.35rem;
   vertical-align: -1px;
   margin-right: 0.3em;
   color: var(--accent);
+  /* Drawn anew with its tab, which would lose the click of a press on it. */
+  pointer-events: none;
 }
 @media (pointer: coarse) {
   .nib-tab-close {

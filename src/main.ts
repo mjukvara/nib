@@ -68,7 +68,7 @@ import { Saves } from "./saves"
 import { tagSyntax, taggedWith } from "./tags"
 import { OpenNotes } from "./openNotes"
 import { mountOverview, PREVIEW_CHARS } from "./overview"
-import { mountTabs, openTabs, pinnedTabs, showTabs } from "./tabs"
+import { mountTabs, openTabs, pinnedTabs, showTabs, tabRenamed } from "./tabs"
 import { mountPath, pathMargin, showModified, showPath } from "./path"
 import { cycleHeading, toggleList, toggleTask } from "./prefix"
 import { keyBarMargin, keyBarSpace, mountKeyBar, showHistory, showKeyBar } from "./keybar"
@@ -413,6 +413,7 @@ function followRename(from: string, to: string) {
   saves.moved(from, to)
   const [wasCurrent, wasLoaded] = [openNotes.current, openNotes.loaded]
   openNotes.moved(from, to)
+  tabRenamed(from, to)
 
   titleMoved(from, to, titleOf(to))
   if (from === wasCurrent) {
@@ -1490,10 +1491,14 @@ function cycleTab(step: number) {
 }
 
 async function closeTab(path: string) {
+  if (path === openNotes.current) {
+    await saves.flush()
+    // Pressing the tab's close button takes the cursor out of the title, and
+    // the rename that makes is done by now.
+    path = vault.nameNow(path)
+  }
   const index = openNotes.tabs.indexOf(path)
   if (index < 0) return
-
-  if (path === openNotes.current) await saves.flush()
   const inEditor = path === openNotes.loaded
   openNotes.close(path)
 

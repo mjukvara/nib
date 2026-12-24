@@ -26,6 +26,12 @@ let options: Options | null = null
 let open: string[] = []
 let active = ""
 let pinned: string[] = []
+/**
+ * The tabs drawn, by note. Kept from one drawing to the next, as a click is
+ * lost when what was pressed is not there any more on release, and pressing a
+ * tab can itself rename a note, by taking the cursor out of the title.
+ */
+const drawn = new Map<string, HTMLElement>()
 
 /** How far a press travels before it is a drag rather than a click. */
 const DRAG_SLOP = 4
@@ -42,7 +48,6 @@ const HOLD_MS = 300
 
 interface Drag {
   /** The tab being moved, and where it started in the strip. */
-  path: string
   tab: HTMLElement
   from: number
   pointer: number
@@ -91,6 +96,15 @@ export function showTabs(paths: string[], current: string, pins: string[]) {
   writeStored(vaultKey("tabs"), paths)
   writeStored(vaultKey("pinned"), pinned)
   render()
+}
+
+/** The note is called `to` now, and its tab stays the one it was. */
+export function tabRenamed(from: string, to: string) {
+  const tab = drawn.get(from)
+  if (!tab) return
+  drawn.delete(from)
+  drawn.set(to, tab)
+  tab.dataset.path = to
 }
 
 /** Where a tab dropped at `x` would land, against the strip as it was. */
@@ -174,22 +188,22 @@ function moveDrag(x: number) {
   host.insertBefore(drag.marker, after)
 }
 
-function beginDrag(event: PointerEvent, tab: HTMLElement, path: string) {
+function beginDrag(event: PointerEvent, tab: HTMLElement) {
   // The close button is not a handle, and neither is any other button.
   if (event.button !== 0) return
   if ((event.target as HTMLElement).closest(".nib-tab-close")) return
 
   endDrag(false)
+  const from = open.indexOf(pathOf(tab))
   drag = {
-    path,
     tab,
-    from: open.indexOf(path),
+    from,
     pointer: event.pointerId,
     startX: event.clientX,
     hold: null,
     armed: false,
     rects: [],
-    target: open.indexOf(path),
+    target: from,
     marker: null,
     stopScroll: null,
   }
@@ -213,6 +227,73 @@ function dragTo(event: PointerEvent) {
   }
 }
 
+const pathOf = (tab: HTMLElement) => tab.dataset.path ?? ""
+
+/** A tab for a note, whose name can change while it is there. */
+function makeTab(path: string): HTMLElement {
+  const tab = document.createElement("div")
+  tab.className = "nib-tab"
+  tab.dataset.path = path
+  tab.addEventListener("contextmenu", (event) => {
+    event.preventDefault()
+    event.stopPropagation()
+    options?.onMenu(pathOf(tab), event.clientX, event.clientY)
+  })
+  // Middle click closes, as it does on a tab anywhere else -- on the
+  // whole tab, its `×` included, not only on the name. The paste of the
+  // primary selection it would otherwise make into the note underneath
+  // is refused in `middle.ts`.
+  tab.addEventListener("auxclick", (event) => {
+    if (event.button !== 1) return
+    event.preventDefault()
+    options?.onClose(pathOf(tab))
+  })
+  tab.addEventListener("pointerdown", (event) => beginDrag(event, tab))
+  tab.addEventListener("pointermove", dragTo)
+  tab.addEventListener("pointerup", () => endDrag(true))
+  // A drag the system takes away -- a phone call, a window losing the
+  // pointer -- leaves the tabs where they were rather than half moved.
+  tab.addEventListener("pointercancel", () => endDrag(false))
+
+  const label = document.createElement("button")
+  label.type = "button"
+  label.className = "nib-tab-label"
+  label.addEventListener("click", () => {
+    if (dragged) return
+    options?.onSelect(pathOf(tab))
+  })
+
+  const close = document.createElement("button")
+  close.type = "button"
+  close.className = "nib-tab-close"
+  close.textContent = "×"
+  close.addEventListener("click", (event) => {
+    event.stopPropagation()
+    options?.onClose(pathOf(tab))
+  })
+
+  tab.append(label, close)
+  return tab
+}
+
+/** The note's tab, the one drawn before if there is one, as it should look now. */
+function tabFor(path: string): HTMLElement {
+  const tab = drawn.get(path) ?? makeTab(path)
+  const isPinned = pinned.includes(path)
+  tab.classList.toggle("is-active", path === active)
+  tab.classList.toggle("is-pinned", isPinned)
+
+  const label = tab.querySelector<HTMLElement>(".nib-tab-label")!
+  label.textContent = titleOf(path)
+  if (isPinned) label.prepend(pinMark())
+  label.title = isPinned ? `${path} (pinned)` : path
+
+  const close = tab.querySelector<HTMLElement>(".nib-tab-close")!
+  close.title = `Close ${titleOf(path)}`
+  close.setAttribute("aria-label", close.title)
+  return tab
+}
+
 function render() {
   const host = document.querySelector<HTMLElement>("#tabs")
   if (!host || !options) return
@@ -228,63 +309,19 @@ function render() {
   const showing = open.length > 1
   document.body.classList.toggle("nib-with-tabs", showing)
   host.hidden = !showing
-  if (!showing) {
-    host.replaceChildren()
-    return
+
+  const tabs = showing ? open.map(tabFor) : []
+  const before = [...host.querySelectorAll<HTMLElement>(".nib-tab")]
+  // Left in place when they are the same ones: taking a tab out, if only to
+  // put it back, loses the click of a press on it too.
+  if (tabs.length !== before.length || tabs.some((tab, at) => tab !== before[at])) {
+    // The places a drag goes by are not where the tabs are any more.
+    endDrag(false)
+    host.replaceChildren(...tabs)
+    drawn.clear()
+    for (const tab of tabs) drawn.set(pathOf(tab), tab)
   }
-
-  host.replaceChildren(
-    ...open.map((path) => {
-      const tab = document.createElement("div")
-      tab.className = `nib-tab${path === active ? " is-active" : ""}`
-      tab.classList.toggle("is-pinned", pinned.includes(path))
-      tab.addEventListener("contextmenu", (event) => {
-        event.preventDefault()
-        event.stopPropagation()
-        options?.onMenu(path, event.clientX, event.clientY)
-      })
-      // Middle click closes, as it does on a tab anywhere else -- on the
-      // whole tab, its `×` included, not only on the name. The paste of the
-      // primary selection it would otherwise make into the note underneath
-      // is refused in `middle.ts`.
-      tab.addEventListener("auxclick", (event) => {
-        if (event.button !== 1) return
-        event.preventDefault()
-        options?.onClose(path)
-      })
-      tab.addEventListener("pointerdown", (event) => beginDrag(event, tab, path))
-      tab.addEventListener("pointermove", dragTo)
-      tab.addEventListener("pointerup", () => endDrag(true))
-      // A drag the system takes away -- a phone call, a window losing the
-      // pointer -- leaves the tabs where they were rather than half moved.
-      tab.addEventListener("pointercancel", () => endDrag(false))
-
-      const label = document.createElement("button")
-      label.type = "button"
-      label.className = "nib-tab-label"
-      label.textContent = titleOf(path)
-      if (pinned.includes(path)) label.prepend(pinMark())
-      label.title = pinned.includes(path) ? `${path} (pinned)` : path
-      label.addEventListener("click", () => {
-        if (dragged) return
-        options?.onSelect(path)
-      })
-
-      const close = document.createElement("button")
-      close.type = "button"
-      close.className = "nib-tab-close"
-      close.textContent = "×"
-      close.title = `Close ${titleOf(path)}`
-      close.setAttribute("aria-label", close.title)
-      close.addEventListener("click", (event) => {
-        event.stopPropagation()
-        options?.onClose(path)
-      })
-
-      tab.append(label, close)
-      return tab
-    }),
-  )
+  if (!showing) return
 
   host.querySelector(".nib-tab.is-active")?.scrollIntoView({ block: "nearest", inline: "nearest" })
 }
