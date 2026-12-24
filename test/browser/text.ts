@@ -60,6 +60,22 @@ const KEPT: { label: string; sequence: Sequence }[] = [
     label: "what is typed while a note is renamed is saved under the new name",
     sequence: { seed: 1, slow: 600, steps: [{ do: "rename" }, { do: "type" }] },
   },
+  {
+    label: "a note opened by its old name while it is renamed shows its text",
+    sequence: {
+      // The rename is answered late, and both notes are read at once.
+      seed: 2331,
+      slow: 600,
+      steps: [
+        { do: "rename" },
+        { do: "open", note: 1 },
+        { do: "wait", ms: 100 },
+        { do: "open", note: 0 },
+        { do: "wait", ms: 100 },
+        { do: "type" },
+      ],
+    },
+  },
 ]
 /** The seeds the check runs. The same ones each time, so that a change is what fails it, and chance as little as can be. */
 const SEEDS = [1, 2, 3, 4]

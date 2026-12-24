@@ -1459,6 +1459,172 @@ try {
   )
   await openNamed("six")
   check(await editorFocused(), "and gives it up to a note opened from there")
+
+  // Opened again by its old name while its rename is under way: its file has
+  // moved, and nib has not heard so yet.
+  let answerHeld = () => {}
+  const answered = new Promise<void>((resolve) => (answerHeld = resolve))
+  const holdAnswer = async (route: Route) => {
+    const response = await route.fetch()
+    await answered
+    await route.fulfill({ response })
+  }
+  /** Go to a note, and wait until nib has what the vault says of it. */
+  const readNamed = async (name: string) => {
+    const read = page.waitForResponse(
+      (answer) => new URL(answer.url()).searchParams.get("path") === `${NAMED}/${name}.md`,
+      { timeout: 5000 },
+    )
+    await goToNote(`${NAMED}/${name}`)
+    await (await read).finished()
+    await frames()
+  }
+  await page.route("**/api/rename", holdAnswer)
+  try {
+    await titleField.fill("seven")
+    await page.keyboard.press("Enter")
+    await until(() => existsSync(`${namedDir}/seven.md`))
+    await goToNote(NEXT[0])
+    await until(async () => (await docNow()) === "next\n")
+    await readNamed("six")
+    check((await docNow()) === "next\n", "a note opened while it is being renamed does not show empty", await docNow())
+    answerHeld()
+    await until(async () => (await titleField.inputValue()) === "seven")
+    await settled()
+    check(
+      (await docNow()) === "named\n" && (await hashNow()) === `${NAMED}/seven.md` && namedFiles() === onlyNamed("seven"),
+      "and shows its text, under its new name, once it is renamed",
+      JSON.stringify([await docNow(), await hashNow(), namedFiles()]),
+    )
+  } finally {
+    answerHeld()
+    await page.unroute("**/api/rename", holdAnswer)
+  }
+
+  // Gone back to by an entry with its old name, while the links to it are looked for.
+  await goToNote(NEXT[0])
+  await until(async () => (await docNow()) === "next\n")
+  await openNamed("seven")
+  let linksHeld = () => {}
+  const linksGoOn = new Promise<void>((resolve) => (linksHeld = resolve))
+  const holdLinks = async (route: Route) => {
+    await linksGoOn
+    await route.continue()
+  }
+  await page.route("**/api/links", holdLinks)
+  try {
+    await titleField.fill("eight")
+    await page.keyboard.press("Enter")
+    await until(async () => (await hashNow()) === `${NAMED}/eight.md`)
+    await page.evaluate(
+      () =>
+        new Promise((arrived) => {
+          window.addEventListener("hashchange", arrived, { once: true })
+          window.history.go(-2)
+        }).then(() => {}),
+    )
+    await frames()
+    check(
+      (await docNow()) === "named\n" &&
+        (await titleField.inputValue()) === "eight" &&
+        (await hashNow()) === `${NAMED}/eight.md`,
+      "going back to a note just renamed shows it under its new name",
+      JSON.stringify([await docNow(), await titleField.inputValue(), await hashNow()]),
+    )
+  } finally {
+    linksHeld()
+    await page.unroute("**/api/links", holdLinks)
+  }
+  await settled()
+
+  // And when the rename fails, as another program deleted the note.
+  await openNamed("eight")
+  let refusalHeld = () => {}
+  const refused = new Promise<void>((resolve) => (refusalHeld = resolve))
+  const holdRefusal = async (route: Route) => {
+    await refused
+    await route.continue()
+  }
+  await page.route("**/api/rename", holdRefusal)
+  try {
+    const asked = page.waitForRequest("**/api/rename", { timeout: 5000 })
+    await titleField.fill("nine")
+    await page.keyboard.press("Enter")
+    await asked
+    rmSync(`${namedDir}/eight.md`)
+    await goToNote(NEXT[0])
+    await until(async () => (await docNow()) === "next\n")
+    await readNamed("eight")
+    refusalHeld()
+    await until(async () => (await titleField.inputValue()) === "eight")
+    check(
+      (await docNow()) === "" && (await titleField.inputValue()) === "eight",
+      "a note that is gone, and so could not be renamed, opens as a new one",
+      JSON.stringify([await docNow(), await titleField.inputValue()]),
+    )
+    await frames()
+    check(
+      (await page.locator("#status").getAttribute("data-state")) === "error",
+      "and the status line still says why",
+      (await textOf("#status")) ?? "",
+    )
+  } finally {
+    refusalHeld()
+    await page.unroute("**/api/rename", holdRefusal)
+  }
+
+  // Opened during its rename by a search hit that was found by its old name.
+  const FOUND = "first\nsecond\nquagga\n"
+  writeFileSync(`${namedDir}/ten.md`, FOUND)
+  await goToNote(`${NAMED}/ten`)
+  await until(async () => (await docNow()) === FOUND)
+  await settled()
+  let moveHeld = () => {}
+  const moveGoesOn = new Promise<void>((resolve) => (moveHeld = resolve))
+  let movedHeld = () => {}
+  const movedHeard = new Promise<void>((resolve) => (movedHeld = resolve))
+  const holdMove = async (route: Route) => {
+    await moveGoesOn
+    const response = await route.fetch()
+    await movedHeard
+    await route.fulfill({ response })
+  }
+  await page.route("**/api/rename", holdMove)
+  try {
+    const asked = page.waitForRequest("**/api/rename", { timeout: 5000 })
+    await titleField.fill("eleven")
+    await page.keyboard.press("Enter")
+    await asked
+    await goToNote(NEXT[0])
+    await until(async () => (await docNow()) === "next\n")
+    await page.keyboard.press("Control+Shift+f")
+    await until(() => page.evaluate(() => !!document.activeElement?.closest(".nib-search")))
+    await page.keyboard.type("quagga")
+    await until(async () => (await textOf(".nib-search-line mark")) === "quagga")
+    moveHeld()
+    await until(() => existsSync(`${namedDir}/eleven.md`))
+    const read = page.waitForResponse(
+      (answer) => new URL(answer.url()).searchParams.get("path") === `${NAMED}/ten.md`,
+      { timeout: 5000 },
+    )
+    await page.keyboard.press("Enter")
+    await (await read).finished()
+    await frames()
+    check((await docNow()) === "next\n", "nor does one opened by a search hit", await docNow())
+    movedHeld()
+    await until(async () => (await titleField.inputValue()) === "eleven")
+    await frames()
+    check(
+      (await docNow()) === FOUND && (await caretLine()).number === 3,
+      "and once it is renamed, it opens at the hit's line",
+      JSON.stringify([await docNow(), await caretLine()]),
+    )
+  } finally {
+    moveHeld()
+    movedHeld()
+    await page.unroute("**/api/rename", holdMove)
+  }
+  await settled()
 } finally {
   nextRead.release()
   if (await filterInput.isVisible()) {

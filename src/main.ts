@@ -362,6 +362,7 @@ async function moveNote(from: string, to: string): Promise<boolean> {
   const notes = vault.notes
 
   let updated: Repointed
+  let failed = ""
   vault.moving([from])
   try {
     updated = await changing(async () => {
@@ -376,10 +377,11 @@ async function moveNote(from: string, to: string): Promise<boolean> {
       return repointLinks(notes, from, to)
     })
   } catch (err) {
-    status(String(err), "error")
+    failed = String(err)
+    status(failed, "error")
     return false
   } finally {
-    vault.moveDone([[from, to]])
+    void movesOver([[from, to]], failed)
   }
 
   sayMoved(to, updated)
@@ -410,7 +412,40 @@ function followRename(from: string, to: string) {
   // The text of a note that was open as `to` without existing is no note's.
   if (wasLoaded === to) holdText()
   // Still being read, under the name it no longer has, or as it was before.
-  if (openNotes.current === to && (openNotes.loaded !== to || wasCurrent === to)) void showNote(to)
+  if (openNotes.current === to && (openNotes.loaded !== to || wasCurrent === to)) void showLeft(to)
+}
+
+/**
+ * The note `displayNote` did not show, as it was being moved: its turn, and
+ * the line it was opened at and whether to be written in.
+ */
+let leftToMove: { turn: number; line: number | null; write: boolean } | null = null
+
+/** Whether the note asked for last was left to a move, and nothing has shown it since. */
+const isLeft = () => leftToMove?.turn === openNotes.turn
+
+/** Show a note, and if it was left to a move, as it was first asked for. */
+function showLeft(path: string): Promise<void> {
+  if (leftToMove && isLeft()) {
+    pendingLine ??= leftToMove.line
+    pendingWrite ||= leftToMove.write
+  }
+  return showNote(path)
+}
+
+/**
+ * The moves were made, with the links updated, or `failed`, which says why. A
+ * note still left to one of them was not moved, and is shown as what there is
+ * of it. Its name would then cover what failed, so that is said again.
+ */
+async function movesOver(moves: [from: string, to: string][], failed: string) {
+  vault.moveDone(moves)
+  const path = openNotes.current
+  if (!isLeft() || !moves.some(([from]) => from === path)) return
+  const root = vaultRoot
+  await showLeft(path)
+  // If it could not be read either, the status line says that.
+  if (failed && openNotes.loaded === path && vaultRoot === root) status(failed, "error")
 }
 
 /** How updating the links to what was moved went. */
@@ -668,6 +703,13 @@ async function displayNote(path: string) {
     try {
       const note = await loadNote(path)
       if (turn !== openNotes.turn) return
+      // Not gone, but moved on disk before nib has heard so. Shown empty, what
+      // is typed there could write over all of it. `followRename` shows it by
+      // its new name, or `movesOver` as it is if the move fails.
+      if (note.text === null && vault.isMoving(path)) {
+        leftToMove = { turn, line: hitLine, write: opened }
+        return
+      }
       doc = note.text
       saves.seen(path, note.stamp)
     } catch (err) {
@@ -1138,6 +1180,7 @@ async function moveFolder(path: string, to: string) {
   const held = notes.filter((note) => note.startsWith(`${path}/`))
   const moves = held.map((note): [string, string] => [note, to + note.slice(path.length)])
   let updated: Repointed | null
+  let failed = ""
   vault.moving(held)
   try {
     updated = await changing(async () => {
@@ -1157,14 +1200,16 @@ async function moveFolder(path: string, to: string) {
       return repointFolderLinks(notes, new Set(held), path, to)
     })
     if (updated === null) {
-      status(`there is already a folder called ${to}`, "error")
+      failed = `there is already a folder called ${to}`
+      status(failed, "error")
       return
     }
   } catch (err) {
-    status(String(err), "error")
+    failed = String(err)
+    status(failed, "error")
     return
   } finally {
-    vault.moveDone(moves)
+    void movesOver(moves, failed)
   }
 
   folderRenamed(path, to)
@@ -2208,7 +2253,10 @@ async function main() {
     if (!inThisVault()) return
     // Empty means going back to an entry from before the app named the one
     // it started on, which is the same question as starting up again.
-    const path = noteFromHash() || startupNote()
+    const named = noteFromHash()
+    const path = vault.nameNow(named || startupNote())
+    // By an entry from before the note was renamed, or asked for just before.
+    if (named && path !== named) renameEntry(path)
     openNotes.place(path, false)
     void showNote(path)
   })

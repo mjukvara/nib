@@ -6,6 +6,13 @@ describes what is on that branch, and a change dropped from it takes its
 line along. Small changes come last in their day, under a heading of their
 own.
 
+## 2026-12-24
+
+- A note opened again while it is still being renamed or moved shows its text. On
+  a slow disk it could show empty, and if you typed there and answered *Keep
+  mine*, all that was in the note was replaced. Going back to a note just renamed
+  shows it under its new name too.
+
 ## 2026-12-22
 
 - On Fedora, Debian and Ubuntu, nib can be installed with `dnf` or `apt`, and is
