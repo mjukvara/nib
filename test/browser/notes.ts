@@ -1252,6 +1252,64 @@ try {
   if (existsSync(raceNudge)) unlinkSync(raceNudge)
 }
 
+// A note another program writes to while it is on its way was shown as it had
+// been read, from before the write, until something else changed it. The same
+// for one that did not exist when it was read, shown empty. Written to once
+// more while it is read again, it has to show that too: with both reads under
+// way at once, the later one's answer was dropped.
+const STALE = "browser-check-stale"
+const staleFile = `${VAULT}/${STALE}.md`
+const staleBeside = `${VAULT}/${STALE}-beside.md`
+let staleRead = { start: Promise.resolve(false), release: () => {} }
+let staleAgain = staleRead
+let staleLast = staleRead
+try {
+  for (const [what, before] of [
+    ["a note written to by another program while it is read", "as it was\n"],
+    ["a note made by another program while it is opened", null],
+  ] as const) {
+    if (before !== null) {
+      writeFileSync(staleFile, before)
+      await page.locator(".nib-tree-file", { hasText: STALE }).first().waitFor({ timeout: 10000 })
+    }
+    staleRead = holdNextRead(STALE)
+    await page.evaluate((note) => (location.hash = encodeURIComponent(note)), `${STALE}.md`)
+    check(await staleRead.start, `${what} is on its way`)
+    writeFileSync(staleFile, "written meanwhile\n")
+    // A note new to the tree shows there only once the reports before it, the
+    // write's among them, are dealt with.
+    writeFileSync(staleBeside, "beside\n")
+    await page.locator(".nib-tree-file", { hasText: `${STALE}-beside` }).waitFor({ timeout: 10000 })
+    staleAgain = holdNextRead(STALE)
+    staleRead.release()
+    check(await staleAgain.start, `${what} is read again`)
+    staleLast = holdNextRead(STALE)
+    writeFileSync(staleFile, "written once more\n")
+    // Time for a read of that to begin beside the one held, which it should not.
+    await Promise.race([staleLast.start, page.waitForTimeout(1500)])
+    staleAgain.release()
+    check(
+      await until(async () => (await docNow()) === "written meanwhile\n"),
+      `${what} shows what was written`,
+      JSON.stringify(await docNow()),
+    )
+    staleLast.release()
+    check(
+      await until(async () => (await docNow()) === "written once more\n"),
+      `${what} shows what was written while it was read again`,
+      JSON.stringify(await docNow()),
+    )
+    await page.evaluate(() => (location.hash = "TODO.md"))
+    await until(async () => (await page.evaluate(() => location.hash)) === "#TODO.md" && (await docNow()) !== "written once more\n")
+    await settled()
+    for (const file of [staleFile, staleBeside]) unlinkSync(file)
+    await page.locator(".nib-tree-file", { hasText: STALE }).first().waitFor({ state: "detached", timeout: 10000 })
+  }
+} finally {
+  for (const read of [staleRead, staleAgain, staleLast]) read.release()
+  for (const file of [staleFile, staleBeside]) if (existsSync(file)) unlinkSync(file)
+}
+
 // A question asked, or search opened, while a note is still on its way keeps
 // the keyboard when the note arrives. The note took it, and the name being
 // typed went into its text.

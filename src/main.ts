@@ -680,6 +680,13 @@ function shown(path: string): Promise<void> {
 /** The note asked for last, shown by now or not. */
 let asked = ""
 
+/**
+ * The note `displayNote` is reading, and whether it was reported changed since
+ * the read began. The read can then have its text from before the change, and
+ * the sweep for that report passes over a note whose text is not here yet.
+ */
+let reading: { note: string; changed: boolean } | null = null
+
 async function showNote(path: string) {
   asked = path
   const showing = displayNote(path)
@@ -706,6 +713,8 @@ async function displayNote(path: string) {
   const before = wentBeside
   let held: EditorState | undefined
   let doc: string | null = null
+  // Stays null for a note that is held, which is not read.
+  let read: typeof reading = null
   // What was typed in the note before is written behind this, not waited
   // for: it stays that note's in `saves` until its write starts, also when
   // it is typed while this one is read.
@@ -724,6 +733,7 @@ async function displayNote(path: string) {
       // Another note was asked for meanwhile, and that is the one to show.
       if (turn !== openNotes.turn) return
     }
+    reading = read = { note: path, changed: false }
     try {
       const note = await loadNote(path)
       if (turn !== openNotes.turn) return
@@ -811,6 +821,12 @@ async function displayNote(path: string) {
   // that is a walk of the vault and a read of every note, seconds for a tab
   // switch. What they hold is kept current by the watcher, which reports
   // every change to the vault, this window's saves among them.
+
+  // Not read again before it is shown: while a sync goes on, reports can keep
+  // coming, and the note would not show until it is done. Asked for as a
+  // report would, so that it takes its turn: of two reads of the note at once,
+  // the one that ends last is dropped, and can be the one with the newer text.
+  if (read?.changed) void vaultChanged([path])
 }
 
 async function showSwitcher() {
@@ -1835,6 +1851,7 @@ let unswept: Set<string> | "all" | null = null
  * is what makes a note or a folder added elsewhere appear.
  */
 async function vaultChanged(notes: string[] | null) {
+  if (reading && (!notes || notes.includes(reading.note))) reading.changed = true
   unswept = notes && unswept !== "all" ? new Set([...(unswept ?? []), ...notes]) : "all"
   if (sweeping) return
   sweeping = true

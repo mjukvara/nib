@@ -29,6 +29,9 @@ own.
   program has just made under the name the copy would get.
 - A click on a tab, or on its close button, works right after changing the note's
   name in the title. The click renamed the note and did nothing else.
+- A note that another program writes to just as you open it shows what was
+  written. It could show the text from before, and typing there then asked whose
+  text to keep.
 
 ## 2026-12-22
 

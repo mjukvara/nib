@@ -122,6 +122,26 @@ const KEPT: { label: string; sequence: Sequence }[] = [
       ],
     },
   },
+  {
+    // On the code before the fix this fails about one time in 25; `notes` has
+    // the check that always does.
+    label: "a note another program writes to while it is read shows what was written",
+    sequence: {
+      seed: 4,
+      slow: 1500,
+      steps: [
+        { do: "open", note: 2, newTab: true },
+        { do: "undo" },
+        { do: "back" },
+        { do: "type" },
+        { do: "rename" },
+        { do: "open", note: 7 },
+        { do: "forward" },
+        { do: "outside", notes: [4, 7] },
+        { do: "settle" },
+      ],
+    },
+  },
 ]
 /**
  * The seeds the check runs. The same ones each time, so that a change is what
