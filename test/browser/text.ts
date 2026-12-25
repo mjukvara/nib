@@ -168,6 +168,15 @@ const KEPT: { label: string; sequence: Sequence }[] = [
       ],
     },
   },
+  {
+    // Here too it was the model: it forgot the name that the copy's comes from.
+    label: "the copy of a note deleted right after is there after a reload",
+    sequence: {
+      seed: 1,
+      slow: 0,
+      steps: [{ do: "duplicate", note: 1 }, { do: "delete", note: 1 }, { do: "reload" }, { do: "settle" }],
+    },
+  },
 ]
 /**
  * The seeds the check runs. The same ones each time, so that a change is what
@@ -209,6 +218,8 @@ interface Note {
 /** A copy that was asked for and has not been seen yet. */
 interface Copy {
   of: Note
+  /** The note's names, which the copy's comes from, kept here for when the note is deleted and they are forgotten. */
+  names: Set<string>
   /** What its text can be: what the note had when it was asked for, or was given since. */
   texts: string[]
 }
@@ -260,8 +271,8 @@ function sequenceFrom(seed: number): Sequence {
 /** Links are followed by a rename, sooner or later, so where they lead is left out of what is compared. */
 const plain = (text: string) => text.replace(/\[\[[^\]]*\]\]/g, "[[]]")
 const wordsOf = (text: string) => plain(text).split(/\s+/).filter(Boolean)
-/** Whether nib could call a copy of `note` this. */
-const namesCopyOf = (note: Note, name: string) => note.names.has(name.replace(/ \d+$/, "")) && !note.names.has(name)
+/** Whether nib could call a copy of the note with these names this. */
+const namesCopyOf = (names: Set<string>, name: string) => names.has(name.replace(/ \d+$/, "")) && !names.has(name)
 const fileOf = (name: string) => `${VAULT}/${name}.md`
 const notesOnDisk = () => readdirSync(VAULT).filter((file) => file.endsWith(".md")).map((file) => file.slice(0, -3))
 /** The vault's own notes, which the sequences leave alone. */
@@ -310,7 +321,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
   let copies: Copy[] = []
   /** Take `name` for a copy asked for, if it can be one. */
   const copied = (name: string, text: string) => {
-    const could = copies.filter(({ of }) => namesCopyOf(of, name))
+    const could = copies.filter(({ names }) => namesCopyOf(names, name))
     if (!could.length) return undefined
     const copy = could.find(({ texts }) => texts.some((t) => plain(t) === plain(text)))
     if (!copy) throw new Failure(`${name} is ${JSON.stringify(text)}, copied from ${show(could[0]!.of)}`)
@@ -714,8 +725,8 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
         // Not when a copy of it was just renamed or deleted: the new one can
         // get the name that one had, and the model could not tell them apart.
         const leftName = (other: Note) => other.deleted || other.names.size > 1
-        if (!note?.made || notes.some((other) => leftName(other) && [...other.names].some((name) => namesCopyOf(note, name)))) return
-        const copy = { of: note, texts: [note.text, ...note.earlier, ...(note.theirs === null ? [] : [note.theirs])] }
+        if (!note?.made || notes.some((other) => leftName(other) && [...other.names].some((name) => namesCopyOf(note.names, name)))) return
+        const copy = { of: note, names: note.names, texts: [note.text, ...note.earlier, ...(note.theirs === null ? [] : [note.theirs])] }
         if (await fromMenu([...note.names].map((name) => `${name}.md`), "Duplicate")) copies.push(copy)
         return
       }
