@@ -1829,6 +1829,162 @@ try {
     await page.unroute("**/api/rename", holdBoth)
   }
 
+  // Renamed while the menu is open, and the vault read again since, so that
+  // nothing goes by the old name any more.
+  const renamedUnderMenu = async (from: string, to: string) => {
+    await goToNote(`${NAMED}/${from}`)
+    await until(async () => (await titleField.inputValue()) === from)
+    await settled()
+    const goOn = Promise.withResolvers<void>()
+    const hold = async (route: Route) => {
+      await goOn.promise
+      await route.continue()
+    }
+    await page.route("**/api/rename", hold)
+    try {
+      const asked = page.waitForRequest("**/api/rename", { timeout: 5000 })
+      await titleField.fill(to)
+      await page.keyboard.press("Enter")
+      await asked
+      await menuOf(from)
+      goOn.resolve()
+      await page.locator(`.nib-tree-file[data-path="${NAMED}/${to}.md"]`).waitFor()
+      await settled()
+    } finally {
+      goOn.resolve()
+      await page.unroute("**/api/rename", hold)
+    }
+  }
+  await renamedUnderMenu("twelve 2", "thirteen")
+  await duplicate()
+  await until(async () => (await titleField.inputValue()) === "thirteen 2")
+  await settled()
+  check(
+    inNamed() === "thirteen 2.md,thirteen.md,twelve.md" && (await docNow()) === FOUND,
+    "a note renamed while its menu was open is duplicated by its new name",
+    JSON.stringify([inNamed(), await textOf("#status")]),
+  )
+  await renamedUnderMenu("thirteen 2", "fourteen")
+  await page.locator(".nib-menu-item", { hasText: "Delete" }).click()
+  await page.locator(".nib-confirm-go").click()
+  await until(async () => !existsSync(`${namedDir}/fourteen.md`))
+  await settled()
+  check(
+    inNamed() === "thirteen.md,twelve.md",
+    "and deleted by it",
+    JSON.stringify([inNamed(), await textOf("#status")]),
+  )
+
+  // Something picked in its menu, and answered, before the rename goes on.
+  const pickedWhileRenaming = async (from: string, to: string, pick: string, answer: () => Promise<void>) => {
+    const goOn = Promise.withResolvers<void>()
+    const hold = async (route: Route) => {
+      await goOn.promise
+      await route.continue()
+    }
+    await page.route("**/api/rename", hold)
+    try {
+      const asked = page.waitForRequest("**/api/rename", { timeout: 5000 })
+      await titleField.fill(to)
+      await page.keyboard.press("Enter")
+      await asked
+      await page.locator(`.nib-tree-file[data-path="${from}"]`).click({ button: "right" })
+      await page.locator(".nib-menu-item", { hasText: pick }).click()
+      await answer()
+      // For what was answered to be asked of the vault, if it did not wait.
+      await page.waitForTimeout(300)
+    } finally {
+      goOn.resolve()
+      await page.unroute("**/api/rename", hold)
+    }
+  }
+  writeFileSync(`${namedDir}/fifteen.md`, FOUND)
+  await page.locator(`.nib-tree-file[data-path="${NAMED}/fifteen.md"]`).click({ button: "middle" })
+  await until(async () => (await titleField.inputValue()) === "fifteen")
+  await settled()
+  await pickedWhileRenaming(`${NAMED}/fifteen.md`, "sixteen", "Move to…", async () => {
+    // The vault's root comes first.
+    await page.waitForSelector(".nib-switcher-input:focus")
+    await page.keyboard.press("Enter")
+  })
+  await until(() => existsSync(`${VAULT}/sixteen.md`))
+  await page.locator('.nib-tree-file[data-path="sixteen.md"]').waitFor()
+  await settled()
+  check(
+    (await diskHolds(`${VAULT}/sixteen.md`, FOUND)) && inNamed() === "thirteen.md,twelve.md",
+    "a note is moved by its new name when a folder is picked during its rename",
+    JSON.stringify([inNamed(), await textOf("#status")]),
+  )
+  await pickedWhileRenaming("sixteen.md", "seventeen", "Delete", () => page.locator(".nib-confirm-go").click())
+  await until(() => !existsSync(`${VAULT}/sixteen.md`) && !existsSync(`${VAULT}/seventeen.md`))
+  await settled()
+  check(
+    !existsSync(`${VAULT}/sixteen.md`) && !existsSync(`${VAULT}/seventeen.md`),
+    "and deleted by it when that is confirmed during its rename",
+    JSON.stringify([readdirSync(VAULT).sort(), await textOf("#status")]),
+  )
+
+  // The tab of the one deleted first went with it, and checks further down
+  // need more than one.
+  await page.locator(`.nib-tree-file[data-path="${NAMED}/twelve.md"]`).click({ button: "middle" })
+  await until(async () => (await titleField.inputValue()) === "twelve")
+  await settled()
+
+  // The copy waits its turn behind a slow save, and by then the rename is over
+  // and the vault read again.
+  await goToNote(`${NAMED}/thirteen`)
+  await until(async () => (await titleField.inputValue()) === "thirteen")
+  await settled()
+  const renameOn = Promise.withResolvers<void>()
+  const saveOn = Promise.withResolvers<void>()
+  const holdThisRename = async (route: Route) => {
+    await renameOn.promise
+    await route.continue()
+  }
+  const holdItsSave = async (route: Route) => {
+    if (route.request().method() !== "PUT") return route.fallback()
+    await saveOn.promise
+    await route.continue()
+  }
+  await page.route("**/api/rename", holdThisRename)
+  await page.route("**/api/file?*", holdItsSave)
+  try {
+    const renameAsked = page.waitForRequest("**/api/rename", { timeout: 5000 })
+    await titleField.fill("two")
+    await page.keyboard.press("Enter")
+    await renameAsked
+    await page.locator(".cm-content").click()
+    await page.keyboard.type("typed ")
+    // Asked for now, so that the save of what was typed goes before the copy.
+    await menuOf("thirteen")
+    await duplicate()
+    const saveAsked = page.waitForRequest((call) => call.method() === "PUT" && call.url().includes("/api/file"))
+    renameOn.resolve()
+    await saveAsked
+    await page.locator(`.nib-tree-file[data-path="${NAMED}/two.md"]`).waitFor()
+    // Long enough for the move to be over and the vault read after it.
+    await page.waitForTimeout(1000)
+    saveOn.resolve()
+    await until(async () => (await titleField.inputValue()) === "two 2")
+    await settled()
+    check(
+      inNamed() === "twelve.md,two 2.md,two.md" &&
+        readFileSync(`${namedDir}/two 2.md`, "utf8") === readFileSync(`${namedDir}/two.md`, "utf8") &&
+        (await docNow()).includes("typed "),
+      "a copy that waits for a save until after the rename is made of the renamed note",
+      JSON.stringify([inNamed(), await textOf("#status")]),
+    )
+  } finally {
+    renameOn.resolve()
+    saveOn.resolve()
+    await page.unroute("**/api/rename", holdThisRename)
+    await page.unroute("**/api/file?*", holdItsSave)
+  }
+  rmSync(`${namedDir}/two.md`)
+  rmSync(`${namedDir}/two 2.md`)
+  await page.locator(`.nib-tree-file[data-path="${NAMED}/two.md"]`).waitFor({ state: "detached" })
+  await settled()
+
   // The name the copy would get was taken by another program, and nib has not
   // read the vault since.
   let readOn = () => {}
@@ -1839,15 +1995,15 @@ try {
   }
   await page.route("**/api/index", holdIndex)
   try {
-    writeFileSync(`${namedDir}/twelve 3.md`, "another's\n")
+    writeFileSync(`${namedDir}/twelve 2.md`, "another's\n")
     await menuOf("twelve")
     await duplicate()
-    await until(() => existsSync(`${namedDir}/twelve 4.md`))
+    await until(() => existsSync(`${namedDir}/twelve 3.md`))
     readOn()
-    await until(async () => (await titleField.inputValue()) === "twelve 4")
+    await until(async () => (await titleField.inputValue()) === "twelve 3")
     await settled()
     check(
-      (await diskHolds(`${namedDir}/twelve 3.md`, "another's\n")) && (await diskHolds(`${namedDir}/twelve 4.md`, FOUND)),
+      (await diskHolds(`${namedDir}/twelve 2.md`, "another's\n")) && (await diskHolds(`${namedDir}/twelve 3.md`, FOUND)),
       "a copy does not write over a note nib has not heard of yet",
       inNamed(),
     )
@@ -1856,12 +2012,12 @@ try {
     await page.unroute("**/api/index", holdIndex)
   }
 
-  await menuOf("twelve 3")
-  rmSync(`${namedDir}/twelve 3.md`)
+  await menuOf("twelve 2")
+  rmSync(`${namedDir}/twelve 2.md`)
   await duplicate()
   await until(async () => (await page.locator("#status").getAttribute("data-state")) === "error")
   check(
-    inNamed() === "twelve 2.md,twelve 4.md,twelve.md" &&
+    inNamed() === "twelve 3.md,twelve.md" &&
       ((await textOf("#status")) ?? "").includes("is not there any more"),
     "a note that is gone is not copied as an empty one",
     JSON.stringify([inNamed(), await textOf("#status")]),

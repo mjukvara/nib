@@ -26,6 +26,8 @@ interface Options {
  * - A moved note's old name leads to it until a read that began after the move
  *   was done, links and all, has landed. Until then the old name can still be
  *   in the tree, the palette or a link. If that read fails, it goes on doing so.
+ * - A note that is followed is found by the name it has, however many moves and
+ *   reads later, and not taken for a new note with its old name.
  */
 export class Vault {
   private noteList: string[] = []
@@ -50,6 +52,8 @@ export class Vault {
   private readonly leaving = new Set<string>()
   /** Where moved notes are, by the name they had, and the last read to begin before the move was done. */
   private readonly movedTo = new Map<string, { to: string; done: number }>()
+  /** Every move made in this vault, in order, for those who follow a note. */
+  private moves: [from: string, to: string][] = []
 
   constructor(private readonly options: Options) {}
 
@@ -159,6 +163,7 @@ export class Vault {
   moved(from: string, to: string) {
     this.movedTo.delete(to)
     this.movedTo.set(from, { to, done: Number.POSITIVE_INFINITY })
+    this.moves.push([from, to])
   }
 
   /** The moves are over, with the links updated, or failed. */
@@ -176,6 +181,25 @@ export class Vault {
     return note
   }
 
+  /**
+   * Follow the note shown as `note` from now on. What this returns says what it
+   * is called on disk by then, however long after: `nameNow` forgets the old
+   * name once the vault has been read again, and whoever waits, for a turn or
+   * for somebody to choose, can still have that one.
+   */
+  follow(note: string): () => string {
+    const { moves } = this
+    let next = moves.length
+    note = this.nameNow(note)
+    return () => {
+      for (; next < moves.length; next++) {
+        const [from, to] = moves[next]!
+        if (from === note) note = to
+      }
+      return note
+    }
+  }
+
   /** A new note has this name now, whichever had it before. */
   made(note: string) {
     this.movedTo.delete(note)
@@ -187,6 +211,8 @@ export class Vault {
     this.deleted.clear()
     this.readAlone.clear()
     this.movedTo.clear()
+    // A new list: who follows a note of the vault before keeps the old one.
+    this.moves = []
     this.noteList = []
     this.folderList = []
     this.linkMap = {}

@@ -886,24 +886,27 @@ function noteMenu(paths: string[], x: number, y: number) {
     ])
     return
   }
+  // The note can be renamed while the menu is open, as by leaving its title
+  // for the menu.
+  const now = vault.follow(path)
   openMenu(x, y, [
-    { label: "Duplicate", run: () => void duplicateNote(path) },
-    { label: "Rename", run: () => void renameFromMenu(path) },
+    { label: "Duplicate", run: () => void duplicateNote(now()) },
+    { label: "Rename", run: () => void renameFromMenu(now()) },
     // Only where there is a file manager to show it in.
     ...(desktop && !android
       ? [
           {
             label: "Show in file manager",
             run: () => {
-              revealNote(path).catch((err) => status(String(err), "error"))
+              revealNote(now()).catch((err) => status(String(err), "error"))
             },
           },
         ]
       : []),
-    { label: "Move to…", run: () => void moveFromMenu([path]) },
+    { label: "Move to…", run: () => void moveFromMenu([now()]) },
     // Asked each time the menu opens: the launcher can change while nib runs.
-    ...(canPinNotes() ? [{ label: "Add to home screen", run: () => pinToHome(path) }] : []),
-    { label: "Delete", destructive: true, run: () => void removeNotes([path]) },
+    ...(canPinNotes() ? [{ label: "Add to home screen", run: () => pinToHome(now()) }] : []),
+    { label: "Delete", destructive: true, run: () => void removeNotes([now()]) },
   ])
 }
 
@@ -952,6 +955,8 @@ const ROOT = "/"
  */
 async function moveFromMenu(paths: string[]) {
   const root = vaultRoot
+  // They can be renamed before a folder is picked.
+  const notesNow = paths.map((path) => vault.follow(path))
   let folders: string[]
   try {
     // Fetched now, as the palette fetches the notes: the tree's can be behind.
@@ -971,7 +976,15 @@ async function moveFromMenu(paths: string[]) {
     recent: [],
     placeholder: paths.length > 1 ? `Move ${paths.length} notes to…` : `Move "${titleOf(paths[0])}" to…`,
     create: false,
-    onPick: (folder) => void changing(() => moveInto(paths, folder === ROOT ? "" : folder)),
+    onPick: (folder) =>
+      void changing(async () => {
+        // A rename still under way is done by then.
+        await saves.flush()
+        await moveInto(
+          notesNow.map((now) => now()),
+          folder === ROOT ? "" : folder,
+        )
+      }),
     onClose: backToNote,
   })
 }
@@ -1396,15 +1409,16 @@ async function writeCopy(of: string, text: string): Promise<string> {
 
 async function duplicateNote(path: string) {
   const root = vaultRoot
+  // From here on, as its turn can come long after a rename that was under way.
+  const now = vault.follow(path)
   try {
     // In turn with saves and moves: what is typed in it is on disk by then,
     // and a rename under way is done, so that it is found by its new name.
     const copy = await changing(() =>
       saves.change(async () => {
-        const now = vault.nameNow(path)
-        const { text } = await loadNote(now)
-        if (text === null) throw `${now} is not there any more`
-        return writeCopy(now, text)
+        const { text } = await loadNote(now())
+        if (text === null) throw `${now()} is not there any more`
+        return writeCopy(now(), text)
       }),
     )
     await refreshIndex()
@@ -1440,6 +1454,8 @@ async function renameFromMenu(path: string) {
 }
 
 async function removeNotes(paths: string[]) {
+  // They can be renamed before the answer, or be about to be when it comes.
+  const notesNow = paths.map((path) => vault.follow(path))
   const asked =
     paths.length === 1
       ? `Delete "${titleOf(paths[0])}"? This cannot be undone.`
@@ -1456,12 +1472,13 @@ async function removeNotes(paths: string[]) {
   let failed = ""
   try {
     await changing(async () => {
-      for (const path of paths) {
+      for (const now of notesNow) {
         await saves.change(async () => {
+          const path = now()
           await deleteNote(path)
           forgetNote(path)
+          gone.push(path)
         })
-        gone.push(path)
       }
     })
   } catch (err) {

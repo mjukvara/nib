@@ -191,6 +191,31 @@ test("a move that failed leads nowhere, and a new note takes back an old name", 
   expect(vault.nameNow("a")).toBe("a")
 })
 
+test("a note that is followed is found after the vault is read, through moves made since", async () => {
+  const { vault, read } = vaultRead()
+  await read("a", "other")
+  vault.moving(["a"])
+  const before = vault.follow("a")
+  vault.moved("a", "b")
+  const during = vault.follow("a")
+  vault.moveDone([["a", "b"]])
+  await read("b", "other")
+  expect(vault.nameNow("a")).toBe("a")
+  expect([before(), during()]).toEqual(["b", "b"])
+
+  // A new note with the old name is another one, and moves on its own.
+  vault.made("a")
+  const another = vault.follow("a")
+  vault.moved("a", "c")
+  vault.moved("b", "a")
+  expect([before(), during(), another()]).toEqual(["a", "a", "c"])
+
+  // Nor is a note of the next vault the one that was followed.
+  vault.clear()
+  vault.moved("a", "d")
+  expect([before(), another()]).toEqual(["a", "c"])
+})
+
 test("deleted notes go with their links and tags when the vault cannot be read", async () => {
   const { vault, linkReads, read } = vaultRead()
   await read("a", "b")

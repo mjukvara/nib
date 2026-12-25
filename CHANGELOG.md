@@ -6,6 +6,16 @@ describes what is on that branch, and a change dropped from it takes its
 line along. Small changes come last in their day, under a heading of their
 own.
 
+## 2026-12-25
+
+### Smaller changes
+
+- Duplicating a note that was renamed a moment ago makes the copy also when that
+  has to wait for a slow save. nib could say that the old name "is not there any
+  more", and make none. Whatever is picked in a note's menu now also finds the
+  note when it is renamed while the menu, the question before a delete or the
+  list of folders is open.
+
 ## 2026-12-24
 
 - A note opened again while it is still being renamed or moved shows its text. On
