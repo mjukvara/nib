@@ -14,6 +14,8 @@ import { MARKS, insertText, startLink, startWikiLink, toggleBold, toggleItalic, 
 import { codeHighlighting } from "./highlight"
 import {
   entriesRenamed,
+  entryDeleted,
+  entryGone,
   entryNow,
   inThisVault,
   leaveVault,
@@ -68,7 +70,7 @@ import { Saves } from "./saves"
 import { tagSyntax, taggedWith } from "./tags"
 import { OpenNotes } from "./openNotes"
 import { mountOverview, PREVIEW_CHARS } from "./overview"
-import { mountTabs, openTabs, pinnedTabs, showTabs, tabRenamed } from "./tabs"
+import { mountTabs, openTabs, pinnedTabs, showTabs, tabDeleted, tabRenamed } from "./tabs"
 import { mountPath, pathMargin, showModified, showPath } from "./path"
 import { cycleHeading, toggleList, toggleTask } from "./prefix"
 import { keyBarMargin, keyBarSpace, mountKeyBar, showHistory, showKeyBar } from "./keybar"
@@ -1310,6 +1312,10 @@ function forgetNote(path: string) {
   saves.gone(path)
   openNotes.forget(path)
   if (openNotes.loaded === null) holdText()
+  // The page can be reloaded before the next note is opened, as by F5, which
+  // waits for the delete and no longer.
+  tabDeleted(path)
+  if (noteFromHash() === path) entryDeleted()
 }
 
 async function removeFolder(path: string) {
@@ -2307,9 +2313,10 @@ async function main() {
   // Reopen what was open, with the address deciding which is showing. The
   // stored order is kept: tabs do not rearrange themselves on a restart.
   // An address naming no note leaves which one shows until the vault is
-  // read, and gives no tab of its own.
+  // read, and gives no tab of its own. So does one naming a note that was
+  // deleted just before a reload.
   const stored = openTabs()
-  const named = noteFromHash()
+  const named = entryGone() ? "" : noteFromHash()
   openNotes.restore(!named || stored.includes(named) ? stored : [...stored, named], pinnedTabs())
   // Going back is navigation like any other: it belongs in the tab that is
   // showing, or in the one already holding that note. Without this it
@@ -2470,7 +2477,7 @@ async function main() {
     if (vaultRoot === root) status(`could not read ${root}: ${err}`, "error")
     return false
   }
-  const toShow = noteFromHash()
+  const toShow = entryGone() ? "" : noteFromHash()
   if (toShow) {
     await showNote(toShow)
     void refreshIndex().catch(unreadable)
@@ -2478,7 +2485,8 @@ async function main() {
     // Nothing named: which note to open depends on what the vault holds, so
     // the index has to be read before there is an answer. Only this branch
     // waits for it -- a named note is on screen sooner without it.
-    const opening = startupNote()
+    // A note deleted can have been made again since, by going back to it.
+    const opening = vault.has(noteFromHash()) ? noteFromHash() : startupNote()
     // Name it in the address bar, so that coming back to this first history
     // entry later asks for a note rather than for nothing.
     renameEntry(opening)

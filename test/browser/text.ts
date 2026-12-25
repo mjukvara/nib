@@ -142,6 +142,14 @@ const KEPT: { label: string; sequence: Sequence }[] = [
       ],
     },
   },
+  {
+    label: "a reload just after the note showing was deleted does not show it, empty",
+    sequence: {
+      seed: 1,
+      slow: 600,
+      steps: [{ do: "open", note: 1 }, { do: "settle" }, { do: "delete", note: 1 }, { do: "reload" }, { do: "settle" }],
+    },
+  },
 ]
 /**
  * The seeds the check runs. The same ones each time, so that a change is what
@@ -279,6 +287,8 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     notes.push(note)
     return note
   }
+  /** The name of the note deleted while it showed, until something is opened or named, which can lead to it. */
+  let deletedShowing: string | null = null
   let copies: Copy[] = []
   /** Take `name` for a copy asked for, if it can be one. */
   const copied = (name: string, text: string) => {
@@ -359,6 +369,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
 
   /** Hold what the editor has against the model, as it is typed in or once all is quiet. */
   const compare = (title: string, shown: string) => {
+    notTheDeleted(title)
     let note = called(title) ?? copied(title, shown)
     const was = former.get(title)
     if (!note && was && !was.deleted) throw new Failure(`the editor shows ${JSON.stringify(shown)} as ${title}, which is now ${show(was)}`)
@@ -374,6 +385,12 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     }
     if (text !== plain(note.text)) throw new Failure(`the editor shows ${JSON.stringify(shown)} as ${title}, which is ${show(note)}`)
     return note
+  }
+
+  /** Whether the page was loaded again since `deletedShowing` was deleted. */
+  let reloadedSince = false
+  const notTheDeleted = (title: string) => {
+    if (reloadedSince && title === deletedShowing) throw new Failure(`${title} shows after a reload, and was deleted`)
   }
 
   /** What another program wrote is dealt with. */
@@ -453,6 +470,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
       const now = await screen()
       if (now.question !== null) continue
       quiet = true
+      notTheDeleted(now.title)
       const shown = called(now.title)
       wrong = wrongOnDisk()
       if (!wrong && shown && !shown.deleted && plain(now.text) !== plain(shown.theirs ?? shown.text))
@@ -527,6 +545,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     )
 
   const take = async (step: Step) => {
+    if (!["type", "undo", "outside", "outsideNew", "wait", "settle", "reload"].includes(step.do)) deletedShowing = null
     switch (step.do) {
       case "type": {
         const link = step.link === undefined ? undefined : pick(step.link)
@@ -643,8 +662,12 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
         // One left at least, for the next steps to be done to. And not one just
         // renamed, whose row in the tree can still have the old name.
         if (!note?.made || note.names.size > 1 || living().length < 3) return
+        const { title } = await screen()
         const gone = await fromMenu([`${note.name}.md`], "Delete")
-        if (gone) note.deleted = true
+        if (!gone) return
+        note.deleted = true
+        reloadedSince = false
+        if (title === note.name) deletedShowing = title
         return
       }
       case "duplicate": {
@@ -678,8 +701,10 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
           return reloaded
         })
         if (!reloaded) throw new Failure("the page does not reload")
-        // The key waited for the deletes too. A page that still had a deleted
-        // note's name opens an empty note by it, which is a new one.
+        reloadedSince = true
+        // The key waited for the deletes too. An entry of the history from
+        // before can still open an empty note by a deleted one's name, which
+        // is a new one.
         for (const note of notes.filter((note) => note.deleted)) forget(note)
         return
       }

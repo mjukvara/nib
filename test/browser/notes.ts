@@ -40,6 +40,7 @@ import {
   noteOpen,
   caretStill,
   hashNow,
+  hashOf,
   docNow,
   activeTitle,
   textOf,
@@ -3989,6 +3990,110 @@ try {
     await settled()
   } finally {
     if (existsSync(file)) unlinkSync(file)
+  }
+}
+
+// F5 waits for a delete, but not for the note shown after it, for which the
+// vault is read first. In a window of its own, whose history starts here.
+{
+  const names = ["first", "second", "third"].map((name) => `browser-check-gone-${name}`)
+  const [FIRST, SECOND, THIRD] = names as [string, string, string]
+  const fileOf = (name: string) => `${VAULT}/${name}.md`
+  const FOLDER = "browser-check-gone-folder"
+  const INNER = "browser-check-gone-inner"
+  for (const name of names) writeFileSync(fileOf(name), `${name}\n`)
+  mkdirSync(`${VAULT}/${FOLDER}`)
+  writeFileSync(fileOf(`${FOLDER}/${INNER}`), `${INNER}\n`)
+  const context = await browser.newContext({ viewport: { width: 900, height: 1000 } })
+  const app = await context.newPage()
+  app.on("pageerror", (e) => pageErrors.push(`deleted, then reloaded: ${e}`))
+  const waits = waitsOn(app)
+  const shows = () =>
+    app.evaluate(() => [
+      document.querySelector<HTMLInputElement>("#note-title")!.value,
+      (window as any).__view.state.doc.toString() as string,
+    ])
+  const showing = async (name: string, text = `${name}\n`) => {
+    const want = JSON.stringify([name, text])
+    await waits.until(async () => JSON.stringify(await shows()) === want)
+    await waits.settled()
+    return JSON.stringify(await shows()) === want
+  }
+  const tabs = () => app.locator(".nib-tab .nib-tab-label").allTextContents()
+  const seen = async () => JSON.stringify([await shows(), await tabs(), hashOf(app)])
+  const row = (name: string) => app.locator(`.nib-tree-file[data-path="${name}.md"]`)
+  const remove = async (name: string) => {
+    await row(name).click({ button: "right" })
+    await app.locator(".nib-menu-item", { hasText: "Delete" }).click()
+    await app.locator(".nib-confirm-go").click()
+  }
+  const reload = async () => {
+    const loaded = app.waitForEvent("load")
+    await app.keyboard.press("F5")
+    await loaded
+    await app.waitForSelector(".cm-content")
+  }
+  /** Reload once `gone` has deleted something, before the vault is read again. */
+  const reloadJustAfter = async (gone: () => Promise<void>) => {
+    let leaving = true
+    const holdIndex = async (route: Route) => {
+      if (!leaving) await route.continue()
+    }
+    await app.route("**/api/index", holdIndex)
+    const asked = app.waitForRequest("**/api/index")
+    await gone()
+    await asked
+    app.once("framenavigated", () => (leaving = false))
+    await reload()
+    return () => app.unroute("**/api/index", holdIndex)
+  }
+  try {
+    await app.goto(`${APP_URL}#${FIRST}.md`)
+    await showing(FIRST)
+    for (const name of [SECOND, THIRD]) {
+      await row(name).click({ button: "middle" })
+      await showing(name)
+    }
+
+    let release = await reloadJustAfter(() => remove(THIRD))
+    check(
+      (await showing(SECOND)) && (await tabs()).join() === `${FIRST},${SECOND}` && hashOf(app) === `${SECOND}.md`,
+      "F5 just after deleting the note showing shows the one before it, and no tab of the one deleted",
+      await seen(),
+    )
+    check(!existsSync(fileOf(THIRD)), "and the note stays deleted")
+    await release()
+
+    // Going back to a deleted note and typing makes it again.
+    await remove(SECOND)
+    await showing(FIRST)
+    await app.goBack()
+    await showing(SECOND, "")
+    await app.evaluate(() => (window as any).__view.focus())
+    await app.keyboard.type("again")
+    await diskHolds(fileOf(SECOND), "again")
+    await waits.settled()
+    await reload()
+    check(await showing(SECOND, "again"), "F5 shows a deleted note that was gone back to and written in", await seen())
+
+    // A folder takes the note showing with it.
+    await app.evaluate((hash) => (location.hash = hash), encodeURIComponent(`${FOLDER}/${INNER}.md`))
+    await showing(INNER)
+    release = await reloadJustAfter(async () => {
+      await app.locator(".nib-tree-dir", { hasText: FOLDER }).first().click({ button: "right" })
+      await app.locator(".nib-menu-item", { hasText: "Delete folder" }).click()
+      await app.locator(".nib-confirm-go").click()
+    })
+    check(
+      (await showing(SECOND, "again")) && !(await tabs()).includes(INNER) && !existsSync(`${VAULT}/${FOLDER}`),
+      "F5 just after deleting the folder of the note showing shows the one before it",
+      await seen(),
+    )
+    await release()
+  } finally {
+    await context.close()
+    rmSync(`${VAULT}/${FOLDER}`, { recursive: true, force: true })
+    for (const name of names) rmSync(fileOf(name), { force: true })
   }
 }
 

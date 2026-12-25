@@ -15,6 +15,9 @@ own.
   more", and make none. Whatever is picked in a note's menu now also finds the
   note when it is renamed while the menu, the question before a delete or the
   list of folders is open.
+- F5 right after deleting the note you were in shows the note you had open
+  before it. It could show an empty note by the deleted one's name, and typing
+  there made that note anew.
 
 ## 2026-12-24
 

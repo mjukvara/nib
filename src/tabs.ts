@@ -98,6 +98,14 @@ export function showTabs(paths: string[], current: string, pins: string[]) {
   render()
 }
 
+/**
+ * The note was deleted. Its tab stays until it is known which note to show
+ * instead, but a reload before that is not to bring it back.
+ */
+export function tabDeleted(path: string) {
+  writeStored(vaultKey("tabs"), openTabs().filter((tab) => tab !== path))
+}
+
 /** The note is called `to` now, and its tab stays the one it was. */
 export function tabRenamed(from: string, to: string) {
   const tab = drawn.get(from)

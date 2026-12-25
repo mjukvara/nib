@@ -25,6 +25,8 @@ interface Place {
   index: number
   /** How many of `renames` there were when the entry was named. */
   renames: number
+  /** Set when the entry's note was deleted while it was the one showing. */
+  gone?: true
 }
 
 /** A note's old path and new one, or a folder's, which end in a slash. */
@@ -65,7 +67,7 @@ function keepRenames(kept: Rename[]) {
 
 /** Mark the entry showing as `here`, named after `path` if one is given. */
 function mark(path?: string) {
-  if (path !== undefined) here = { ...here, renames: renames.length }
+  if (path !== undefined) here = { ...here, renames: renames.length, gone: undefined }
   try {
     window.history.replaceState(here, "", path === undefined ? undefined : `#${encodeURIComponent(path)}`)
   } catch {
@@ -89,7 +91,7 @@ export function startHistory() {
     const place = placeNow()
     if (!place) {
       // A hash typed by hand: an entry nib did not add.
-      here = { ...here, index: here.index + 1, renames: renames.length }
+      here = { ...here, index: here.index + 1, renames: renames.length, gone: undefined }
       mark()
     } else if (place.opening === here.opening) {
       // One note can have had the name the other has now. The browser sees no
@@ -124,13 +126,27 @@ export function rewoundHere(): boolean {
 export function pushNote(path: string) {
   const index = here.index + 1
   location.hash = encodeURIComponent(path)
-  here = { ...here, index, renames: renames.length }
+  here = { ...here, index, renames: renames.length, gone: undefined }
   mark()
 }
 
 /** Name the entry showing after `path`, without opening anything. */
 export function renameEntry(path: string) {
   mark(path)
+}
+
+/**
+ * The note the entry showing names was deleted. Until another is opened, a
+ * reload comes back to this entry, and `entryGone` then says not to go by it.
+ */
+export function entryDeleted() {
+  here = { ...here, gone: true }
+  mark()
+}
+
+/** Whether the note the entry showing names was deleted while it showed. */
+export function entryGone(): boolean {
+  return placeNow()?.gone === true
 }
 
 /** A note was renamed or moved, or a folder, both of whose paths then end in a slash. */
