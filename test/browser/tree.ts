@@ -13,7 +13,7 @@ import {
   utimesSync,
   writeFileSync,
 } from "node:fs"
-import type { Locator, Request, Route } from "playwright"
+import type { Locator, Request, Response, Route } from "playwright"
 import {
   APP_URL,
   LIMIT,
@@ -239,7 +239,7 @@ const RACK_POINTER = `${VAULT}/browser-check-rack-pointer.md`
 try {
   mkdirSync(`${VAULT}/${RACK}/deeper`, { recursive: true })
   mkdirSync(`${VAULT}/${TAKEN}`, { recursive: true })
-  writeFileSync(`${VAULT}/${RACK}/rack-one.md`, `next to [[${RACK}/rack-two]]`)
+  writeFileSync(`${VAULT}/${RACK}/rack-one.md`, `[[${RACK}/rack-two]]`)
   writeFileSync(`${VAULT}/${RACK}/rack-two.md`, "two")
   writeFileSync(`${VAULT}/${RACK}/deeper/rack-three.md`, "three")
   writeFileSync(
@@ -267,8 +267,39 @@ try {
     await page.locator(".nib-ask-field").inputValue(),
   )
   await page.locator(".nib-ask-field").fill(TAKEN)
-  await page.keyboard.press("Enter")
-  await arrived(async () => ((await page.textContent("#status")) ?? "").includes("already a folder"))
+  // Another program writes to both open notes before nib is refused, and nib
+  // has passed that over, as they are being moved, once it reads their links.
+  const beside = [`${RACK}/rack-one.md`, `${RACK}/deeper/rack-three.md`]
+  const unheard = new Set(beside)
+  const linksRead = (response: Response) => {
+    if (!response.url().includes("/api/links")) return
+    const asked = `${decodeURIComponent(response.url())} ${response.request().postData() ?? ""}`
+    for (const note of beside) if (asked.includes(note)) unheard.delete(note)
+  }
+  let refuse = () => {}
+  const refusedNow = new Promise<void>((resolve) => (refuse = resolve))
+  const holdFolders = async (route: Route) => {
+    await refusedNow
+    await route.continue()
+  }
+  await page.route("**/api/folders", holdFolders)
+  try {
+    const asked = page.waitForRequest("**/api/folders")
+    await page.keyboard.press("Enter")
+    await asked
+    page.on("response", linksRead)
+    writeFileSync(`${VAULT}/${beside[0]}`, `next to [[${RACK}/rack-two]]`)
+    writeFileSync(`${VAULT}/${beside[1]}`, "three, written to")
+    check(await until(() => unheard.size === 0), "nib hears of notes written to while their folder is renamed", [...unheard].join())
+    check((await docNow()) === `[[${RACK}/rack-two]]`, "and leaves them as they are until that is over", await docNow())
+    refuse()
+    // Before the route goes, or it goes while the call is still being let on.
+    await arrived(async () => ((await page.textContent("#status")) ?? "").includes("already a folder"))
+  } finally {
+    page.off("response", linksRead)
+    refuse()
+    await page.unroute("**/api/folders", holdFolders)
+  }
   check(
     existsSync(`${VAULT}/${RACK}/rack-one.md`) && readdirSync(`${VAULT}/${TAKEN}`).length === 0,
     "a name another folder has is refused",
@@ -278,6 +309,20 @@ try {
     "and the status line says why",
     (await page.textContent("#status")) ?? "",
   )
+  await until(async () => (await docNow()) === `next to [[${RACK}/rack-two]]`)
+  check(
+    (await docNow()) === `next to [[${RACK}/rack-two]]`,
+    "a note written to while nib is refused a new name for its folder shows what was written",
+    await docNow(),
+  )
+
+  const tabOf = (note: string) => page.locator(`.nib-tab-label[title="${note}"]`)
+  await tabOf(beside[1]!).click()
+  await until(async () => (await docNow()) === "three, written to")
+  check((await docNow()) === "three, written to", "and so does one open in another tab", await docNow())
+  await tabOf(beside[0]!).click()
+  await until(async () => (await docNow()) === `next to [[${RACK}/rack-two]]`)
+  await settled()
 
   await page.locator(`.nib-tree-dir[data-path="${RACK}"]`).click({ button: "right" })
   await page.locator(".nib-menu-item", { hasText: "Rename folder" }).click()

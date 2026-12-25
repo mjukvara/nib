@@ -1734,6 +1734,51 @@ try {
     await page.unroute("**/api/rename", holdRefusal)
   }
 
+  // Written to by another program while nib is refused a rename to a taken
+  // name. nib has passed that over, as the note is being moved, once it reads
+  // the note's links.
+  writeFileSync(`${namedDir}/written.md`, "before\n")
+  writeFileSync(`${namedDir}/taken.md`, "taken\n")
+  await indexed(`${NAMED}/written.md`)
+  await indexed(`${NAMED}/taken.md`)
+  await goToNote(`${NAMED}/written`)
+  await until(async () => (await docNow()) === "before\n")
+  await settled()
+  let refuseNow = () => {}
+  const refusedNow = new Promise<void>((resolve) => (refuseNow = resolve))
+  const holdTaken = async (route: Route) => {
+    await refusedNow
+    await route.continue()
+  }
+  await page.route("**/api/rename", holdTaken)
+  try {
+    const asked = page.waitForRequest("**/api/rename", { timeout: 5000 })
+    await titleField.fill("taken")
+    await page.keyboard.press("Enter")
+    await asked
+    const passedOver = page.waitForResponse("**/api/links", { timeout: LIMIT })
+    writeFileSync(`${namedDir}/written.md`, "before, and after\n")
+    await passedOver
+    refuseNow()
+    await until(async () => (await docNow()) === "before, and after\n")
+    check(
+      (await docNow()) === "before, and after\n" && (await titleField.inputValue()) === "written",
+      "a note written to while nib is refused a rename of it shows what was written",
+      JSON.stringify([await docNow(), await titleField.inputValue()]),
+    )
+    // Not that it says why: on a busy machine it can say that nib froze.
+    const said = (await textOf("#status")) ?? ""
+    check(!said.includes("reloaded"), "and the status line is not taken from what it says of the rename", said)
+    await settled()
+  } finally {
+    refuseNow()
+    await page.unroute("**/api/rename", holdTaken)
+  }
+  await goToNote(NEXT[0])
+  await until(async () => (await docNow()) === "next\n")
+  await gone(`${namedDir}/written.md`)
+  await gone(`${namedDir}/taken.md`)
+
   // Opened during its rename by a search hit that was found by its old name.
   const FOUND = "first\nsecond\nquagga\n"
   writeFileSync(`${namedDir}/ten.md`, FOUND)

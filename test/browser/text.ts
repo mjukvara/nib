@@ -196,6 +196,21 @@ const KEPT: { label: string; sequence: Sequence }[] = [
       ],
     },
   },
+  {
+    label: "a note another program writes to while nib is refused a rename of it shows what was written",
+    sequence: {
+      // The rename is answered late, and the word of the write comes before that.
+      seed: 2,
+      slow: 1500,
+      steps: [
+        { do: "open", note: 1 },
+        { do: "settle" },
+        { do: "renameTaken", note: 0 },
+        { do: "outside", notes: [1] },
+        { do: "settle" },
+      ],
+    },
+  },
 ]
 /**
  * The seeds the check runs. The same ones each time, so that a change is what

@@ -448,6 +448,9 @@ function showLeft(path: string): Promise<void> {
   return showNote(path)
 }
 
+/** Why the last move failed, until a note is reloaded after it: that is not to cover it in the status line. */
+let refusal: string | null = null
+
 /**
  * The moves were made, with the links updated, or `failed`, which says why. A
  * note still left to one of them was not moved, and is shown as what there is
@@ -455,6 +458,12 @@ function showLeft(path: string): Promise<void> {
  */
 async function movesOver(moves: [from: string, to: string][], failed: string) {
   vault.moveDone(moves)
+  if (failed) {
+    refusal = failed
+    // Any change to them reported meanwhile was passed over, as in `readMoved`.
+    const open = moves.map(([from]) => from).filter((note) => openNotes.has(note))
+    if (open.length) void vaultChanged(open)
+  }
   const path = openNotes.current
   if (!isLeft() || !moves.some(([from]) => from === path)) return
   const root = vaultRoot
@@ -1962,7 +1971,8 @@ function replaceShowing(text: string) {
     selection: { anchor: head },
     annotations: [fromDisk.of(true), Transaction.addToHistory.of(false)],
   })
-  status(`${openNotes.loaded} reloaded`)
+  if (statusEl.textContent !== refusal) status(`${openNotes.loaded} reloaded`)
+  refusal = null
 }
 
 // --- editor ---------------------------------------------------------------

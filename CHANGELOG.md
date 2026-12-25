@@ -18,6 +18,9 @@ own.
 - F5 right after deleting the note you were in shows the note you had open
   before it. It could show an empty note by the deleted one's name, and typing
   there made that note anew.
+- What another program writes to a note while nib is refused a new name for it, or
+  for its folder, shows. The note kept its old text on screen until it changed
+  again, and typing in it asked whose text to keep.
 
 ## 2026-12-24
 
