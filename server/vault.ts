@@ -9,9 +9,33 @@ import { rustRoutes } from "./rust-vault.ts"
 /** How long changes are collected for before the app is told about them. */
 const SETTLE_MS = 120
 
+/** Names the vault does not list, so that them coming or going changes nothing. */
+const unlisted = (name: string) => name.startsWith(".") || name === "node_modules"
+
+/** What is in a directory, by name, with what is different once it has changed. */
+type Listing = Map<string, string>
+
 /**
- * Watch a tree, and call `onChange` when anything in it moves, with the path
- * that moved, or null when the watch did not say.
+ * What `dir` holds that the vault lists. A file's text changes its times or its
+ * size; a folder counts only as being there, the same one, since what changes in
+ * it is for its own watch to say. Throws when the directory cannot be read.
+ */
+async function list(dir: string): Promise<Listing> {
+  const listing: Listing = new Map()
+  const entries = (await readdir(dir, { withFileTypes: true })).filter(({ name }) => !unlisted(name))
+  await Promise.all(
+    entries.map(async (entry) => {
+      const file = await stat(resolve(dir, entry.name)).catch(() => null)
+      if (entry.isDirectory()) listing.set(entry.name, `folder ${file?.ino}`)
+      else if (file) listing.set(entry.name, `${file.ino} ${file.size} ${file.mtimeMs} ${file.ctimeMs}`)
+    }),
+  )
+  return listing
+}
+
+/**
+ * Watch a tree, and call `onChange` once what moves in it has settled, with the
+ * paths that moved, or null when that is not known.
  *
  * Each directory gets its own watch rather than one recursive watch of the
  * root: recursive watching is not implemented everywhere this server runs --
@@ -19,10 +43,29 @@ const SETTLE_MS = 120
  * vault is mostly subfolders. Directories that appear are picked up by the
  * watch on the one holding them, and ones that go away take their watches
  * with them.
+ *
+ * The name an event has is not all that moved: of events within a millisecond
+ * or so, bun on Linux drops some, so that of two notes written one after the
+ * other the second can go unnamed. So an event says that something in its
+ * directory moved, and what did is found by comparing the directory with how
+ * it was.
  */
-function watchTree(root: string, onChange: (path: string | null) => void): () => void {
+export function watchTree(root: string, onChange: (paths: string[] | null) => void | Promise<void>): () => void {
   const watchers = new Map<string, FSWatcher>()
+  /** Each watched directory as it was when last looked at. */
+  const listings = new Map<string, Listing>()
   let closed = false
+
+  // One save in another program is several events, and a directory being
+  // copied in is a great many; they are collected rather than told of one at a
+  // time.
+  let settle: ReturnType<typeof setTimeout> | undefined
+  /** The directories to look at once the burst is over. */
+  let stirred = new Set<string>()
+  /** The paths named in the burst; null once an event did not say. */
+  let named: Set<string> | null = new Set()
+  /** One look at a time, so that each compares with the one before. */
+  let looking = Promise.resolve()
 
   /** Forget a directory's watch, and those of everything under it. */
   function drop(dir: string) {
@@ -30,31 +73,53 @@ function watchTree(root: string, onChange: (path: string | null) => void): () =>
       if (path === dir || path.startsWith(dir + sep)) {
         watcher.close()
         watchers.delete(path)
+        listings.delete(path)
       }
     }
   }
 
-  /** Match the watches under `dir` to the directories that are there now. */
-  async function sweep(dir: string) {
-    let entries
+  /**
+   * Match the watches under `dir` to the directories that are there now, and
+   * return the paths in it that moved since it was last looked at.
+   */
+  async function sweep(dir: string): Promise<string[]> {
+    let now: Listing
     try {
-      entries = await readdir(dir, { withFileTypes: true })
+      now = await list(dir)
     } catch {
       drop(dir)
-      return
+      return []
     }
+    if (closed || !watchers.has(dir)) return []
+    const before = listings.get(dir)
+    listings.set(dir, now)
 
-    const present = new Set<string>()
-    for (const entry of entries) {
-      if (!entry.isDirectory() || entry.name.startsWith(".") || entry.name === "node_modules") {
-        continue
-      }
-      present.add(resolve(dir, entry.name))
+    // One made again under the same name is another folder, and the watch is
+    // on the one that went.
+    for (const [name, was] of before ?? []) {
+      if (was.startsWith("folder") && now.get(name) !== was) drop(resolve(dir, name))
     }
-    for (const path of watchers.keys()) {
-      if (dirname(path) === dir && !present.has(path)) drop(path)
-    }
-    for (const path of present) await follow(path)
+    for (const [name, is] of now) if (is.startsWith("folder")) await follow(resolve(dir, name))
+
+    // Not looked at before: whoever found it says that it is new.
+    if (!before) return []
+    return [...new Set([...before.keys(), ...now.keys()])]
+      .filter((name) => before.get(name) !== now.get(name))
+      .map((name) => resolve(dir, name))
+  }
+
+  /** Tell what moved in the burst that is over. */
+  async function look() {
+    const dirs = stirred
+    const paths = named
+    stirred = new Set()
+    named = new Set()
+    const moved = new Set(paths)
+    for (const dir of dirs) for (const path of await sweep(dir)) moved.add(path)
+    if (closed) return
+    if (paths === null) await onChange(null)
+    // Nothing when it was only names the vault does not list.
+    else if (moved.size) await onChange([...moved])
   }
 
   async function follow(dir: string) {
@@ -62,16 +127,18 @@ function watchTree(root: string, onChange: (path: string | null) => void): () =>
     let watcher: FSWatcher
     try {
       watcher = watch(dir, (_event, name) => {
-        // Dotted names are the ones the vault does not list, and are where
-        // other editors put their lock and swap files while writing the note
-        // beside them; the note itself arrives as an event of its own.
-        // node_modules is not listed either, so it coming or going changes
-        // nothing.
-        if (typeof name === "string" && (name.startsWith(".") || name === "node_modules")) return
+        // Dotted names are where other editors, and nib itself, put a note's
+        // text before it takes the note's place. They are not told of, but the
+        // event of the note itself may be the one that was dropped.
         // A name is not always reported, and without one all that is known
         // is that something in this directory moved.
-        void sweep(dir)
-        onChange(typeof name === "string" ? resolve(dir, name) : null)
+        if (typeof name !== "string") named = null
+        else if (!unlisted(name)) named?.add(resolve(dir, name))
+        stirred.add(dir)
+        clearTimeout(settle)
+        settle = setTimeout(() => {
+          looking = looking.then(look).catch((err) => console.error("could not tell what moved in the vault:", err))
+        }, SETTLE_MS)
       })
     } catch {
       // It went away between being listed and being watched.
@@ -84,9 +151,10 @@ function watchTree(root: string, onChange: (path: string | null) => void): () =>
     await sweep(dir)
   }
 
-  void follow(root)
+  looking = follow(root)
   return () => {
     closed = true
+    clearTimeout(settle)
     for (const watcher of watchers.values()) watcher.close()
     watchers.clear()
   }
@@ -168,23 +236,9 @@ export function vault(root: string): Plugin {
       // answered by reading the note again, anything else by reading the
       // vault again.
       const listeners = new Set<ServerResponse>()
-      let settle: ReturnType<typeof setTimeout> | undefined
-      // What moved in the burst so far; null once something did not say.
-      let moved: Set<string> | null = new Set()
-
-      const stopWatching = watchTree(rootDir, (path) => {
-        // One save in another program is several events, and a directory
-        // being copied in is a great many; they are collected rather than
-        // sent one at a time.
-        if (path === null) moved = null
-        else moved?.add(path)
-        clearTimeout(settle)
-        settle = setTimeout(async () => {
-          const burst = moved
-          moved = new Set()
-          const notes = burst && (await changedNotes(burst, rootDir))
-          for (const res of listeners) res.write(`data: ${JSON.stringify(notes)}\n\n`)
-        }, SETTLE_MS)
+      const stopWatching = watchTree(rootDir, async (paths) => {
+        const notes = paths && (await changedNotes(paths, rootDir))
+        for (const res of listeners) res.write(`data: ${JSON.stringify(notes)}\n\n`)
       })
 
       // Something between here and the browser may sit on a quiet
@@ -195,7 +249,6 @@ export function vault(root: string): Plugin {
       }, 30_000)
 
       server.httpServer?.on("close", () => {
-        clearTimeout(settle)
         clearInterval(keepalive)
         stopWatching()
         for (const res of listeners) res.end()

@@ -278,7 +278,9 @@ packaging/check.sh /tmp/nib-packages
 The desktop app watches with `notify`. The browser is told over an event
 stream from the dev server, which watches the vault a directory at a time:
 recursive watching under bun on Linux reports the top level and nothing
-below it.
+below it. Bun also drops some of the events that come within a
+millisecond or so of each other, so the names they carry are not all that
+moved: the server compares each directory an event came from with how it was.
 
 ## When the editor freezes
 
