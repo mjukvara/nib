@@ -150,6 +150,24 @@ const KEPT: { label: string; sequence: Sequence }[] = [
       steps: [{ do: "open", note: 1 }, { do: "settle" }, { do: "delete", note: 1 }, { do: "reload" }, { do: "settle" }],
     },
   },
+  {
+    // The model was wrong here, not nib: it took the word for one typed as the note was being deleted.
+    label: "typing in a deleted note gone back to makes it anew",
+    sequence: {
+      seed: 1,
+      slow: 0,
+      steps: [
+        { do: "open", note: 1 },
+        { do: "settle" },
+        { do: "delete", note: 1 },
+        { do: "wait", ms: 800 },
+        { do: "back" },
+        { do: "wait", ms: 800 },
+        { do: "type" },
+        { do: "settle" },
+      ],
+    },
+  },
 ]
 /**
  * The seeds the check runs. The same ones each time, so that a change is what
@@ -324,6 +342,13 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
   let written = Promise.resolve()
   let lastCall = Date.now()
   const made = new Map<string, number>()
+  /** The names whose delete was answered. */
+  const deleteAnswered = new Set<string>()
+  /**
+   * The names nib asked to read once their delete was answered, and was told
+   * there is no such note. Until then what shows can be the deleted note.
+   */
+  const readAsGone = new Set<string>()
   const delayed = async (route: Route) => {
     const request = route.request()
     const what = `${request.method()} ${request.url()}`
@@ -334,6 +359,8 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     const random = randomFrom(hash(`${seed} ${call}`))
     const delay = () => (random() < 0.4 ? 0 : random() * slow)
     const changes = request.method() !== "GET" && !request.url().endsWith("/links")
+    const path = new URL(request.url()).searchParams.get("path")?.replace(/\.md$/, "")
+    const askedSince = path !== undefined && deleteAnswered.has(path)
     calls.set(call, Date.now())
     try {
       await sleep(delay())
@@ -343,6 +370,8 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
       }
       const response = await route.fetch().finally(() => changes && changing--)
       await sleep(delay())
+      if (path !== undefined && request.method() === "DELETE") deleteAnswered.add(path)
+      if (askedSince && request.method() === "GET" && response.status() === 404) readAsGone.add(path)
       await route.fulfill({ response })
     } catch (err) {
       if (page.isClosed()) return
@@ -371,10 +400,18 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
   const compare = (title: string, shown: string) => {
     notTheDeleted(title)
     let note = called(title) ?? copied(title, shown)
+    if (note?.deleted && shown === "" && readAsGone.has(title)) {
+      // Gone back to since: an empty note by its name, which is a new one.
+      forget(note)
+      note = undefined
+    }
     const was = former.get(title)
     if (!note && was && !was.deleted) throw new Failure(`the editor shows ${JSON.stringify(shown)} as ${title}, which is now ${show(was)}`)
     // A name nobody has: a note not made yet, which a link led to.
-    if (!note && !OTHERS.has(title)) note = add(title, "", false)
+    if (!note && !OTHERS.has(title)) {
+      note = add(title, "", false)
+      if (free.includes(title)) free.splice(free.indexOf(title), 1)
+    }
     // What is typed in a note as it is being deleted is not looked at.
     if (!note || note.deleted) return null
     const text = plain(shown)
@@ -663,6 +700,8 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
         // renamed, whose row in the tree can still have the old name.
         if (!note?.made || note.names.size > 1 || living().length < 3) return
         const { title } = await screen()
+        deleteAnswered.delete(note.name)
+        readAsGone.delete(note.name)
         const gone = await fromMenu([`${note.name}.md`], "Delete")
         if (!gone) return
         note.deleted = true
