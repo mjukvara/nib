@@ -4135,6 +4135,77 @@ try {
       await seen(),
     )
     await release()
+
+    // The page stays until the new one arrives, here for a second. What is done
+    // in it by then is set going first, as Playwright waits for the new one.
+    const slowPage = async (route: Route) => {
+      await new Promise((done) => setTimeout(done, 1000))
+      await route.continue().catch(() => {})
+    }
+    /** Press F5, have `leaving` done once the page is on its way, and return whether the note could be typed in, by title. */
+    const pressReload = async (leaving: "open" | "back", hash = "") => {
+      await app.evaluate(
+        ({ leaving, hash }) => {
+          sessionStorage.removeItem("typable")
+          const typable: Record<string, boolean> = {}
+          window.addEventListener(
+            "beforeunload",
+            () => {
+              setTimeout(() => (leaving === "back" ? history.back() : (location.hash = hash)), 100)
+              setInterval(() => {
+                const title = document.querySelector<HTMLInputElement>("#note-title")!.value
+                typable[title] = !document.querySelector("[inert] .cm-editor")
+                sessionStorage.setItem("typable", JSON.stringify(typable))
+              }, 20)
+            },
+            { once: true },
+          )
+        },
+        { leaving, hash },
+      )
+      await app.keyboard.press("F5", { noWaitAfter: true })
+    }
+    const typable = () => app.evaluate(() => JSON.parse(sessionStorage.getItem("typable") ?? "{}"))
+    await app.route(APP_URL, slowPage)
+    try {
+      const loaded = app.waitForEvent("load")
+      await pressReload("open", encodeURIComponent(`${FIRST}.md`))
+      await loaded
+      const were = JSON.stringify(await typable())
+      check(
+        were === JSON.stringify({ [SECOND]: false, [FIRST]: false }),
+        "once F5 is reloading, neither the note showing nor one opened then takes typing",
+        were,
+      )
+      check(await showing(FIRST), "and the note opened then is the one that shows after it", await seen())
+      await app.evaluate((hash) => (location.hash = hash), encodeURIComponent(`${SECOND}.md`))
+      await showing(SECOND, "again")
+      await app.evaluate(() => ((window as any).__stayed = true))
+      await pressReload("back")
+      await waits.until(async () => (await typable())[FIRST] === true)
+      check(
+        (await app.evaluate(() => !!(window as any).__stayed)) && (await typable())[FIRST] === true,
+        "going back meanwhile calls the reload off, and the note gone back to can be typed in",
+        JSON.stringify(await typable()),
+      )
+      await app.evaluate((hash) => (location.hash = hash), encodeURIComponent(`${SECOND}.md`))
+      await showing(SECOND, "again")
+      await app.evaluate(() => {
+        const view = (window as any).__view
+        view.focus()
+        view.dispatch({ selection: { anchor: view.state.doc.length } })
+      })
+      await app.keyboard.type(" and on")
+      const saved = await diskHolds(fileOf(SECOND), "again and on")
+      const stayed = await app.evaluate(() => !!(window as any).__stayed)
+      check(
+        saved && stayed,
+        "and a note opened after that does not reload the page, and keeps what is typed in it",
+        JSON.stringify({ saved, stayed }),
+      )
+    } finally {
+      await app.unroute(APP_URL, slowPage)
+    }
   } finally {
     await context.close()
     rmSync(`${VAULT}/${FOLDER}`, { recursive: true, force: true })

@@ -173,9 +173,10 @@ has.
 
 A note is saved on its own half a second after typing stops. `Mod-R` or
 `F5` reloads once that save is written, and asks about a clash first if
-there is one. A reload from a browser's own button cannot wait: the save is
-sent as the page goes, up to the 64 kB a browser lets through, and a clash
-then goes unasked.
+there is one. A name being typed in the title is given to the note first. The
+note takes no typing from the key until the page is back. A reload from a
+browser's own button cannot wait: the save is sent as the page goes, up to the
+64 kB a browser lets through, and a clash then goes unasked.
 
 Closing the app's window saves first too, with another try at any save that
 failed before, and the window goes once that is done. If a save fails, it stays

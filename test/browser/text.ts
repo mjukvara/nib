@@ -34,8 +34,8 @@ type Step =
   | { do: "renameTaken"; note: number; ms?: number }
   | { do: "delete"; note: number }
   | { do: "duplicate"; note: number }
-  /** By the key, which waits for what is typed to be saved. */
-  | { do: "reload" }
+  /** By the key, which waits for what is typed to be saved. With `typing`, that goes on until the page is gone. */
+  | { do: "reload"; typing?: boolean }
   /** Another program writes to notes, over each or, as a sync does, by putting a new file in its place. */
   | { do: "outside"; notes: number[]; replace?: boolean }
   | { do: "outsideNew" }
@@ -155,6 +155,7 @@ const KEPT: { label: string; sequence: Sequence }[] = [
     },
   },
   {
+    // Two bugs: the second needed the page to be slow to load too.
     label: "a reload just after the note showing was deleted does not show it, empty",
     sequence: {
       seed: 1,
@@ -232,6 +233,14 @@ const KEPT: { label: string; sequence: Sequence }[] = [
         { do: "outside", notes: [1] },
         { do: "settle" },
       ],
+    },
+  },
+  {
+    label: "nothing typed while the page reloads is taken and then lost",
+    sequence: {
+      seed: 1,
+      slow: 600,
+      steps: [{ do: "open", note: 1 }, { do: "settle" }, { do: "type" }, { do: "reload", typing: true }, { do: "settle" }],
     },
   },
   // The next three never failed: a seed seldom does this to the note showing.
@@ -368,7 +377,7 @@ function sequenceFrom(seed: number): Sequence {
     [3, () => ({ do: "renameTaken", note: some(10), ms: often(0.4) && 100 + some(800) })],
     [4, () => ({ do: "delete", note: some(10) })],
     [5, () => ({ do: "duplicate", note: some(10) })],
-    [3, () => ({ do: "reload" })],
+    [3, () => ({ do: "reload", typing: true })],
     [9, () => ({ do: "outside", notes: Array.from({ length: 1 + some(3) }, () => some(10)), replace: often(0.5) })],
     [2, () => ({ do: "outsideNew" })],
     [
@@ -400,6 +409,13 @@ const fileOf = (name: string) => `${VAULT}/${name}.md`
 const notesOnDisk = () => readdirSync(VAULT).filter((file) => file.endsWith(".md")).map((file) => file.slice(0, -3))
 /** The vault's own notes, which the sequences leave alone. */
 const OTHERS = new Set(notesOnDisk())
+
+/** A word the page typed by itself, and what the note with this title had before it. */
+interface Typed {
+  title: string
+  was: string
+  word: string
+}
 
 /** What is on screen, taken in one go. */
 interface Screen {
@@ -517,6 +533,14 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     }
   }
   await page.route(/\/api\/(?!watch)/, delayed)
+  // The page that is reloaded stays until the new one arrives.
+  let loads = 0
+  await page.route(APP_URL, async (route) => {
+    await sleep(randomFrom(hash(`${seed} load ${loads++}`))() * slow)
+    await route.continue().catch((err) => {
+      if (!page.isClosed()) throw err
+    })
+  })
 
   /** Whether the editor may show the note empty, as another program removed it. */
   const mayBeEmpty = ({ removed }: Note) => removed !== null && !removed.typed && !removed.showing
@@ -811,6 +835,19 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     if (await fromMenu([...note.names].map((name) => `${name}.md`), "Duplicate")) copies.push(copy)
   }
 
+  /** Tell the model what the page typed by itself as it was reloaded, as far as it has not heard. */
+  let heard = 0
+  const typedLeaving = async () => {
+    const all: Typed[] = await page.evaluate(() => JSON.parse(sessionStorage.getItem("typedLeaving") ?? "[]"))
+    for (const { title, was, word } of all.slice(heard)) {
+      heard++
+      const note = compare(title, was)
+      if (!note) continue
+      note.words.add(word)
+      typed(note, `${was}${word} `)
+    }
+  }
+
   const take = async (step: Step) => {
     if (!["type", "undo", "outside", "outsideNew", "outsideRemove", "wait", "waitRefused", "settle", "reload"].includes(step.do)) deletedShowing = null
     if (!["type", "undo", "outside", "outsideNew", "outsideRemove", "wait", "waitRefused", "settle"].includes(step.do))
@@ -948,17 +985,35 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
         return duplicate(note)
       }
       case "reload": {
-        const asked = await page.evaluate(() => {
-          if (document.querySelector(".nib-switcher-backdrop")) return false
-          ;(window as any).__leaving = true
-          window.dispatchEvent(new KeyboardEvent("keydown", { key: "F5", code: "F5", cancelable: true }))
-          return true
-        })
+        const asked = await page.evaluate(
+          ({ mark, untyped, others }) => {
+            if (document.querySelector(".nib-switcher-backdrop")) return false
+            ;(window as any).__leaving = true
+            window.dispatchEvent(new KeyboardEvent("keydown", { key: "F5", code: "F5", cancelable: true }))
+            if (mark === null) return true
+            // By the page itself, as Playwright does nothing in it once it is about to go.
+            const all: Typed[] = []
+            setInterval(() => {
+              const title = document.querySelector<HTMLInputElement>("#note-title")!.value
+              if (document.querySelector(untyped) || others.includes(title)) return
+              const view = (window as any).__view
+              const was: string = view.state.doc.toString()
+              const word = `${mark}.${all.length}`
+              view.dispatch({ changes: { from: was.length, insert: `${word} ` }, userEvent: "input.type" })
+              all.push({ title, was, word })
+              sessionStorage.setItem("typedLeaving", JSON.stringify(all))
+            }, 40)
+            return true
+          },
+          { mark: step.typing ? word() : null, untyped: UNTYPED, others: [...OTHERS] },
+        )
         if (!asked) return
+        heard = 0
         let reloaded = false
         await waitFor(async () => {
           try {
             // It waits for the answer about a clash too.
+            if ((await screen()).question !== null) await typedLeaving()
             await answer(true)
             reloaded = await page.evaluate(() => !(window as any).__leaving && !!(window as any).__view)
           } catch (err) {
@@ -968,6 +1023,8 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
           return reloaded
         })
         if (!reloaded) throw new Failure("the page does not reload")
+        await typedLeaving()
+        await page.evaluate(() => sessionStorage.removeItem("typedLeaving"))
         reloadedSince = true
         // The key waited for the deletes too. An entry of the history from
         // before can still open an empty note by a deleted one's name, which

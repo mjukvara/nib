@@ -13,6 +13,12 @@ own.
 - Typing right after *Load theirs* no longer goes into the text being given up,
   where it was lost when the note was read. The note takes no typing until the
   text from disk shows, a moment later.
+- What is typed after F5 or Ctrl-R no longer goes into a page that is about to
+  go, where it was lost. The note takes no typing from the key until the page is
+  back. A name being typed in the title is given to the note first, and links
+  still being updated after a rename are waited for.
+- F5 right after deleting the note you were in no longer shows it again, empty,
+  when the page is slow to load.
 
 ## 2026-12-25
 

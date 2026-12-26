@@ -1398,6 +1398,7 @@ try {
 // load can find the write landed by then.
 const RELOADED = "browser-check-reloaded"
 const reloadedFile = `${VAULT}/${RELOADED}.md`
+const namedFile = `${VAULT}/${RELOADED}-named.md`
 let writeHeld = false
 let reloadedEarly = false
 const slowWrite = async (route: Route) => {
@@ -1452,6 +1453,20 @@ try {
       .catch(() => {})
   }
 
+  // A name being typed in the title is the note's before the page goes.
+  await page.locator("#note-title").click()
+  await page.keyboard.press("Control+a")
+  await page.keyboard.type(`${RELOADED}-named`)
+  const again = page.waitForEvent("load")
+  await page.keyboard.press("F5")
+  await again
+  await noteOpen(`${RELOADED}-named.md`)
+  check(
+    existsSync(namedFile) && !existsSync(reloadedFile) && readFileSync(namedFile, "utf8") === (await noteNow()),
+    "F5 gives the note the name being typed in the title",
+    JSON.stringify([existsSync(namedFile), existsSync(reloadedFile), await noteNow()]),
+  )
+
   // The browser's own reload button gives no chance to wait, and the write
   // is handed over as the page goes.
   await page.locator(".cm-content").click()
@@ -1459,13 +1474,13 @@ try {
   await page.keyboard.type(" kept")
   await page.reload({ waitUntil: "networkidle" })
   check(
-    await diskHolds(reloadedFile, "typed then again kept"),
+    await diskHolds(namedFile, "typed then again kept"),
     "a reload from the browser's button still writes the last typing",
-    JSON.stringify(existsSync(reloadedFile) ? readFileSync(reloadedFile, "utf8") : ""),
+    JSON.stringify(existsSync(namedFile) ? readFileSync(namedFile, "utf8") : ""),
   )
   await page.waitForSelector(".cm-content")
 } finally {
-  if (existsSync(reloadedFile)) unlinkSync(reloadedFile)
+  for (const file of [reloadedFile, namedFile]) if (existsSync(file)) unlinkSync(file)
 }
 
 // Right click in the tree: duplicate, rename, delete.

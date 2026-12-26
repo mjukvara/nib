@@ -1640,7 +1640,8 @@ async function switchVault() {
  *
  * The `text` is the editor and the title alone, until nib has a note to show,
  * its first or the one after a note closed or deleted, or the text on disk in
- * place of the one given up for it: what is typed there would not be saved.
+ * place of the one given up for it, and until a reload is done: what is typed
+ * there would not be saved.
  * Tabs and shortcuts work, since no other vault's note is there for them to act
  * on.
  *
@@ -1706,6 +1707,32 @@ window.addEventListener(
 /** Whether a key is one that reloads the page, hard or not. */
 const reloads = (event: KeyboardEvent) =>
   event.key === "F5" || ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === "r")
+
+/**
+ * Reload once everything is on disk, a name being typed in the title too.
+ *
+ * The page stays until the new one arrives, and what is typed in it by then
+ * would be saved nowhere, so the note takes no typing from the key on. The hold
+ * is one of its own, as a note still being read can show at any time and lets
+ * go of `holdText`. Going back or forward calls the reload off, in Chromium at
+ * least, and then the note can be typed in again. So does the browser's Stop
+ * button, but nothing tells the page: the note stays held until another reload,
+ * or until going back or forward.
+ */
+async function saveAndReload() {
+  const release = hold("text")
+  await saveEverything("reloading")
+  const moved = (event: PopStateEvent) => {
+    // Another note was opened, as after a delete: its entry is new, with no
+    // state yet. The reload under way would come back to the one before.
+    if (!event.state) return location.reload()
+    // No reload is under way any more, so a note opened later asks for none.
+    window.removeEventListener("popstate", moved)
+    release()
+  }
+  window.addEventListener("popstate", moved)
+  location.reload()
+}
 
 /**
  * Write everything, a name being typed in the title too: it renames the note
@@ -2404,10 +2431,11 @@ async function main() {
   // The app's window closing is not left to `beforeunload`: the shell ends
   // with its window, and takes a save handed over then with it.
   void beforeClosing(savedForClosing)
-  // Reloading by the keys waits for the note to be written first: up to
-  // half a second of typing is still waiting on the save debounce, and a
-  // reload that went ahead would drop it. In the capture phase and claimed
-  // outright, so neither the editor nor the browser acts on the key first.
+  // Reloading by the keys, hard or not, waits for the note to be written
+  // first: up to half a second of typing is still waiting on the save
+  // debounce, and a reload that went ahead would drop it. In the capture
+  // phase and claimed outright, so neither the editor nor the browser acts on
+  // the key first.
   window.addEventListener(
     "keydown",
     (event) => {
@@ -2415,11 +2443,7 @@ async function main() {
       event.preventDefault()
       event.stopPropagation()
       if (event.repeat) return
-      // A hard reload, with Shift, saves first too. Twice, for what is typed
-      // while the first is under way. Neither rejects, or no reload would come.
-      void saves.flush()
-        .then(() => saves.flush())
-        .then(() => location.reload())
+      void saveAndReload()
     },
     true,
   )
