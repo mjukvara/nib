@@ -13,7 +13,8 @@
  *   bun run test/browser/text.ts hunt 1000 50          # seeds 1000 to 1049; shrinks what fails
  *   bun run test/browser/text.ts replay '<sequence>'   # one sequence, as a failure prints it
  */
-import { existsSync, readdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
+import { basename, dirname } from "node:path"
 import { errors, type Page, type Route } from "playwright"
 import { APP_URL, LIMIT, VAULT, browser, check, finish } from "./setup.ts"
 
@@ -38,6 +39,10 @@ type Step =
   | { do: "renameTaken"; note: number; ms?: number; open?: boolean; remove?: boolean }
   | { do: "delete"; note: number }
   | { do: "duplicate"; note: number }
+  /** Drag the note into a folder, counted from the vault's root. */
+  | { do: "move"; note: number; folder: number }
+  /** Give a folder another name or, with `into`, drag it into another one. */
+  | { do: "moveFolder"; folder: number; into?: number }
   /** By the key, which waits for what is typed to be saved. With `typing`, that goes on until the page is gone. */
   | { do: "reload"; typing?: boolean }
   /** Another program writes to notes, over each or, as a sync does, by putting a new file in its place. */
@@ -264,6 +269,41 @@ const KEPT: { label: string; sequence: Sequence }[] = [
       ],
     },
   },
+  {
+    label: "a note still being renamed as its folder is renamed too keeps its text and its file",
+    sequence: {
+      seed: 1,
+      slow: 600,
+      steps: [
+        { do: "open", note: 0 },
+        { do: "settle" },
+        { do: "move", note: 0, folder: 1 },
+        { do: "settle" },
+        { do: "type" },
+        { do: "rename" },
+        { do: "moveFolder", folder: 0 },
+        // Until after both are done.
+        ...Array.from({ length: 6 }, (): Step[] => [{ do: "type" }, { do: "wait", ms: 400 }]).flat(),
+        { do: "settle" },
+      ],
+    },
+  },
+  {
+    label: "a note still being moved into a folder as that is renamed keeps its text and its file",
+    sequence: {
+      seed: 1,
+      slow: 600,
+      steps: [
+        { do: "open", note: 0 },
+        { do: "settle" },
+        { do: "move", note: 0, folder: 1 },
+        { do: "moveFolder", folder: 0 },
+        // Until after both are done.
+        ...Array.from({ length: 6 }, (): Step[] => [{ do: "type" }, { do: "wait", ms: 400 }]).flat(),
+        { do: "settle" },
+      ],
+    },
+  },
   // The next three never failed: a seed seldom does this to the note showing.
   {
     label: "a note another program just removed keeps its text when nib cannot rename it",
@@ -316,10 +356,11 @@ const KEPT: { label: string; sequence: Sequence }[] = [
  * fails it, and chance as little as can be: they are picked to stay clear of the
  * bugs a hunt has found and that are not fixed yet.
  */
-const SEEDS = [1031, 2606, 3586, 5014]
-/** How long a random sequence is, and how many notes there are at its start. */
+const SEEDS = [1031, 2606, 5014, 15131]
+/** How long a random sequence is, and how many notes, and folders with nothing in them, there are at its start. */
 const STEPS = 40
 const FIRST_NOTES = 4
+const FIRST_FOLDERS = 2
 /** Without a call to the vault for this long, past the debounce of a save and of the watch, nothing is under way. */
 const QUIET_MS = 700
 /** How often a sequence is tried that the vault leaves without an answer. */
@@ -346,6 +387,11 @@ interface Note {
   /** Whether it should be on disk: a note a link led to is not until it is typed in. */
   made: boolean
   deleted: boolean
+  /**
+   * Whether it is or was in a folder. Its name is not given to another note
+   * then: a title does not say which of two in different folders it is.
+   */
+  filed: boolean
   /**
    * Set once another program removed it. `typed` says that nib had text of its
    * own to lose, or was given some since: that has to be on disk again, or asked
@@ -398,6 +444,8 @@ function sequenceFrom(seed: number): Sequence {
     [3, () => ({ do: "renameTaken", note: some(10), ms: often(0.4) && 100 + some(800), open: often(0.3), remove: often(0.5) })],
     [4, () => ({ do: "delete", note: some(10) })],
     [5, () => ({ do: "duplicate", note: some(10) })],
+    [6, () => ({ do: "move", note: some(10), folder: some(6) })],
+    [5, () => ({ do: "moveFolder", folder: some(6), into: often(0.3) && some(6) })],
     [3, () => ({ do: "reload", typing: true })],
     [9, () => ({ do: "outside", notes: Array.from({ length: 1 + some(3) }, () => some(10)), replace: often(0.5) })],
     [2, () => ({ do: "outsideNew" })],
@@ -426,8 +474,36 @@ const plain = (text: string) => text.replace(/\[\[[^\]]*\]\]/g, "[[]]")
 const wordsOf = (text: string) => plain(text).split(/\s+/).filter(Boolean)
 /** Whether nib could call a copy of the note with these names this. */
 const namesCopyOf = (names: Set<string>, name: string) => names.has(name.replace(/ \d+$/, "")) && !names.has(name)
-const fileOf = (name: string) => `${VAULT}/${name}.md`
-const notesOnDisk = () => readdirSync(VAULT).filter((file) => file.endsWith(".md")).map((file) => file.slice(0, -3))
+/** The folders of the sequences there are, by path, ones inside others too, the first made first. */
+const foldersOnDisk = (inside = ""): string[] =>
+  readdirSync(`${VAULT}/${inside}`, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory() && /^dir\d+$/.test(entry.name))
+    .sort((a, b) => Number(a.name.slice(3)) - Number(b.name.slice(3)))
+    .flatMap(({ name }) => [inside + name, ...foldersOnDisk(`${inside}${name}/`)])
+/**
+ * Once a folder went from a path, the dev server hears of nothing in one that
+ * is there later (Bun 1.3.13's `fs.watch`). So no two sequences have a folder
+ * of the same name, no folder goes back to where one was, and other programs
+ * leave the notes alone in one that nib made there again. These are the paths
+ * that folders left, or are about to, with which folder it was.
+ */
+const leftPaths = new Map<string, number>()
+let folderNames = 0
+const newFolder = () => `dir${++folderNames}`
+const unheard = (file: string) => {
+  const was = leftPaths.get(dirname(file).slice(VAULT.length + 1))
+  return was !== undefined && was !== statSync(dirname(file)).ino
+}
+/** The files of the notes in the vault's root and those folders. */
+const filesOnDisk = () =>
+  ["", ...foldersOnDisk()].flatMap((folder) => {
+    const path = folder ? `${VAULT}/${folder}` : VAULT
+    return readdirSync(path).filter((file) => file.endsWith(".md")).map((file) => `${path}/${file}`)
+  })
+const nameOf = (file: string) => basename(file, ".md")
+const notesOnDisk = () => filesOnDisk().map(nameOf)
+/** Where the note is, whichever folder that is, or where it would be in the root. */
+const fileOf = (name: string) => filesOnDisk().find((file) => nameOf(file) === name) ?? `${VAULT}/${name}.md`
 /** The vault's own notes, which the sequences leave alone. */
 const OTHERS = new Set(notesOnDisk())
 
@@ -462,7 +538,9 @@ async function run(sequence: Sequence, trace = false): Promise<string | null> {
 
 /** In a window of its own. `trace` prints each step, and what is on screen before it. */
 async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise<string | null> {
-  for (const name of notesOnDisk()) if (!OTHERS.has(name)) rmSync(fileOf(name))
+  for (const file of filesOnDisk()) if (!OTHERS.has(nameOf(file))) rmSync(file)
+  for (const folder of foldersOnDisk()) rmSync(`${VAULT}/${folder}`, { recursive: true, force: true })
+  for (let n = 0; n < FIRST_FOLDERS; n++) mkdirSync(`${VAULT}/${newFolder()}`)
   const notes: Note[] = []
   let words = 0
   const word = () => `w${++words}`
@@ -472,7 +550,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
   const former = new Map<string, Note>()
   const newName = (reuse?: boolean) => (reuse && free.length ? free.shift()! : `note${++named}`)
   const add = (name: string, text: string, made = true) => {
-    const note: Note = { name, names: new Set([name]), text, theirs: null, earlier: [], clash: false, words: new Set(wordsOf(text)), made, deleted: false, removed: null }
+    const note: Note = { name, names: new Set([name]), text, theirs: null, earlier: [], clash: false, words: new Set(wordsOf(text)), made, deleted: false, filed: false, removed: null }
     notes.push(note)
     return note
   }
@@ -486,7 +564,9 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     const copy = could.find(({ texts }) => texts.some((t) => plain(t) === plain(text)))
     if (!copy) throw new Failure(`${name} is ${JSON.stringify(text)}, copied from ${show(could[0]!.of)}`)
     copies = copies.filter((other) => other !== copy)
-    return add(name, text)
+    const note = add(name, text)
+    note.filed = copy.of.filed
+    return note
   }
   /** The note has, or may be given, this text: a copy still to be made can have it too. */
   const canHave = (note: Note, text: string) => {
@@ -499,6 +579,15 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
 
   const context = await browser.newContext({ viewport: { width: 1000, height: 900 } })
   const page = await context.newPage()
+  /** The row of a note in the tree by one of these titles, with the folders all open. */
+  await page.addInitScript(() => {
+    ;(window as any).__row = (titles: string[]) => {
+      let shut: HTMLElement | null
+      while ((shut = document.querySelector('.nib-tree-dir[data-path^="dir"][aria-expanded="false"]'))) shut.click()
+      const rows = [...document.querySelectorAll<HTMLElement>(".nib-tree-file[data-path]")]
+      return rows.find((row) => titles.includes(row.dataset.path!.split("/").pop()!.slice(0, -3)))
+    }
+  })
   const thrown: string[] = []
   page.on("pageerror", (err) => thrown.push(String(err)))
 
@@ -530,7 +619,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     const random = randomFrom(hash(`${seed} ${call}`))
     const delay = () => (random() < 0.4 ? 0 : random() * slow)
     const changes = request.method() !== "GET" && !request.url().endsWith("/links")
-    const path = new URL(request.url()).searchParams.get("path")?.replace(/\.md$/, "")
+    const path = new URL(request.url()).searchParams.get("path")?.replace(/^.*\/|\.md$/g, "")
     const askedSince = path !== undefined && deleteAnswered.has(path)
     calls.set(call, Date.now())
     try {
@@ -588,6 +677,8 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
   const misnamed = (title: string, shown: string) => {
     if (refused?.to !== title) return undefined
     const { note, other } = refused
+    // What is typed as it is being deleted is not kept in `text`.
+    if (note.deleted && plain(shown).startsWith(plain(note.text))) return note
     const theirs = note.theirs === null ? [] : [note.theirs, ...note.earlier]
     if ([note.text, ...theirs].some((text) => plain(text) === plain(shown))) return note
     // It went through on disk, and nib has not been told so yet.
@@ -662,7 +753,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
   const answer = async (leaving = false) => {
     const { question } = await screen()
     if (question === null) return false
-    const note = called(question.match(/^"(.*)\.md" was changed/)?.[1] ?? "")
+    const note = called(question.match(/^"(?:.*\/)?(.*)\.md" was changed/)?.[1] ?? "")
     if (!note) throw new Failure(`nib asks about a note there is not: ${question}`)
     if (note.theirs === null && !note.removed && !note.deleted) throw new Failure(`nib asks whose ${show(note)} to keep, and only nib changed it`)
     const mine = hash(`${seed} ${note.theirs ?? note.name}`) % 2 === 0
@@ -684,7 +775,10 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
   /** What is wrong with the files, once all is quiet. */
   const wrongOnDisk = (): string | null => {
     wentThrough()
-    const there = new Set(notesOnDisk().filter((name) => !OTHERS.has(name)))
+    const names = notesOnDisk().filter((name) => !OTHERS.has(name))
+    const there = new Set(names)
+    const twice = names.find((name, at) => names.indexOf(name) !== at)
+    if (twice) return `${twice} is on disk in two folders`
     for (const name of there) if (!called(name)) copied(name, readFileSync(fileOf(name), "utf8"))
     const missing = copies.find(({ unsure }) => !unsure)
     if (missing) return `the copy of ${show(missing.of)} is not on disk`
@@ -713,7 +807,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     for (const old of note.names) {
       if (old === name) continue
       // Not the name of a copy, which nib gives out itself.
-      if (!old.includes(" ")) free.push(old)
+      if (!old.includes(" ") && !note.filed) free.push(old)
       former.set(old, note)
     }
     note.names = new Set(name === undefined ? [] : [name])
@@ -746,6 +840,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     if (wrong) throw new Failure(wrong)
     refused = null
     copies = []
+    moved = false
     const there = new Set(notesOnDisk())
     for (const note of notes) {
       // Removed, and its name another note's by now.
@@ -783,7 +878,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
   const writeTo = (note: Note, replace?: boolean) => {
     wentThrough()
     const name = [...note.names].find((name) => existsSync(fileOf(name)))
-    if (!name || note.deleted) return
+    if (!name || note.deleted || unheard(fileOf(name))) return
     const was = readFileSync(fileOf(name), "utf8")
     if (note.theirs === null) note.clash = plain(was) !== plain(note.text)
     else note.earlier.push(note.theirs)
@@ -792,9 +887,10 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     note.theirs = `${was}${mark} `
     canHave(note, note.theirs)
     // A name the vault does not list, as sync programs use.
-    const target = replace ? `${VAULT}/.sync-${name}.tmp` : fileOf(name)
+    const file = fileOf(name)
+    const target = replace ? `${dirname(file)}/.sync-${name}.tmp` : file
     writeFileSync(target, note.theirs)
-    if (replace) renameSync(target, fileOf(name))
+    if (replace) renameSync(target, file)
   }
 
   /** Have another program remove the note, or rename it. Returns whether it was there to remove. */
@@ -805,7 +901,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     await write([
       () => {
         const file = fileOf(note.name)
-        if (!existsSync(file)) return
+        if (!existsSync(file) || unheard(file)) return
         there = true
         const text = readFileSync(file, "utf8")
         note.removed = { name: note.name, typed: plain(text) !== plain(note.text), showing }
@@ -819,20 +915,18 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
   /** Click the note's row in the tree. */
   const openRow = (note: Note, ctrlKey = false) =>
     page.evaluate(
-      ({ paths, ctrlKey }) => {
-        const rows = [...document.querySelectorAll<HTMLElement>(".nib-tree-file[data-path]")]
-        rows.find((row) => paths.includes(row.dataset.path!))?.dispatchEvent(new MouseEvent("click", { ctrlKey, bubbles: true }))
+      ({ names, ctrlKey }) => {
+        ;(window as any).__row(names)?.dispatchEvent(new MouseEvent("click", { ctrlKey, bubbles: true }))
       },
-      { paths: [...note.names].map((name) => `${name}.md`), ctrlKey },
+      { names: [...note.names], ctrlKey },
     )
 
-  /** Pick `item` in the menu of the note at one of `paths`, and say yes if nib asks. Returns whether it was there to pick. */
-  const fromMenu = (paths: string[], item: string) =>
+  /** Pick `item` in the menu of the note by one of `names`, and say yes if nib asks. Returns whether it was there to pick. */
+  const fromMenu = (names: string[], item: string) =>
     page.evaluate(
-      ({ paths, item }) => {
+      ({ names, item }) => {
         if (document.querySelector(".nib-switcher-backdrop")) return false
-        const rows = [...document.querySelectorAll<HTMLElement>(".nib-tree-file[data-path]")]
-        const row = rows.find((row) => paths.includes(row.dataset.path!))
+        const row = (window as any).__row(names) as HTMLElement | undefined
         if (!row) return false
         row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 50, clientY: 50 }))
         const items = [...document.querySelectorAll<HTMLElement>(".nib-menu-item")]
@@ -840,7 +934,29 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
         document.querySelector<HTMLElement>(".nib-confirm-go")?.click()
         return true
       },
-      { paths, item },
+      { names, item },
+    )
+
+  /** Whether a note was moved or a folder given another path since all was last quiet. */
+  let moved = false
+  /** Drop a note, or a folder, on a folder in the tree, or on the root for "". Returns whether both were there. */
+  const drag = (what: { names?: string[]; folder?: string }, into: string) =>
+    page.evaluate(
+      ({ names, folder, into }) => {
+        const find = (window as any).__row
+        // Asked for in any case, as it opens the folders.
+        const note = find(names ?? [])
+        const dir = (path: string) => document.querySelector<HTMLElement>(`.nib-tree-dir[data-path="${path}"]`)
+        const row = folder === undefined ? note : dir(folder)
+        const target = into ? dir(into) : document.querySelector(".nib-tree-pane")
+        if (!row || !target || document.querySelector(".nib-switcher-backdrop")) return false
+        const dataTransfer = new DataTransfer()
+        row.dispatchEvent(new DragEvent("dragstart", { dataTransfer, bubbles: true }))
+        target.dispatchEvent(new DragEvent("drop", { dataTransfer, bubbles: true, cancelable: true }))
+        row.dispatchEvent(new DragEvent("dragend", { dataTransfer, bubbles: true }))
+        return true
+      },
+      { ...what, into },
     )
 
   /** Rename the note showing, if it is one of `able`. The name takes `ms` to type. */
@@ -871,7 +987,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     const { title } = await screen()
     deleteAnswered.delete(note.name)
     readAsGone.delete(note.name)
-    const gone = await fromMenu([`${note.name}.md`], "Delete")
+    const gone = await fromMenu([note.name], "Delete")
     if (!gone) return
     note.deleted = true
     reloadedSince = false
@@ -882,10 +998,12 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     // Not when a copy of it was just renamed or deleted: the new one can
     // get the name that one had, and the model could not tell them apart.
     const leftName = (other: Note) => isGone(other) || other.names.size > 1
-    if (notes.some((other) => leftName(other) && [...other.names].some((name) => namesCopyOf(note.names, name)))) return
+    // Nor when one is there and may be in another folder, where that name is free.
+    const elsewhere = (other: Note) => other.filed || note.filed
+    if (notes.some((other) => (leftName(other) || elsewhere(other)) && [...other.names].some((name) => namesCopyOf(note.names, name)))) return
     const texts = [note.text, ...note.earlier, ...(note.theirs === null ? [] : [note.theirs])]
     const copy = { of: note, names: note.names, texts, unsure: note.removed !== null }
-    if (await fromMenu([...note.names].map((name) => `${name}.md`), "Duplicate")) copies.push(copy)
+    if (await fromMenu([...note.names], "Duplicate")) copies.push(copy)
   }
 
   /** Tell the model what the page typed by itself as it was reloaded, as far as it has not heard. */
@@ -971,7 +1089,9 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
       case "forward":
         return page.evaluate(() => window.history.forward())
       case "create": {
-        const name = newName(step.reuse)
+        // It is made in the folder of the note showing.
+        const filed = called((await screen()).title)?.filed ?? false
+        const name = newName(step.reuse && !filed)
         const asked = await page.evaluate(
           ({ name, ctrlKey }) => {
             if (document.querySelector(".nib-switcher-backdrop")) return false
@@ -985,7 +1105,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
           },
           { name, ctrlKey: !!step.newTab },
         )
-        if (asked) add(name, "")
+        if (asked) add(name, "").filed = filed
         return
       }
       case "renameTaken": {
@@ -993,6 +1113,8 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
         if (refused || !other?.made || other.names.size > 1 || other.removed || !existsSync(fileOf(other.name))) return
         const { title, text } = await screen()
         const note = called(title)
+        // Which is only taken in the same folder.
+        if (moved || (note && dirname(fileOf(note.name)) !== dirname(fileOf(other.name)))) return
         // By its text it is told from the other one, whose name it seems to have for a while.
         if (!note || note === other || !living().includes(note) || !note.made || note.removed || !plain(text).trim()) return
         const typed = await page.evaluate(
@@ -1017,7 +1139,50 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
         // The title can be the one nib is about to be refused.
         if (refused) return
         const able = living().filter((note) => note.made && !note.removed && note.names.size === 1)
-        return renameShowing(able, newName(step.reuse), step.ms)
+        const filed = called((await screen()).title)?.filed
+        return renameShowing(able, newName(step.reuse && !filed), step.ms)
+      }
+      case "move": {
+        const note = pick(step.note)
+        // Not away from a copy still to be made, whose name would be free where the note is then.
+        if (!note?.made || note.removed || refused || copies.length) return
+        const all = ["", ...foldersOnDisk()]
+        if (!(await drag({ names: [...note.names] }, all[step.folder % all.length]!))) return
+        note.filed = moved = true
+        return
+      }
+      case "moveFolder": {
+        const all = foldersOnDisk()
+        const folder = all[step.folder % all.length]
+        if (!folder || refused || copies.length) return
+        const into = step.into === undefined ? undefined : ["", ...all][step.into % (all.length + 1)]!
+        const name = into === undefined ? newFolder() : basename(folder)
+        const parent = into ?? (folder.includes("/") ? dirname(folder) : "")
+        const to = parent ? `${parent}/${name}` : name
+        // With the folders in it.
+        const going = all.filter((path) => path === folder || path.startsWith(`${folder}/`))
+        if (going.some((path) => leftPaths.has(to + path.slice(folder.length)))) return
+        if (to === folder || to.startsWith(`${folder}/`)) return
+        for (const path of going) leftPaths.set(path, statSync(`${VAULT}/${path}`).ino)
+        moved = true
+        if (into !== undefined) {
+          await drag({ folder }, into)
+          return
+        }
+        return page.evaluate(
+          ({ folder, to }) => {
+            ;(window as any).__row([])
+            const row = document.querySelector(`.nib-tree-dir[data-path="${folder}"]`)
+            if (!row || document.querySelector(".nib-switcher-backdrop")) return
+            row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 50, clientY: 50 }))
+            const items = [...document.querySelectorAll<HTMLElement>(".nib-menu-item")]
+            items.find((each) => each.textContent === "Rename folder")!.click()
+            const question = document.querySelector(".nib-ask")!
+            question.querySelector<HTMLInputElement>(".nib-ask-field")!.value = to
+            question.querySelector<HTMLElement>(".nib-confirm-buttons .nib-choice-button")!.click()
+          },
+          { folder, to: name },
+        )
       }
       case "delete": {
         const note = pick(step.note)
@@ -1071,7 +1236,11 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
           }
           return reloaded
         })
-        if (!reloaded) throw new Failure("the page does not reload")
+        if (!reloaded) {
+          // Let go of by nib, and the new one's scripts are still to come, as on a busy machine.
+          if (await page.evaluate(() => !(window as any).__leaving).catch(() => false)) unanswered ??= "the reload, whose page is there but has not started"
+          throw new Failure("the page does not reload")
+        }
         await typedLeaving()
         await page.evaluate(() => sessionStorage.removeItem("typedLeaving"))
         reloadedSince = true
@@ -1129,7 +1298,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     // What is held for a tab, or read again, is what the disk has.
     for (const note of living().filter((note) => note.made)) {
       // One another program just made can still be on its way into the tree.
-      await waitFor(() => page.evaluate((path) => !!document.querySelector(`.nib-tree-file[data-path="${path}"]`), `${note.name}.md`))
+      await waitFor(() => page.evaluate((name) => !!(window as any).__row([name]), note.name))
       await take({ do: "open", note: living().indexOf(note) })
       await waitFor(async () => (await screen()).title === note.name && calls.size === 0)
       if ((await screen()).title !== note.name) throw new Failure(`${show(note)} does not open; ${(await screen()).title} shows`)

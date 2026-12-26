@@ -22,6 +22,10 @@ own.
 - Typing in a note while another one is given its name is no longer lost. That
   could happen in a note not made yet, or one that another program had just
   removed. The note takes no typing until the rename is done or refused.
+- Renaming or moving a folder takes along a note in it that was itself renamed,
+  moved there or made a moment ago. nib went on writing such a note in the old
+  folder, so that typing in it asked whose text to keep, and keeping yours left
+  a second copy there.
 
 ## 2026-12-25
 

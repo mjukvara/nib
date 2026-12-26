@@ -374,7 +374,7 @@ async function readMoved(moves: [from: string, to: string][]) {
   await refreshIndex()
 }
 
-/** The names that moves under way give to notes. */
+/** The names that moves under way give to notes, or the folder, with a slash, that all of them will be in. */
 const namesTaken: string[] = []
 /** Lets go of the text of a note open by one of them. */
 let releaseTaken: (() => void) | null = null
@@ -404,7 +404,9 @@ async function takingNames(names: string[], move: () => Promise<void>) {
  * if not. A hold of its own, as a note that shows lets go of `holdText`.
  */
 function holdTaken() {
-  const taken = openNotes.loaded !== null && namesTaken.includes(openNotes.loaded)
+  const { loaded } = openNotes
+  const isTaken = (name: string) => (name.endsWith("/") ? loaded!.startsWith(name) : name === loaded)
+  const taken = loaded !== null && namesTaken.some(isTaken)
   if (taken) releaseTaken ??= hold("text")
   else if (releaseTaken) {
     releaseTaken()
@@ -1290,6 +1292,20 @@ async function moveFolderInto(path: string, into: string) {
   if (to !== path) await moveFolder(path, to)
 }
 
+/** The notes of the index, by the names they have now. */
+const notesNow = () => vault.notes.map((note) => vault.nameNow(note))
+
+/**
+ * Every note nib knows of in the folder, by the name it has now. The index can
+ * be behind: a note just made, renamed or moved there is not in it yet, but is
+ * open or was written here.
+ */
+function notesUnder(folder: string): string[] {
+  const open = [...openNotes.tabs, ...openNotes.withText(), openNotes.current]
+  const known = [...notesNow(), ...open, ...saves.known()]
+  return [...new Set(known)].filter((note) => note.startsWith(`${folder}/`))
+}
+
 /**
  * Give a folder a new path, renamed or moved. The notes inside follow as a
  * renamed note does, and so do the links that name them by path; a link by
@@ -1298,9 +1314,10 @@ async function moveFolderInto(path: string, into: string) {
 async function moveFolder(path: string, to: string) {
   // The index from before: the watcher can read the vault again before the
   // links are found, and then the old paths are gone from `vault.notes`.
-  const notes = vault.notes
-  const held = notes.filter((note) => note.startsWith(`${path}/`))
-  const moves = held.map((note): [string, string] => [note, to + note.slice(path.length)])
+  let notes = notesNow()
+  const movesOf = (held: string[]) => held.map((note): [string, string] => [note, to + note.slice(path.length)])
+  let held = notesUnder(path)
+  let moves = movesOf(held)
   let updated: Repointed | null
   let failed = ""
   vault.moving(held)
@@ -1314,15 +1331,22 @@ async function moveFolder(path: string, to: string) {
       const inside = (note: string) => note.toLowerCase().startsWith(`${to.toLowerCase()}/`)
       if (taken || notes.some((note) => !held.includes(note) && inside(note))) return null
       // Followed at once, as in `moveNote`.
-      await takingNames(moves.map(([, now]) => now), () =>
+      await takingNames([`${to}/`], () =>
         saves.change(async () => {
+          // Again now that it is its turn: a note in the folder can have been
+          // renamed, or moved in or out, while this waited.
+          notes = notesNow()
+          held = notesUnder(path)
+          vault.moving(held)
+          moves = movesOf([...new Set([...moves.map(([from]) => from), ...held])])
           await renameFolder(path, to)
           entriesRenamed(`${path}/`, `${to}/`)
-          for (const [from, now] of moves) followRename(from, now)
+          for (const [from, now] of movesOf(held)) followRename(from, now)
         }),
       )
       drawTabs(openNotes.current)
-      return repointFolderLinks(notes, new Set(held), path, to)
+      // With those the index does not have yet, for the links to them and in them.
+      return repointFolderLinks([...new Set([...notes, ...held])], new Set(held), path, to)
     })
     if (updated === null) {
       failed = `there is already a folder called ${to}`

@@ -1393,6 +1393,86 @@ try {
     if (got.asking) await page.locator(".nib-choice-button", { hasText: "Keep mine" }).click()
   }
 
+  // A folder renamed while a note in it still is, and then by case alone
+  // before the vault has been read again since a note in it was renamed and
+  // another made.
+  const [HOLDER, HELD] = [`${TYPED} holder`, `${TYPED} held`]
+  const HELD_CASE = HELD.toUpperCase()
+  const renameDir = async (from: string, to: string) => {
+    await page.locator(`.nib-tree-dir[data-path="${from}"]`).click({ button: "right" })
+    await page.locator(".nib-menu-item", { hasText: "Rename folder" }).click()
+    await page.locator(".nib-ask-field").fill(to)
+    await page.keyboard.press("Enter")
+  }
+  const LINKS_IN = `${TYPED} links in`
+  mkdirSync(`${VAULT}/${HOLDER}`)
+  writeFileSync(`${VAULT}/${HOLDER}/in.md`, "in")
+  writeFileSync(typedFile(LINKS_IN), `[[${HELD}/made]]`)
+  await indexed(`${HOLDER}/in.md`)
+  await indexed(`${LINKS_IN}.md`)
+  await pick(`${HOLDER}/in`)
+  await noteOpen(`${HOLDER}/in.md`)
+  const noteCall = await holdCall("rename", "POST", "before")
+  await page.fill("#note-title", "in 2")
+  await page.keyboard.press("Enter")
+  await noteCall.reached()
+  await renameDir(HOLDER, HELD)
+  await noteCall.release()
+  await until(() => existsSync(`${VAULT}/${HELD}`))
+  await settled()
+  await typeOn(" on")
+  await settled()
+  const along = { asking: await asking(), old: existsSync(`${VAULT}/${HOLDER}`), new: holds(`${VAULT}/${HELD}/in 2.md`) }
+  check(
+    !along.asking && !along.old && along.new === "in on",
+    "a note still being renamed as its folder is renamed goes along with it",
+    JSON.stringify(along),
+  )
+  if (along.asking) await page.locator(".nib-choice-button", { hasText: "Keep mine" }).click()
+
+  await indexed(`${HELD}/in 2.md`)
+  let letRead = () => {}
+  const readAgain = new Promise<void>((done) => (letRead = done))
+  const holdReads = async (route: Route) => {
+    await readAgain
+    await route.continue()
+  }
+  await page.route("**/api/index", holdReads)
+  try {
+    await page.fill("#note-title", "in 3")
+    await page.keyboard.press("Enter")
+    await until(() => existsSync(`${VAULT}/${HELD}/in 3.md`))
+    // As a link to a note there is not leads to it.
+    await page.evaluate((path) => (location.hash = encodeURIComponent(path)), `${HELD}/made.md`)
+    await until(async () => (await activeTitle()) === `${HELD}/made.md` && (await docNow()) === "")
+    await typeOn("made")
+    await until(() => holds(`${VAULT}/${HELD}/made.md`) === "made")
+    await renameDir(HELD, HELD_CASE)
+    await until(() => readdirSync(VAULT).includes(HELD_CASE), 5_000)
+    const cased = {
+      dirs: readdirSync(VAULT).filter((dir) => dir.toLowerCase() === HELD.toLowerCase()),
+      status: await page.textContent("#status"),
+    }
+    check(
+      cased.dirs.join() === HELD_CASE,
+      "a folder can change only its case right after a note in it was renamed",
+      JSON.stringify(cased),
+    )
+    await until(() => holds(typedFile(LINKS_IN)) === `[[${HELD_CASE}/made]]`, 5_000)
+    check(
+      holds(typedFile(LINKS_IN)) === `[[${HELD_CASE}/made]]`,
+      "and the links to a note just made in it follow",
+      JSON.stringify(holds(typedFile(LINKS_IN))),
+    )
+  } finally {
+    letRead()
+    await settled()
+    await page.unroute("**/api/index", holdReads)
+  }
+  if (await asking()) await page.locator(".nib-choice-button", { hasText: "Keep mine" }).click()
+  for (const dir of [HOLDER, HELD, HELD_CASE]) rmSync(`${VAULT}/${dir}`, { recursive: true, force: true })
+  unlinkSync(typedFile(LINKS_IN))
+
   // The note in the editor has no tab while the one that took it is read. A
   // change made to it meanwhile is there on going back to it.
   const [LEAVING, SLOW] = [`${TYPED} leaving`, `${TYPED} slow`]
