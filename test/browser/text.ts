@@ -39,10 +39,18 @@ type Step =
   /** Another program writes to notes, over each or, as a sync does, by putting a new file in its place. */
   | { do: "outside"; notes: number[]; replace?: boolean }
   | { do: "outsideNew" }
-  /** Another program removes a note, or gives it another name, which to nib is one note gone and a new one there. */
-  | { do: "outsideRemove"; note: number; rename?: boolean }
+  /**
+   * Another program removes a note, the one showing if none is given, or gives
+   * it another name, which to nib is one note gone and a new one there. nib is
+   * told to do `then` to it at once, mostly before it has heard of that.
+   */
+  | { do: "outsideRemove"; note?: number; rename?: boolean; then?: Then }
   | { do: "wait"; ms: number }
+  /** Until nib has been refused the rename of a note that another program removed, if it is at one. */
+  | { do: "waitRefused" }
   | { do: "settle" }
+
+type Then = "rename" | "delete" | "duplicate"
 
 interface Sequence {
   /** Decides the delays, and how a question about a clash is answered. */
@@ -226,13 +234,59 @@ const KEPT: { label: string; sequence: Sequence }[] = [
       ],
     },
   },
+  // The next three never failed: a seed seldom does this to the note showing.
+  {
+    label: "a note another program just removed keeps its text when nib cannot rename it",
+    sequence: {
+      seed: 1,
+      slow: 600,
+      steps: [
+        { do: "open", note: 1 },
+        { do: "settle" },
+        { do: "outsideRemove", then: "rename" },
+        { do: "waitRefused" },
+        { do: "type" },
+        { do: "settle" },
+      ],
+    },
+  },
+  {
+    label: "no empty copy is made of a note another program just removed",
+    sequence: {
+      seed: 1,
+      slow: 600,
+      steps: [
+        { do: "open", note: 1 },
+        { do: "settle" },
+        { do: "outsideRemove", then: "duplicate" },
+        { do: "wait", ms: 800 },
+        { do: "type" },
+        { do: "settle" },
+      ],
+    },
+  },
+  {
+    label: "a note another program just removed is not brought back by deleting it with unsaved text",
+    sequence: {
+      // The answer is to keep nib's.
+      seed: 3,
+      slow: 600,
+      steps: [
+        { do: "open", note: 1 },
+        { do: "settle" },
+        { do: "type" },
+        { do: "outsideRemove", then: "delete" },
+        { do: "settle" },
+      ],
+    },
+  },
 ]
 /**
  * The seeds the check runs. The same ones each time, so that a change is what
  * fails it, and chance as little as can be: they are picked to stay clear of the
  * bugs a hunt has found and that are not fixed yet.
  */
-const SEEDS = [1046, 1117, 1720, 3345]
+const SEEDS = [1031, 2606, 3586, 5014]
 /** How long a random sequence is, and how many notes there are at its start. */
 const STEPS = 40
 const FIRST_NOTES = 4
@@ -267,8 +321,9 @@ interface Note {
    * own to lose, or was given some since: that has to be on disk again, or asked
    * about. Until then the editor keeps the text if it was `showing`, and has it
    * or shows an empty note once something else was opened, which may read it again.
+   * `name` is what it was called then.
    */
-  removed: { typed: boolean; showing: boolean } | null
+  removed: { name: string; typed: boolean; showing: boolean } | null
 }
 
 /** A copy that was asked for and has not been seen yet. */
@@ -278,6 +333,8 @@ interface Copy {
   names: Set<string>
   /** What its text can be: what the note had when it was asked for, or was given since. */
   texts: string[]
+  /** Whether there may be none, as another program removed the note before it was asked for. */
+  unsure: boolean
 }
 
 class Failure extends Error {}
@@ -314,7 +371,15 @@ function sequenceFrom(seed: number): Sequence {
     [3, () => ({ do: "reload" })],
     [9, () => ({ do: "outside", notes: Array.from({ length: 1 + some(3) }, () => some(10)), replace: often(0.5) })],
     [2, () => ({ do: "outsideNew" })],
-    [5, () => ({ do: "outsideRemove", note: some(10), rename: often(0.4) })],
+    [
+      5,
+      () => ({
+        do: "outsideRemove",
+        note: often(0.6) && some(10),
+        rename: often(0.4),
+        then: often(0.6) && (["rename", "delete", "duplicate"] as const)[some(3)],
+      }),
+    ],
     [20, () => ({ do: "wait", ms: [20, 100, 300, 550, 800][some(5)]! })],
     [6, () => ({ do: "settle" })],
   ]
@@ -542,7 +607,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     else if (note.removed) {
       // Theirs is no note at all, which shows as an empty one.
       if (!mine) note.text = ""
-      note.removed = mine ? null : { typed: false, showing: false }
+      note.removed = mine ? null : { ...note.removed, typed: false, showing: false }
     }
     taken(note)
     await page.locator(".nib-choice-button", { hasText: mine ? "Keep mine" : "Load theirs" }).click()
@@ -557,7 +622,8 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
   const wrongOnDisk = (): string | null => {
     const there = new Set(notesOnDisk().filter((name) => !OTHERS.has(name)))
     for (const name of there) if (!called(name)) copied(name, readFileSync(fileOf(name), "utf8"))
-    if (copies.length) return `the copy of ${show(copies[0]!.of)} is not on disk`
+    const missing = copies.find(({ unsure }) => !unsure)
+    if (missing) return `the copy of ${show(missing.of)} is not on disk`
     for (const note of notes) {
       const files = [...note.names].filter((name) => there.has(name))
       if (note.deleted || !note.made) {
@@ -615,10 +681,12 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     if (!quiet) throw new Error(`still under way: ${[...calls.keys()].join(", ") || "calls, one after the other"}`)
     if (wrong) throw new Failure(wrong)
     refused = null
+    copies = []
     const there = new Set(notesOnDisk())
     for (const note of notes) {
+      // One that is on no disk was not renamed either.
+      const name = [...note.names].find((name) => there.has(name)) ?? note.removed?.name ?? note.name
       if (note.removed?.typed) note.removed = null
-      const name = [...note.names].find((name) => there.has(name)) ?? note.name
       if (note.theirs !== null) note.text = note.theirs
       taken(note)
       forget(note, note.deleted ? undefined : name)
@@ -662,20 +730,23 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     if (replace) renameSync(target, fileOf(name))
   }
 
-  /** Have another program remove the note, or rename it. */
+  /** Have another program remove the note, or rename it. Returns whether it was there to remove. */
   const removeOutside = async (note: Note, rename?: boolean) => {
     // With nothing under way that would show another note, or this one read again.
     const showing = calls.size === 0 && (await screen()).title === note.name
-    return write([
+    let there = false
+    await write([
       () => {
         const file = fileOf(note.name)
         if (!existsSync(file)) return
+        there = true
         const text = readFileSync(file, "utf8")
-        note.removed = { typed: plain(text) !== plain(note.text), showing }
+        note.removed = { name: note.name, typed: plain(text) !== plain(note.text), showing }
         if (rename) renameSync(file, fileOf(add(newName(), text).name))
         else rmSync(file)
       },
     ])
+    return there
   }
 
   /** Pick `item` in the menu of the note at one of `paths`, and say yes if nib asks. Returns whether it was there to pick. */
@@ -695,9 +766,54 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
       { paths, item },
     )
 
+  /** Rename the note showing, if it is one of `able`. The name takes `ms` to type. */
+  const renameShowing = async (able: Note[], to: string, ms?: number) => {
+    const from = await page.evaluate(
+      ({ to, able, ms }) => {
+        const title = document.querySelector<HTMLInputElement>("#note-title")!
+        const was = title.value
+        if (document.querySelector(".nib-switcher-backdrop, [inert] #note-title") || !able.includes(was)) return null
+        title.focus()
+        title.value = to
+        if (!ms) title.blur()
+        return was
+      },
+      { to, ms, able: able.map((note) => note.name) },
+    )
+    const note = from === null ? undefined : called(from)
+    if (!note) return
+    // Before it is asked for, since a question can take the title's cursor.
+    note.name = to
+    note.names.add(to)
+    if (!ms) return
+    await page.waitForTimeout(ms)
+    await page.evaluate(() => document.querySelector<HTMLElement>("#note-title")!.blur())
+  }
+
+  const deleteNote = async (note: Note) => {
+    const { title } = await screen()
+    deleteAnswered.delete(note.name)
+    readAsGone.delete(note.name)
+    const gone = await fromMenu([`${note.name}.md`], "Delete")
+    if (!gone) return
+    note.deleted = true
+    reloadedSince = false
+    if (title === note.name) deletedShowing = title
+  }
+
+  const duplicate = async (note: Note) => {
+    // Not when a copy of it was just renamed or deleted: the new one can
+    // get the name that one had, and the model could not tell them apart.
+    const leftName = (other: Note) => isGone(other) || other.names.size > 1
+    if (notes.some((other) => leftName(other) && [...other.names].some((name) => namesCopyOf(note.names, name)))) return
+    const texts = [note.text, ...note.earlier, ...(note.theirs === null ? [] : [note.theirs])]
+    const copy = { of: note, names: note.names, texts, unsure: note.removed !== null }
+    if (await fromMenu([...note.names].map((name) => `${name}.md`), "Duplicate")) copies.push(copy)
+  }
+
   const take = async (step: Step) => {
-    if (!["type", "undo", "outside", "outsideNew", "outsideRemove", "wait", "settle", "reload"].includes(step.do)) deletedShowing = null
-    if (!["type", "undo", "outside", "outsideNew", "outsideRemove", "wait", "settle"].includes(step.do))
+    if (!["type", "undo", "outside", "outsideNew", "outsideRemove", "wait", "waitRefused", "settle", "reload"].includes(step.do)) deletedShowing = null
+    if (!["type", "undo", "outside", "outsideNew", "outsideRemove", "wait", "waitRefused", "settle"].includes(step.do))
       for (const { removed } of notes) if (removed) removed.showing = false
     switch (step.do) {
       case "type": {
@@ -814,54 +930,22 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
       case "rename": {
         // The title can be the one nib is about to be refused.
         if (refused) return
-        const to = newName(step.reuse)
-        const from = await page.evaluate(
-          ({ to, able, ms }) => {
-            const title = document.querySelector<HTMLInputElement>("#note-title")!
-            const was = title.value
-            if (document.querySelector(".nib-switcher-backdrop, [inert] #note-title") || !able.includes(was)) return null
-            title.focus()
-            title.value = to
-            if (!ms) title.blur()
-            return was
-          },
-          { to, ms: step.ms, able: living().filter((note) => note.made && !note.removed && note.names.size === 1).map((note) => note.name) },
-        )
-        const note = from === null ? undefined : called(from)
-        if (!note) return
-        // Before it is asked for, since a question can take the title's cursor.
-        note.name = to
-        note.names.add(to)
-        if (!step.ms) return
-        await page.waitForTimeout(step.ms)
-        return page.evaluate(() => document.querySelector<HTMLElement>("#note-title")!.blur())
+        const able = living().filter((note) => note.made && !note.removed && note.names.size === 1)
+        return renameShowing(able, newName(step.reuse), step.ms)
       }
       case "delete": {
         const note = pick(step.note)
         // One left at least, for the next steps to be done to. And not one just
         // renamed, whose row in the tree can still have the old name.
         if (!note?.made || note.names.size > 1 || living().length < 3) return
-        const { title } = await screen()
-        deleteAnswered.delete(note.name)
-        readAsGone.delete(note.name)
-        const gone = await fromMenu([`${note.name}.md`], "Delete")
-        if (!gone) return
-        note.deleted = true
-        reloadedSince = false
-        if (title === note.name) deletedShowing = title
-        return
+        return deleteNote(note)
       }
       case "duplicate": {
         const note = pick(step.note)
-        // Not when a copy of it was just renamed or deleted: the new one can
-        // get the name that one had, and the model could not tell them apart.
-        const leftName = (other: Note) => isGone(other) || other.names.size > 1
-        // Nor of one that another program removed: there is none to copy once
-        // its text is given up for that.
-        if (!note?.made || note.removed || notes.some((other) => leftName(other) && [...other.names].some((name) => namesCopyOf(note.names, name)))) return
-        const copy = { of: note, names: note.names, texts: [note.text, ...note.earlier, ...(note.theirs === null ? [] : [note.theirs])] }
-        if (await fromMenu([...note.names].map((name) => `${name}.md`), "Duplicate")) copies.push(copy)
-        return
+        // One that another program removed is only copied right after that:
+        // there is none to copy once its text is given up for that.
+        if (!note?.made || note.removed) return
+        return duplicate(note)
       }
       case "reload": {
         const asked = await page.evaluate(() => {
@@ -899,13 +983,25 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
         return write([() => writeFileSync(fileOf(name), text)])
       }
       case "outsideRemove": {
-        const note = pick(step.note)
+        const { title } = await screen()
+        const note = step.note === undefined ? living().find(({ name }) => name === title) : pick(step.note)
         // Not while something is done to the note that would then fail or not, by which came first.
         if (!note?.made || note.names.size > 1 || note.theirs !== null || copies.length || refused || living().length < 3) return
-        return removeOutside(note, step.rename)
+        if (!(await removeOutside(note, step.rename)) || !step.then) return
+        // A copy that is made after all shows in place of another such note.
+        for (const { removed } of notes) if (removed && removed !== note.removed) removed.showing = false
+        if (step.then === "rename") return renameShowing([note], newName())
+        return step.then === "delete" ? deleteNote(note) : duplicate(note)
       }
       case "wait":
         return page.waitForTimeout(step.ms)
+      case "waitRefused":
+        // The title then has its old name again.
+        return waitFor(async () => {
+          const { title } = await screen()
+          const removed = called(title)?.removed
+          return !removed || removed.name === title
+        })
       case "settle":
         return settle()
     }
