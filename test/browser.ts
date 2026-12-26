@@ -30,6 +30,8 @@ const groups = GROUPS.filter((name) => !asked.length || asked.includes(name))
 
 const started = Date.now()
 const failed: string[] = []
+// Pages that hung and were loaded again, see `loadsAgain` in `browser/setup.ts`.
+const slow: string[] = []
 const children = groups.map((name) => {
   const child = spawn(process.execPath, [fileURLToPath(new URL(`browser/${name}.ts`, import.meta.url))], {
     // Two ports each: `editor` starts a second server on the one after its own.
@@ -43,6 +45,7 @@ const children = groups.map((name) => {
     for await (const line of createInterface({ input: stream })) {
       console.log(`${name.padEnd(7)}  ${line}`)
       if (line.startsWith("FAIL")) failed.push(`${name.padEnd(7)}  ${line}`)
+      if (line.startsWith("SLOW")) slow.push(`${name.padEnd(7)}  ${line}`)
       if (/^(all checks passed|\d+ failing)$/.test(line)) finished = true
     }
   })
@@ -66,5 +69,6 @@ for (const [signal, code] of [["SIGINT", 130], ["SIGTERM", 143]] as const)
 
 await Promise.all(children.map(({ done }) => done))
 // Again at the end, where they are not lost among the other groups' lines.
+if (slow.length) console.log(`\n${slow.length} loaded again\n${slow.join("\n")}`)
 console.log(failed.length ? `\n${failed.length} failing\n${failed.join("\n")}` : "\nall checks passed")
 process.exit(stopped || (failed.length ? 1 : 0))

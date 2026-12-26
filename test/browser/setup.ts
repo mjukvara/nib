@@ -8,7 +8,7 @@
  */
 import { cpSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { chromium, type Locator, type Page, type Request } from "playwright"
+import { chromium, errors, type Locator, type Page, type Request } from "playwright"
 import { createServer } from "vite"
 import { vault } from "../../server/vault.ts"
 
@@ -93,6 +93,43 @@ export const browser = await chromium.launch({
   executablePath: CHROME,
   env: { ...process.env, TMPDIR: chromeTmp },
 })
+
+/**
+ * Have `p` load once more what it has not loaded in time. Now and then a page
+ * does not load, in CI too, for a reason not known (2026-12-26), and the whole
+ * group ended there. This says so, with the requests that had not finished,
+ * which the server may have answered all the same: Chromium has been seen to
+ * stand still for seconds after it did. A page that does not load the second
+ * time either still fails.
+ */
+const loadsAgain = (p: Page) => {
+  const unfinished = new Set<Request>()
+  p.on("request", (request) => unfinished.add(request))
+  for (const ended of ["requestfinished", "requestfailed"] as const)
+    p.on(ended, (request) => unfinished.delete(request))
+
+  const twice = async <T>(what: string, load: () => Promise<T>, before = async () => {}) => {
+    try {
+      return await load()
+    } catch (err) {
+      if (!(err instanceof errors.TimeoutError)) throw err
+      const waiting = [...unfinished].map((request) => request.url()).join(", ")
+      console.log(`SLOW  ${what} did not load, and is loaded again; not finished: ${waiting || "nothing"}`)
+      await before()
+      return load()
+    }
+  }
+  const goto = p.goto.bind(p)
+  const reload = p.reload.bind(p)
+  // From an empty page, as going to the address it is at already would only
+  // move within the page. The page may arrive just then after all, which
+  // interrupts going there, so that is tried once more.
+  const leave = async () => void (await goto("about:blank").catch(() => goto("about:blank")))
+  p.goto = (url, options) => twice(url, () => goto(url, options), leave)
+  p.reload = (options) => twice(p.url(), () => reload(options))
+}
+browser.on("context", (context) => context.on("page", loadsAgain))
+
 export const page = await browser.newPage({ viewport: { width: 900, height: 1000 } })
 // Nothing off this machine is fetched: a link opened in a new tab gets an
 // empty page at once. A real one there could take longer than the popup
