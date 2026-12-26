@@ -374,6 +374,46 @@ async function readMoved(moves: [from: string, to: string][]) {
   await refreshIndex()
 }
 
+/** The names that moves under way give to notes. */
+const namesTaken: string[] = []
+/** Lets go of the text of a note open by one of them. */
+let releaseTaken: (() => void) | null = null
+
+/**
+ * Make a move that gives notes these names, and settle once it is made or
+ * refused.
+ *
+ * A note can be open by one of them with no file: one not made yet, or that
+ * another program removed. It gives way to the one moved there, and what is
+ * typed in it meanwhile would go with it, so it takes no typing. What was typed
+ * before is written first, and then the move is refused.
+ */
+async function takingNames(names: string[], move: () => Promise<void>) {
+  namesTaken.push(...names)
+  holdTaken()
+  try {
+    await move()
+  } finally {
+    for (const name of names) namesTaken.splice(namesTaken.indexOf(name), 1)
+    holdTaken()
+  }
+}
+
+/**
+ * Hold the note showing if its name is being given to another, and let go of it
+ * if not. A hold of its own, as a note that shows lets go of `holdText`.
+ */
+function holdTaken() {
+  const taken = openNotes.loaded !== null && namesTaken.includes(openNotes.loaded)
+  if (taken) releaseTaken ??= hold("text")
+  else if (releaseTaken) {
+    releaseTaken()
+    releaseTaken = null
+    // The hold took the focus, or the note could not be given it.
+    if (document.activeElement === document.body) backToNote()
+  }
+}
+
 /**
  * Move a note, which is renaming it and also what dragging it somewhere is.
  *
@@ -396,11 +436,13 @@ async function moveNote(from: string, to: string): Promise<boolean> {
       // Followed at once, not once the links are found, which on a phone
       // takes seconds: what is typed meanwhile is the note's under its new
       // name, and saved under the old one it would bring that back.
-      await saves.change(async () => {
-        await renameNote(from, to)
-        entriesRenamed(from, to)
-        followRename(from, to)
-      })
+      await takingNames([to], () =>
+        saves.change(async () => {
+          await renameNote(from, to)
+          entriesRenamed(from, to)
+          followRename(from, to)
+        }),
+      )
       drawTabs(openNotes.current)
       return repointLinks(notes, from, to)
     })
@@ -804,6 +846,7 @@ async function displayNote(path: string) {
   // Before the note is given the focus, which it cannot take until then.
   noteArrived()
   if (path === givingUp) holdText()
+  holdTaken()
   // Nothing typed is held only in a tab: what is not on disk yet is in `saves`.
   openNotes.closeOldest(TAB_LIMIT, recentNotes())
   drawTabs(path)
@@ -1271,11 +1314,13 @@ async function moveFolder(path: string, to: string) {
       const inside = (note: string) => note.toLowerCase().startsWith(`${to.toLowerCase()}/`)
       if (taken || notes.some((note) => !held.includes(note) && inside(note))) return null
       // Followed at once, as in `moveNote`.
-      await saves.change(async () => {
-        await renameFolder(path, to)
-        entriesRenamed(`${path}/`, `${to}/`)
-        for (const [from, now] of moves) followRename(from, now)
-      })
+      await takingNames(moves.map(([, now]) => now), () =>
+        saves.change(async () => {
+          await renameFolder(path, to)
+          entriesRenamed(`${path}/`, `${to}/`)
+          for (const [from, now] of moves) followRename(from, now)
+        }),
+      )
       drawTabs(openNotes.current)
       return repointFolderLinks(notes, new Set(held), path, to)
     })
@@ -1640,8 +1685,9 @@ async function switchVault() {
  *
  * The `text` is the editor and the title alone, until nib has a note to show,
  * its first or the one after a note closed or deleted, or the text on disk in
- * place of the one given up for it, and until a reload is done: what is typed
- * there would not be saved.
+ * place of the one given up for it, while another note is being given the name
+ * of the one showing, and until a reload is done: what is typed there would not
+ * be saved.
  * Tabs and shortcuts work, since no other vault's note is there for them to act
  * on.
  *

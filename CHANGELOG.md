@@ -19,6 +19,9 @@ own.
   still being updated after a rename are waited for.
 - F5 right after deleting the note you were in no longer shows it again, empty,
   when the page is slow to load.
+- Typing in a note while another one is given its name is no longer lost. That
+  could happen in a note not made yet, or one that another program had just
+  removed. The note takes no typing until the rename is done or refused.
 
 ## 2026-12-25
 

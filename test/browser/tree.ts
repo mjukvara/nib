@@ -1335,6 +1335,64 @@ try {
   )
   if (await asking()) await page.locator(".nib-choice-button", { hasText: "Keep mine" }).click()
 
+  // The note showing gives way to one given its name when it has no file, and
+  // what is typed in it meanwhile would be lost with it.
+  for (const way of ["removed", "there", "by its folder"] as const) {
+    const [GIVEN, TAKEN] = [`${TYPED} given ${way}`, `${TYPED} taken ${way}`]
+    const folder = way === "by its folder"
+    const [from, to] = folder ? [`${GIVEN}/in.md`, `${TAKEN}/in.md`] : [`${GIVEN}.md`, `${TAKEN}.md`]
+    if (folder) mkdirSync(`${VAULT}/${GIVEN}`)
+    writeFileSync(`${VAULT}/${from}`, "given")
+    if (!folder) writeFileSync(`${VAULT}/${to}`, "taken")
+    await indexed(from)
+    if (!folder) await indexed(to)
+    const call = await holdCall(folder ? "rename-dir" : "rename", "POST", "before")
+    // Not with `noteOpen`, which waits for the rename held here too.
+    const shows = (text: string) => until(async () => (await docNow()) === text)
+    if (folder) {
+      // As a link to a note there is not leads to it.
+      await page.evaluate((path) => (location.hash = encodeURIComponent(path)), to)
+      await noteOpen(to)
+      await page.locator(`.nib-tree-dir[data-path="${GIVEN}"]`).click({ button: "right" })
+      await page.locator(".nib-menu-item", { hasText: "Rename folder" }).click()
+      await page.locator(".nib-ask-field").fill(TAKEN)
+      await page.keyboard.press("Enter")
+      await call.reached()
+      // The question had the focus. Not with a locator, which waits for a line that takes clicks.
+      const line = (await page.locator(".cm-line").first().boundingBox())!
+      await page.mouse.click(line.x + 5, line.y + line.height / 2)
+    } else {
+      await pick(GIVEN)
+      await noteOpen(from)
+      await page.fill("#note-title", TAKEN)
+      await page.keyboard.press("Enter")
+      await call.reached()
+      await page.locator(`.nib-tree-file[data-path="${to}"]`).click()
+      await shows("taken")
+      if (way === "removed") unlinkSync(`${VAULT}/${to}`)
+    }
+    const was = folder ? "" : "taken"
+    await page.keyboard.type(" lost")
+    const during = await docNow()
+    check(during === was, `nothing typed is taken in a note whose name another is given, ${way}`, JSON.stringify(during))
+    await call.release()
+    const then = way === "there" ? "taken" : "given"
+    await shows(then)
+    // With no click, as the note has the keyboard again.
+    await until(() => page.evaluate(() => document.activeElement === (window as any).__view.contentDOM))
+    await page.keyboard.press("Control+End")
+    await page.keyboard.type(" on")
+    await debounced()
+    await settled()
+    const got = { asking: await asking(), shown: await docNow(), to: holds(`${VAULT}/${to}`), from: holds(`${VAULT}/${from}`) }
+    check(
+      !got.asking && got.shown === `${then} on` && got.to === `${then} on` && got.from === (way === "there" ? "given" : null),
+      `and typing goes on in the note that has the name then, ${way}`,
+      JSON.stringify(got),
+    )
+    if (got.asking) await page.locator(".nib-choice-button", { hasText: "Keep mine" }).click()
+  }
+
   // The note in the editor has no tab while the one that took it is read. A
   // change made to it meanwhile is there on going back to it.
   const [LEAVING, SLOW] = [`${TYPED} leaving`, `${TYPED} slow`]

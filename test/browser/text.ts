@@ -30,8 +30,12 @@ type Step =
   | { do: "create"; reuse?: boolean; newTab?: boolean }
   /** The name takes `ms` to type, and another note can be shown meanwhile. */
   | { do: "rename"; reuse?: boolean; ms?: number }
-  /** To the name of another note, which nib refuses. */
-  | { do: "renameTaken"; note: number; ms?: number }
+  /**
+   * To the name of another note, which nib refuses. That one can be opened at
+   * once, or removed by another program, and then the rename goes through if it
+   * comes after that.
+   */
+  | { do: "renameTaken"; note: number; ms?: number; open?: boolean; remove?: boolean }
   | { do: "delete"; note: number }
   | { do: "duplicate"; note: number }
   /** By the key, which waits for what is typed to be saved. With `typing`, that goes on until the page is gone. */
@@ -243,6 +247,23 @@ const KEPT: { label: string; sequence: Sequence }[] = [
       steps: [{ do: "open", note: 1 }, { do: "settle" }, { do: "type" }, { do: "reload", typing: true }, { do: "settle" }],
     },
   },
+  {
+    label: "nothing typed in a note another program removed is taken and then lost as another is given its name",
+    sequence: {
+      // The rename is made late, and typing goes on until after that.
+      seed: 1,
+      slow: 1500,
+      steps: [
+        { do: "open", note: 0 },
+        { do: "settle" },
+        { do: "open", note: 1 },
+        { do: "settle" },
+        { do: "renameTaken", note: 0, open: true, remove: true },
+        ...Array.from({ length: 5 }, (): Step[] => [{ do: "type" }, { do: "wait", ms: 200 }]).flat(),
+        { do: "settle" },
+      ],
+    },
+  },
   // The next three never failed: a seed seldom does this to the note showing.
   {
     label: "a note another program just removed keeps its text when nib cannot rename it",
@@ -374,7 +395,7 @@ function sequenceFrom(seed: number): Sequence {
     [3, () => ({ do: "forward" })],
     [6, () => ({ do: "create", reuse: often(0.5), newTab: often(0.3) })],
     [9, () => ({ do: "rename", reuse: often(0.4), ms: often(0.4) && 100 + some(800) })],
-    [3, () => ({ do: "renameTaken", note: some(10), ms: often(0.4) && 100 + some(800) })],
+    [3, () => ({ do: "renameTaken", note: some(10), ms: often(0.4) && 100 + some(800), open: often(0.3), remove: often(0.5) })],
     [4, () => ({ do: "delete", note: some(10) })],
     [5, () => ({ do: "duplicate", note: some(10) })],
     [3, () => ({ do: "reload", typing: true })],
@@ -557,19 +578,37 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
       question: document.querySelector(".nib-choice .nib-confirm-text")?.textContent ?? null,
     }))
 
-  /** The last rename to a name that is taken, until all is quiet: its note can show under that name until nib is refused it. */
-  let refused: { note: Note; to: string } | null = null
+  /**
+   * The last rename to a name that is taken, until all is quiet: its note can
+   * show under that name until nib is refused it. `other` is the note that has
+   * the name.
+   */
+  let refused: { note: Note; to: string; other: Note } | null = null
   /** The note whose title a refused rename left on screen, going by its text. */
   const misnamed = (title: string, shown: string) => {
     if (refused?.to !== title) return undefined
-    const { note } = refused
+    const { note, other } = refused
     const theirs = note.theirs === null ? [] : [note.theirs, ...note.earlier]
-    return [note.text, ...theirs].some((text) => plain(text) === plain(shown)) ? note : undefined
+    if ([note.text, ...theirs].some((text) => plain(text) === plain(shown))) return note
+    // It went through on disk, and nib has not been told so yet.
+    const stillShows = plain(shown) === plain(other.text) || (shown === "" && mayBeEmpty(other))
+    return note.names.has(title) && stillShows ? other : undefined
+  }
+  /** Give the note the name after all if it has it on disk, as the one that had it was removed first. */
+  const wentThrough = () => {
+    if (!refused?.other.removed) return
+    const { note, to, other } = refused
+    if (note.deleted || note.names.has(to) || existsSync(fileOf(note.name)) || !existsSync(fileOf(to))) return
+    note.name = to
+    note.names.add(to)
+    // What was typed there since has nowhere to go, which `wrongOnDisk` says.
+    other.names.delete(to)
   }
 
   /** Hold what the editor has against the model, as it is typed in or once all is quiet. */
   const compare = (title: string, shown: string) => {
     notTheDeleted(title)
+    wentThrough()
     let note = misnamed(title, shown) ?? called(title) ?? copied(title, shown)
     if (note?.deleted && shown === "" && readAsGone.has(title)) {
       // Gone back to since: an empty note by its name, which is a new one.
@@ -644,6 +683,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
 
   /** What is wrong with the files, once all is quiet. */
   const wrongOnDisk = (): string | null => {
+    wentThrough()
     const there = new Set(notesOnDisk().filter((name) => !OTHERS.has(name)))
     for (const name of there) if (!called(name)) copied(name, readFileSync(fileOf(name), "utf8"))
     const missing = copies.find(({ unsure }) => !unsure)
@@ -708,6 +748,8 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     copies = []
     const there = new Set(notesOnDisk())
     for (const note of notes) {
+      // Removed, and its name another note's by now.
+      if (!note.names.size) note.deleted = true
       // One that is on no disk was not renamed either.
       const name = [...note.names].find((name) => there.has(name)) ?? note.removed?.name ?? note.name
       if (note.removed?.typed) note.removed = null
@@ -739,6 +781,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
   const outside = (which: Note[], replace?: boolean) =>
     write([...new Set(which)].map((note) => () => writeTo(note, replace)))
   const writeTo = (note: Note, replace?: boolean) => {
+    wentThrough()
     const name = [...note.names].find((name) => existsSync(fileOf(name)))
     if (!name || note.deleted) return
     const was = readFileSync(fileOf(name), "utf8")
@@ -772,6 +815,16 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     ])
     return there
   }
+
+  /** Click the note's row in the tree. */
+  const openRow = (note: Note, ctrlKey = false) =>
+    page.evaluate(
+      ({ paths, ctrlKey }) => {
+        const rows = [...document.querySelectorAll<HTMLElement>(".nib-tree-file[data-path]")]
+        rows.find((row) => paths.includes(row.dataset.path!))?.dispatchEvent(new MouseEvent("click", { ctrlKey, bubbles: true }))
+      },
+      { paths: [...note.names].map((name) => `${name}.md`), ctrlKey },
+    )
 
   /** Pick `item` in the menu of the note at one of `paths`, and say yes if nib asks. Returns whether it was there to pick. */
   const fromMenu = (paths: string[], item: string) =>
@@ -898,14 +951,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
       }
       case "open": {
         const note = pick(step.note)
-        if (!note) return
-        await page.evaluate(
-          ({ paths, ctrlKey }) => {
-            const rows = [...document.querySelectorAll<HTMLElement>(".nib-tree-file[data-path]")]
-            rows.find((row) => paths.includes(row.dataset.path!))?.dispatchEvent(new MouseEvent("click", { ctrlKey, bubbles: true }))
-          },
-          { paths: [...note.names].map((name) => `${name}.md`), ctrlKey: !!step.newTab },
-        )
+        if (note) await openRow(note, step.newTab)
         return
       }
       case "follow": {
@@ -960,9 +1006,12 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
           { from: title, to: other.name },
         )
         if (!typed) return
-        refused = { note, to: other.name }
+        refused = { note, to: other.name, other }
         if (step.ms) await page.waitForTimeout(step.ms)
-        return page.evaluate(() => document.querySelector<HTMLElement>("#note-title")!.blur())
+        await page.evaluate(() => document.querySelector<HTMLElement>("#note-title")!.blur())
+        if (step.open) await openRow(other)
+        if (step.remove && other.theirs === null && !copies.length && living().length > 2) await removeOutside(other)
+        return
       }
       case "rename": {
         // The title can be the one nib is about to be refused.
