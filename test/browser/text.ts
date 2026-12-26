@@ -211,6 +211,21 @@ const KEPT: { label: string; sequence: Sequence }[] = [
       ],
     },
   },
+  {
+    label: "nothing typed while theirs is loaded is taken and then lost",
+    sequence: {
+      // The answer is to load theirs, and typing goes on at once.
+      seed: 2,
+      slow: 1500,
+      steps: [
+        { do: "open", note: 1 },
+        { do: "settle" },
+        { do: "type" },
+        { do: "outside", notes: [1] },
+        { do: "settle" },
+      ],
+    },
+  },
 ]
 /**
  * The seeds the check runs. The same ones each time, so that a change is what
@@ -515,8 +530,8 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     if (note.removed) note.removed.typed = true
   }
 
-  /** Answer nib if it asks whose text to keep. */
-  const answer = async () => {
+  /** Answer nib if it asks whose text to keep, and type on at once, unless the page is about to go. */
+  const answer = async (leaving = false) => {
     const { question } = await screen()
     if (question === null) return false
     const note = called(question.match(/^"(.*)\.md" was changed/)?.[1] ?? "")
@@ -531,6 +546,8 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     }
     taken(note)
     await page.locator(".nib-choice-button", { hasText: mine ? "Keep mine" : "Load theirs" }).click()
+    // While theirs is read, which is no time to take what will not be kept.
+    if (!mine && !leaving) await take({ do: "type" })
     // Either is done without looking at the note again, so nothing else happens to it meanwhile.
     await waitFor(() => calls.size === 0)
     return true
@@ -858,7 +875,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
         await waitFor(async () => {
           try {
             // It waits for the answer about a clash too.
-            await answer()
+            await answer(true)
             reloaded = await page.evaluate(() => !(window as any).__leaving && !!(window as any).__view)
           } catch (err) {
             // Asked just as the page went, or before the new one has its title and editor.

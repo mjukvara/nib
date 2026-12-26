@@ -244,6 +244,9 @@ async function savedForClosing(): Promise<boolean> {
   return true
 }
 
+/** The note whose text here is given up, until what is on disk is read. */
+let givingUp: string | null = null
+
 /**
  * A note was edited here and somewhere else since it was opened.
  *
@@ -270,7 +273,16 @@ async function resolveConflict(note: string, text: string) {
       return
     }
 
-    const fresh = await loadNote(note)
+    // Typed after the choice, it would still go with what was given up.
+    givingUp = note
+    if (note === openNotes.loaded) holdText()
+    let fresh
+    try {
+      fresh = await loadNote(note)
+    } finally {
+      givingUp = null
+      if (note === openNotes.loaded) noteArrived()
+    }
     // With what was typed while the write that clashed was under way: part of
     // what was just given up, and no longer stopped by the stamp.
     saves.givenUp(note, fresh.stamp)
@@ -285,6 +297,8 @@ async function resolveConflict(note: string, text: string) {
     refocusNote(view)
   } catch (err) {
     saves.fail(note, text, saves.stamp(note), err)
+    // What was typed is still there to go on with.
+    refocusNote(view)
   }
 }
 
@@ -589,7 +603,8 @@ let pendingLine: number | null = null
 // the cursor goes into it even where that raises a keyboard.
 let pendingWrite = false
 // Lets the note be typed in, once one shows: at startup, in a vault just opened,
-// and after the one showing was closed or deleted.
+// after the one showing was closed or deleted, and while its text is given up
+// for what is on disk.
 let noteArriving: (() => void) | null = null
 let view: EditorView
 
@@ -787,8 +802,8 @@ async function displayNote(path: string) {
   view.dispatch({ effects: setNoteIndex.of(vault.notes) })
   openNotes.show(path, leaving)
   // Before the note is given the focus, which it cannot take until then.
-  noteArriving?.()
-  noteArriving = null
+  noteArrived()
+  if (path === givingUp) holdText()
   // Nothing typed is held only in a tab: what is not on disk yet is in `saves`.
   openNotes.closeOldest(TAB_LIMIT, recentNotes())
   drawTabs(path)
@@ -1624,9 +1639,10 @@ async function switchVault() {
  * long, and its button is the way out.
  *
  * The `text` is the editor and the title alone, until nib has a note to show,
- * its first or the one after a note closed or deleted: what is typed there has
- * no note to be saved in. Tabs and shortcuts work, since no other vault's note
- * is there for them to act on.
+ * its first or the one after a note closed or deleted, or the text on disk in
+ * place of the one given up for it: what is typed there would not be saved.
+ * Tabs and shortcuts work, since no other vault's note is there for them to act
+ * on.
  *
  * Nothing that may ask a question is to be waited for while the page is held,
  * as it could not be answered.
@@ -1662,9 +1678,15 @@ function hold(what: Held): () => void {
   return () => set(holds.filter((other) => other !== mine))
 }
 
-/** Hold the text until a note is shown, unless one is waited for already. */
+/** Hold the text until there is a note to type in, unless one is waited for already. */
 function holdText() {
   noteArriving ??= hold("text")
+}
+
+/** The editor has a note to type in. */
+function noteArrived() {
+  noteArriving?.()
+  noteArriving = null
 }
 
 // Ahead of every other listener, so registered as the module loads.

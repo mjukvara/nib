@@ -6,6 +6,14 @@ describes what is on that branch, and a change dropped from it takes its
 line along. Small changes come last in their day, under a heading of their
 own.
 
+## 2026-12-26
+
+### Smaller changes
+
+- Typing right after *Load theirs* no longer goes into the text being given up,
+  where it was lost when the note was read. The note takes no typing until the
+  text from disk shows, a moment later.
+
 ## 2026-12-25
 
 ### Smaller changes

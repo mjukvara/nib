@@ -759,6 +759,77 @@ try {
     clash.letGo()
     await clash.done()
   }
+
+  // What is typed while theirs is read would go with what was given up, though
+  // it was typed after the choice.
+  for (const way of ["read", "read after going to another note and back", "not read"] as const) {
+    const mine = `theirs, mine ${way}`
+    const theirs = `theirs, ${way}`
+    let letGo = () => {}
+    const gate = new Promise<void>((done) => (letGo = done))
+    let reads = 0
+    const holdRead = async (route: Route) => {
+      const path = new URL(route.request().url()).searchParams.get("path")
+      if (route.request().method() !== "GET" || path !== `${SLOW}.md`) return route.continue()
+      reads++
+      await gate
+      await (way === "not read" ? route.fulfill({ status: 500, body: "no reading now" }) : route.continue())
+    }
+    /** Not with `noteOpen`, which waits for the read held here too. */
+    const titled = (title: string) =>
+      until(() => page.evaluate((title) => document.querySelector<HTMLInputElement>("#note-title")!.value === title, title))
+    // The question had the focus, so the way back to typing is a click.
+    const clickNote = async () => {
+      const line = (await page.locator(".cm-line").first().boundingBox())!
+      await page.mouse.click(line.x + 5, line.y + line.height / 2)
+      await page.keyboard.press("Control+End")
+    }
+    const typable = () => page.evaluate(() => !document.querySelector(".cm-editor")!.closest("[inert]"))
+    try {
+      await page.evaluate((text) => {
+        const view = (window as any).__view
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: text }, selection: { anchor: text.length }, userEvent: "input.type" })
+      }, mine)
+      writeFileSync(slowFile, theirs)
+      check(await until(asking), `a clash asks, with theirs then ${way}`)
+      // Only now, so that the read held is the one for the answer.
+      await page.route("**/api/file?*", holdRead)
+      await page.locator(".nib-choice-button", { hasText: "Load theirs" }).click()
+      await until(() => reads > 0)
+      if (way === "read after going to another note and back") {
+        await page.locator('.nib-tree-file[data-path="TODO.md"]').click({ modifiers: ["Control"] })
+        await titled("TODO")
+        check(await typable(), "another note opened while theirs is read can be typed in")
+        await page.locator(`.nib-tree-file[data-path="${SLOW}.md"]`).click()
+        await titled(SLOW)
+      }
+      await clickNote()
+      await page.keyboard.type(" lost")
+      const during = await docNow()
+      check(during === mine, `nothing typed is taken while theirs is ${way}`, JSON.stringify(during))
+      letGo()
+      const kept = way === "not read" ? mine : theirs
+      await until(async () => (await docNow()) === kept && (await typable()))
+      await page.unroute("**/api/file?*", holdRead)
+      // Where theirs could not be read, typing goes on with no click.
+      if (way === "not read") {
+        await until(() => page.evaluate(() => document.activeElement === (window as any).__view.contentDOM))
+        await page.keyboard.press("Control+End")
+      } else await clickNote()
+      await page.keyboard.type(" then")
+      check((await docNow()) === `${kept} then`, `and typing goes on in the note once theirs is ${way}`, JSON.stringify(await docNow()))
+      // Theirs could not be had, so what was typed is still to be asked about.
+      if (way === "not read") {
+        check(await until(asking), "with the clash asked about again")
+        await page.locator(".nib-choice-button", { hasText: "Keep mine" }).click()
+      }
+      check(await diskHolds(slowFile, `${kept} then`), `and is saved once theirs is ${way}`, JSON.stringify(readFileSync(slowFile, "utf8")))
+      await settled()
+    } finally {
+      letGo()
+      await page.unroute("**/api/file?*", holdRead)
+    }
+  }
 } finally {
   if (await asking()) await page.locator(".nib-choice-button", { hasText: "Keep mine" }).click()
   if (existsSync(slowFile)) unlinkSync(slowFile)
