@@ -1441,7 +1441,9 @@ try {
   try {
     await page.fill("#note-title", "in 3")
     await page.keyboard.press("Enter")
-    await until(() => existsSync(`${VAULT}/${HELD}/in 3.md`))
+    // Followed by nib too, not only made on disk: a link followed in the
+    // moment the rename is answered can be lost.
+    await until(() => existsSync(`${VAULT}/${HELD}/in 3.md`) && hashNow() === `${HELD}/in 3.md`)
     // As a link to a note there is not leads to it.
     await page.evaluate((path) => (location.hash = encodeURIComponent(path)), `${HELD}/made.md`)
     await until(async () => (await activeTitle()) === `${HELD}/made.md` && (await docNow()) === "")
