@@ -2149,9 +2149,15 @@ async function startOf(path: string, chars: number): Promise<string | null> {
  * note from a shortcut put a word of the previous note into this one, and
  * saved it. Resetting the copy is CodeMirror's own step for a context that
  * has drifted, reached past its public API since it offers none.
+ *
+ * Elsewhere the browser drops a word still being composed along with the
+ * text it was in, and sends no `compositionend`. CodeMirror would then take
+ * the next key for the keyboard's own and leave it to the browser, whose
+ * Enter breaks the line twice and does not continue a list. So it is told.
  */
 function showState(state: EditorState) {
   view.setState(state)
+  if (view.compositionStarted) view.contentDOM.dispatchEvent(new CompositionEvent("compositionend"))
   ;(view as unknown as { observer?: { editContext?: { reset(state: EditorState): void } | null } }).observer
     ?.editContext?.reset(view.state)
 }

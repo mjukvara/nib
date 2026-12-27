@@ -2354,6 +2354,52 @@ const composedAroundWidgets = async (device: Parameters<typeof browser.newContex
 await composedAroundWidgets({ viewport: { width: 900, height: 1000 } }, "on a desktop")
 await composedAroundWidgets(PHONE_DEVICE, "on a phone")
 
+/**
+ * A note opened halfway through a composed word takes the next Enter as any
+ * other. The browser drops the word being composed as the note's text is
+ * replaced, and does not say that composing has ended.
+ */
+const enterAfterDroppedWord = async (device: Parameters<typeof browser.newContext>[0], where: string) => {
+  const [FROM, TO] = ["browser-check-halfway", "browser-check-halfway-list"]
+  const files = [FROM, TO].map((name) => `${VAULT}/${name}.md`)
+  writeFileSync(files[0]!, "\n")
+  writeFileSync(files[1]!, "- one")
+  const context = await browser.newContext(device)
+  try {
+    const p = await context.newPage()
+    const { settled, until } = waitsOn(p)
+    p.on("pageerror", (e) => pageErrors.push(`${where}: ${e}`))
+    await p.goto(`${APP_URL}#${encodeURIComponent(`${FROM}.md`)}`)
+    await p.waitForSelector(".cm-content")
+    await settled()
+    const text = () => p.evaluate(() => (window as any).__view.state.doc.toString() as string)
+    const toEnd = () => p.evaluate(() => {
+      const view = (window as any).__view
+      view.focus()
+      view.dispatch({ selection: { anchor: view.state.doc.length } })
+    })
+    await toEnd()
+    await composeText(p, "half")
+    const composing = await until(() => p.evaluate(() => (window as any).__view.composing))
+    await p.evaluate((path) => void (location.hash = encodeURIComponent(path)), `${TO}.md`)
+    await until(async () => (await text()) === "- one")
+    await toEnd()
+    await p.keyboard.press("Enter")
+    await until(async () => (await text()) !== "- one")
+    check(
+      composing && (await text()) === "- one\n- ",
+      `${where}, Enter continues the list in a note opened halfway through a composed word`,
+      JSON.stringify({ composing, text: await text() }),
+    )
+    await settled()
+  } finally {
+    await context.close()
+    for (const file of files) rmSync(file, { force: true })
+  }
+}
+await enterAfterDroppedWord({ viewport: { width: 900, height: 1000 } }, "on a desktop")
+await enterAfterDroppedWord(PHONE_DEVICE, "on a phone")
+
 // Zooming. A browser zooms on these keys itself, so the page leaves them
 // alone there; the desktop app's webview does not, and there `zoomOnKeys`
 // takes them. That is driven here with what it zooms swapped for a record of

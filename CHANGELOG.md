@@ -14,6 +14,8 @@ own.
   ago, where typing brought the note and the folder back. A note that comes into
   the folder after the question, such as by a move still under way, is no longer
   deleted with it unasked: the folder then stays, and the status line says why.
+- In Chromium on a desktop, Enter right after opening a note halfway through a word
+  composed with an input method no longer breaks the line twice, and continues a list.
 
 ## 2026-12-26
 
