@@ -68,6 +68,9 @@ deleted or moved unseen.
 A desktop set to move windows on `Alt` and a drag may take the click
 before nib sees it; `Shift-click` still selects a range there.
 
+The links to a note that is renamed or moved follow it. They name it by its
+title, or by its path when another note has the same title.
+
 A folder's menu, a right click or a long press on it, renames it in place.
 Its notes go with it, and so do their tabs and the links that name them by
 path; a link by title alone still finds them. A name already taken is

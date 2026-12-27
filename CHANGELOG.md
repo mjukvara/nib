@@ -6,6 +6,12 @@ describes what is on that branch, and a change dropped from it takes its
 line along. Small changes come last in their day, under a heading of their
 own.
 
+## 2026-12-28
+
+- Renaming or moving a note no longer makes the links to it lead to another note
+  that has the same name. Such a link now gets the note's path, as in
+  `[[Projects/Home]]`, and still just its name when no other note has it.
+
 ## 2026-12-27
 
 ### Smaller changes

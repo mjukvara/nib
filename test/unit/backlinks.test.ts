@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { backlinksFor, resolveTarget } from "../../src/notes.ts"
+import { backlinksFor, linkTo, resolveTarget } from "../../src/notes.ts"
 
 const notes = ["TODO.md", "Plan.md", "work/Ideas.md", "work/Plan.md", "Journal.md"]
 
@@ -51,6 +51,23 @@ test("a path at the top wins over a name inside a folder, wherever it is in the 
   const plans = ["work/Plan.md", "Plan.md"]
   expect(resolveTarget(plans, "Plan")).toBe("Plan.md")
   expect(resolveTarget([...plans].reverse(), "Plan")).toBe("Plan.md")
+})
+
+test("a link is written as the note's name, or its path where another note has that name", () => {
+  expect(linkTo(notes, "work/Ideas.md")).toBe("Ideas")
+  // Retitled to the name of a note at the top, and moved while another keeps the name.
+  for (const [vault, note] of [
+    [["Home.md", "Projects/Home.md"], "Projects/Home.md"],
+    [["A/Notes.md", "C/Notes.md"], "C/Notes.md"],
+    [["A/notes.md", "C/Notes.md"], "C/Notes.md"],
+    [["A/Notes.md", "C/Notes.md"], "A/Notes.md"],
+  ] as const) {
+    const link = linkTo([...vault], note)
+    expect(link).toBe(note.replace(".md", ""))
+    expect(resolveTarget([...vault], link)).toBe(note)
+  }
+  // At the top, the name is the path.
+  expect(linkTo(notes, "Plan.md")).toBe("Plan")
 })
 
 test("a link resolves against the index it is given, not one seen before", () => {

@@ -37,6 +37,7 @@ import {
   backlinksFor,
   completeTag,
   completeWikiLink,
+  linkTo,
   loadLinks,
   resolveTarget,
   noteIndex,
@@ -554,8 +555,10 @@ function sayMoved(to: string, { changed, failed }: Repointed) {
  * one that meant it.
  */
 async function repointLinks(notes: string[], from: string, to: string): Promise<Repointed> {
-  const name = titleOf(to)
-  const rewrite = (text: string) => rewriteWikiLinks(text, (t) => resolveTarget(notes, t) === from, name)
+  // The other notes by the names they have now, which the index can be behind on.
+  const others = [...notes, ...vault.notes].filter((note) => note !== from).map((note) => vault.nameNow(note))
+  const link = linkTo(others, to)
+  const rewrite = (text: string) => rewriteWikiLinks(text, (t) => resolveTarget(notes, t) === from, link)
   let changed = 0
   try {
     rewriteTakenOut(rewrite)

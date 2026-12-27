@@ -458,6 +458,52 @@ try {
   rmSync(RACK_POINTER, { force: true })
 }
 
+// Links to a note that is moved or renamed go on leading to it when another
+// note has the same name: they get its path then, and its name otherwise.
+const TWIN = "browser-check-twin"
+const TWIN_HOME = "browser-check-twin-home"
+const TWIN_ALONE = "browser-check-twin-alone"
+const TWIN_DIRS = ["a", "b", "c"].map((end) => `browser-check-twins-${end}`)
+const TWIN_POINTER = `${VAULT}/browser-check-twin-pointer.md`
+try {
+  const [dirA, dirB, dirC] = TWIN_DIRS
+  for (const dir of TWIN_DIRS) mkdirSync(`${VAULT}/${dir}`)
+  writeFileSync(`${VAULT}/${dirA}/${TWIN}.md`, "in a")
+  writeFileSync(`${VAULT}/${dirB}/${TWIN}.md`, "in b")
+  writeFileSync(`${VAULT}/${TWIN_HOME}.md`, "at the top")
+  writeFileSync(TWIN_POINTER, `[[${dirB}/${TWIN}|b]] and [[${TWIN}]]`)
+  await indexed("browser-check-twin-pointer.md")
+
+  await openSwitcher()
+  await page.keyboard.type(`${dirB}/${TWIN}`)
+  await offered(`${dirB}/${TWIN}`)
+  await page.keyboard.press("Enter")
+  await noteOpen(`${dirB}/${TWIN}.md`)
+
+  const pointsAt = async (link: string, what: string) => {
+    const held = await diskHolds(TWIN_POINTER, `[[${link}|b]] and [[${TWIN}]]`)
+    check(held, what, readFileSync(TWIN_POINTER, "utf8"))
+    await settled()
+  }
+  await page.dragAndDrop(`.nib-tree-file[data-path="${dirB}/${TWIN}.md"]`, `.nib-tree-dir[data-path="${dirC}"]`)
+  await arrived(() => existsSync(`${VAULT}/${dirC}/${TWIN}.md`))
+  await pointsAt(`${dirC}/${TWIN}`, "a link to a moved note leads to it, not to another of its name")
+
+  const retitle = async (title: string) => {
+    await page.fill("#note-title", title)
+    await page.keyboard.press("Enter")
+    await arrived(() => existsSync(`${VAULT}/${dirC}/${title}.md`))
+  }
+  await retitle(TWIN_HOME)
+  await pointsAt(`${dirC}/${TWIN_HOME}`, "a link to a note given the name of one at the top leads to it, not to that one")
+  await retitle(TWIN_ALONE)
+  await pointsAt(TWIN_ALONE, "a link to a note renamed to a name of its own has just the name")
+} finally {
+  await closeTabs()
+  for (const dir of TWIN_DIRS) rmSync(`${VAULT}/${dir}`, { recursive: true, force: true })
+  for (const file of [`${VAULT}/${TWIN_HOME}.md`, TWIN_POINTER]) rmSync(file, { force: true })
+}
+
 // The vault can be read again at any point of a move: between the move on
 // disk and the tabs following it, when the index no longer has a tab's old
 // path, or from before the move until after it, when it does not have the

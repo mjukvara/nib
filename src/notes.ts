@@ -85,6 +85,20 @@ export function resolveTarget(notes: string[], target: string): string | null {
   return byPath.get(wanted) ?? byName.get(wanted) ?? null
 }
 
+/**
+ * What to write in a link for it to lead to `note`: its name, or its path if
+ * another of `notes` has that name too.
+ *
+ * The path also where the name alone would find `note` first, as that hangs on
+ * where the other one is, and ends once either is moved.
+ */
+export function linkTo(notes: string[], note: string): string {
+  const nameOf = (path: string) => stripExtension(path.split("/").pop() ?? path)
+  const name = nameOf(note)
+  const shared = notes.some((other) => other !== note && nameOf(other).toLowerCase() === name.toLowerCase())
+  return shared ? stripExtension(note) : name
+}
+
 /** The path a link should create if followed while unresolved. */
 export function targetPath(target: string): string {
   return stripExtension(target) + ".md"
