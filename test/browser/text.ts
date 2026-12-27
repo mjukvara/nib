@@ -361,7 +361,22 @@ const KEPT: { label: string; sequence: Sequence }[] = [
       ],
     },
   },
-  // The next three never failed: a seed seldom does this to the note showing.
+  {
+    // The model was wrong here: it held the first folder against what nib asked about the second.
+    label: "two folders deleted one right after the other go with the notes asked about",
+    sequence: {
+      seed: 1,
+      slow: 600,
+      steps: [
+        { do: "move", note: 0, folder: 1 },
+        { do: "settle" },
+        { do: "deleteFolder", folder: 0 },
+        { do: "deleteFolder", folder: 1 },
+        { do: "settle" },
+      ],
+    },
+  },
+  // The rest never failed: a seed seldom does this, or not to the note showing.
   {
     label: "a note another program just removed keeps its text when nib cannot rename it",
     sequence: {
@@ -407,6 +422,32 @@ const KEPT: { label: string; sequence: Sequence }[] = [
       ],
     },
   },
+  {
+    label: "a note keeps its text when it or its folder moves, or that is deleted, while a copy of it is made",
+    sequence: {
+      seed: 1,
+      slow: 600,
+      steps: [
+        { do: "open", note: 0 },
+        { do: "settle" },
+        { do: "move", note: 0, folder: 1 },
+        { do: "settle" },
+        { do: "type" },
+        { do: "duplicate", note: 0 },
+        { do: "moveFolder", folder: 0 },
+        { do: "type" },
+        { do: "settle" },
+        { do: "duplicate", note: 1 },
+        { do: "move", note: 1, folder: 1 },
+        { do: "move", note: 2, folder: 1 },
+        { do: "settle" },
+        // Its copy was not asked about, so the folder stays.
+        { do: "duplicate", note: 2 },
+        { do: "deleteFolder", folder: 0 },
+        { do: "settle" },
+      ],
+    },
+  },
 ]
 /**
  * The seeds the check runs. The same ones each time, so that a change is what
@@ -424,6 +465,8 @@ const QUIET_MS = 700
 const TRIES = 3
 /** How long the word of another program's write may take on a busy machine. */
 const LATE_MS = 4000
+/** How long a reload may take in all, however much the vault has to do first. */
+const RELOAD_MS = 4 * LIMIT
 /** What is in the page while the note takes no typing. */
 const UNTYPED = ".nib-switcher-backdrop, [inert] .cm-editor"
 
@@ -671,19 +714,27 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
   let folderGoing = false
   /** Whether nothing was done since all was last quiet. */
   let atRest = false
-  /** How many notes nib last said would go with a folder. */
-  let saidToGo = 0
+  /** How many notes nib last said would go with a folder, by its path: more than one can wait for its turn. */
+  const saidToGo = new Map<string, number>()
   /** What went wrong as a call was made. */
   let wrongCall: string | null = null
   /** The notes in the folder are deleted, whichever they are once the vault is asked to. */
   const folderDeleted = (folder: string): string[] => {
     const going = filesOnDisk().filter((file) => file.startsWith(`${VAULT}/${folder}/`)).map(nameOf)
-    if (going.length > saidToGo) wrongCall = `nib asked about ${saidToGo} notes, and deletes ${going.join(" and ")} with ${folder}`
+    const said = saidToGo.get(folder) ?? 0
+    if (going.length > said) wrongCall = `nib asked about ${said} notes, and deletes ${going.join(" and ")} with ${folder}`
     for (const name of going) {
       deleteAnswered.delete(name)
       readAsGone.delete(name)
-      const note = called(name)
-      if (note) note.deleted = true
+      try {
+        // A copy may not have been seen before it goes.
+        const note = called(name) ?? copied(name, readFileSync(fileOf(name), "utf8"))
+        if (note) note.deleted = true
+      } catch (err) {
+        // Thrown from here it would leave the delete unanswered, and not reach the sequence.
+        if (!(err instanceof Failure)) throw err
+        wrongCall ??= err.message
+      }
     }
     return going
   }
@@ -1083,6 +1134,8 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     const leftName = (other: Note) => isGone(other) || other.names.size > 1
     // Nor when one is there and may be in another folder, where that name is free.
     const elsewhere = (other: Note) => other.filed || note.filed
+    // Nor when one is still to be made that the note was, or may be, moved away from.
+    if (moved && copies.some(({ of }) => of === note)) return
     if (notes.some((other) => (leftName(other) || elsewhere(other)) && [...other.names].some((name) => namesCopyOf(note.names, name)))) return
     const texts = [note.text, ...note.earlier, ...(note.theirs === null ? [] : [note.theirs])]
     const copy = { of: note, names: note.names, texts, unsure: note.removed !== null }
@@ -1230,8 +1283,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
       }
       case "move": {
         const note = pick(step.note)
-        // Not away from a copy still to be made, whose name would be free where the note is then.
-        if (!note?.made || note.removed || refused || copies.length) return
+        if (!note?.made || note.removed || refused) return
         const all = ["", ...foldersOnDisk()]
         if (!(await drag({ names: [...note.names] }, all[step.folder % all.length]!))) return
         note.filed = moved = true
@@ -1240,7 +1292,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
       case "moveFolder": {
         const all = foldersOnDisk()
         const folder = all[step.folder % all.length]
-        if (!folder || refused || copies.length) return
+        if (!folder || refused) return
         const into = step.into === undefined ? undefined : ["", ...all][step.into % (all.length + 1)]!
         const name = into === undefined ? newFolder() : basename(folder)
         const parent = into ?? (folder.includes("/") ? dirname(folder) : "")
@@ -1273,8 +1325,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
       case "deleteFolder": {
         const all = foldersOnDisk()
         const folder = all[step.folder % all.length]
-        // Not when a note may be about to be copied.
-        if (!folder || refused || copies.length) return
+        if (!folder || refused) return
         // With one that another program removed from a folder, nib is only asked, not told to go on.
         const onlyAsk = notes.some(({ removed, filed }) => removed && filed)
         if (onlyAsk && !rested) return
@@ -1294,10 +1345,11 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
           return { question, rows: rows.filter((path) => path.startsWith(`${folder}/`)) }
         }, { folder, onlyAsk })
         if (asked === null) return
-        saidToGo = Number(asked.question.match(/the (\d+) notes? in it/)?.[1] ?? 0)
+        const said = Number(asked.question.match(/the (\d+) notes? in it/)?.[1] ?? 0)
+        saidToGo.set(folder, said)
         // At rest it is all there is, once nib has heard what other programs did.
-        if (rested && asked.rows.sort().join() === there.join() && saidToGo !== there.length)
-          throw new Failure(`nib asked about ${saidToGo} notes in ${folder}, which has ${there.join(" and ") || "none"}`)
+        if (rested && asked.rows.sort().join() === there.join() && said !== there.length)
+          throw new Failure(`nib asked about ${said} notes in ${folder}, which has ${there.join(" and ") || "none"}`)
         if (onlyAsk) return
         folderGoing = true
         for (const path of all.filter((path) => path === folder || path.startsWith(`${folder}/`)))
@@ -1344,6 +1396,10 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
         if (!asked) return
         heard = 0
         let reloaded = false
+        // Everything asked for before the key is done first, which can be a
+        // lot on a slow disk: given up on once no call was answered for `LIMIT`.
+        const asks = Date.now()
+        const stuck = () => Date.now() - Math.max(asks, lastCall) > LIMIT
         await waitFor(async () => {
           try {
             // It waits for the answer about a clash too.
@@ -1354,12 +1410,13 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
             // Asked just as the page went, or before the new one has its title and editor.
             if (err instanceof Failure || !/context was destroyed|reading '(value|state)'/.test(String(err))) throw err
           }
-          return reloaded
-        })
+          return reloaded || stuck()
+        }, RELOAD_MS)
         if (!reloaded) {
           // Let go of by nib, and the new one's scripts are still to come, as on a busy machine.
           if (await page.evaluate(() => !(window as any).__leaving).catch(() => false)) unanswered ??= "the reload, whose page is there but has not started"
-          throw new Failure("the page does not reload")
+          const said = await page.evaluate(() => document.querySelector("#status")?.textContent).catch(() => null)
+          throw new Failure(`the page does not reload, and says ${JSON.stringify(said)}, with ${[...calls.keys()].join(", ") || "no calls"} under way`)
         }
         await typedLeaving()
         await page.evaluate(() => sessionStorage.removeItem("typedLeaving"))
@@ -1453,9 +1510,9 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
 /** See `write`. */
 const WATCH_GAP = 30
 const sleep = (ms: number) => (ms ? new Promise<void>((done) => setTimeout(done, ms)) : Promise.resolve())
-/** Wait until `test` holds, for up to `LIMIT`; whoever waits looks at what there is then. */
-async function waitFor(test: () => boolean | Promise<boolean>) {
-  for (const end = Date.now() + LIMIT; Date.now() < end && !(await test()); ) await sleep(20)
+/** Wait until `test` holds, for up to `limit`; whoever waits looks at what there is then. */
+async function waitFor(test: () => boolean | Promise<boolean>, limit = LIMIT) {
+  for (const end = Date.now() + limit; Date.now() < end && !(await test()); ) await sleep(20)
 }
 
 /**
