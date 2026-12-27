@@ -24,9 +24,10 @@ type Step =
   | { do: "type"; link?: number }
   /**
    * Two words by real keys or, with `composed`, as a phone's keyboard gives them.
-   * They go where the cursor is, and `open` opens another note halfway.
+   * They go where the cursor is, and `open` opens another note halfway. Then,
+   * in whichever note shows, `erase` takes a letter back and `enter` breaks the line.
    */
-  | { do: "keys"; open?: number; composed?: boolean }
+  | { do: "keys"; open?: number; composed?: boolean; erase?: boolean; enter?: boolean }
   | { do: "undo" }
   | { do: "open"; note: number; newTab?: boolean }
   | { do: "follow" }
@@ -401,6 +402,34 @@ const KEPT: { label: string; sequence: Sequence }[] = [
       ],
     },
   },
+  {
+    label: "Enter breaks the line once in a note shown again halfway through a composed word",
+    sequence: {
+      // The second note is still being read as the first is asked for again.
+      seed: 1,
+      slow: 600,
+      steps: [
+        { do: "keys", open: 1, composed: true },
+        { do: "keys", open: 0, composed: true, enter: true },
+        { do: "settle" },
+      ],
+    },
+  },
+  {
+    // The model was wrong here: it took the answer for one about the removed note, which had the name before.
+    label: "a clash in a note given the name of one another program removed is settled as answered",
+    sequence: {
+      seed: 15131,
+      slow: 150,
+      steps: [
+        { do: "type" },
+        { do: "renameTaken", note: 2, ms: 238, remove: true },
+        { do: "type" },
+        { do: "outside", notes: [0, 1, 2] },
+        { do: "settle" },
+      ],
+    },
+  },
   // The rest never failed: a seed seldom does this, or not to the note showing.
   {
     label: "a note another program just removed keeps its text when nib cannot rename it",
@@ -490,13 +519,30 @@ const KEPT: { label: string; sequence: Sequence }[] = [
       ],
     },
   },
+  {
+    label: "Enter and Backspace go to the note showing as another is opened halfway through a word",
+    sequence: {
+      seed: 1,
+      slow: 600,
+      steps: [
+        { do: "keys", open: 1, erase: true, enter: true },
+        { do: "keys", open: 0, erase: true },
+        { do: "settle" },
+        { do: "keys", open: 1, composed: true, erase: true, enter: true },
+        { do: "keys", open: 0, composed: true, erase: true },
+        { do: "settle" },
+        { do: "undo" },
+        { do: "settle" },
+      ],
+    },
+  },
 ]
 /**
  * The seeds the check runs. The same ones each time, so that a change is what
  * fails it, and chance as little as can be: they are picked to stay clear of the
  * bugs a hunt has found and that are not fixed yet.
  */
-const SEEDS = [1031, 2606, 5014, 15131]
+const SEEDS = [1031, 600004, 5014, 15131]
 /** How long a random sequence is, and how many notes, and folders with nothing in them, there are at its start. */
 const STEPS = 40
 const FIRST_NOTES = 4
@@ -576,7 +622,7 @@ function sequenceFrom(seed: number): Sequence {
   const often = (chance: number) => (random() < chance ? true : undefined)
   const kinds: [number, () => Step][] = [
     [30, () => ({ do: "type", link: often(0.2) && some(10) })],
-    [8, () => ({ do: "keys", open: often(0.4) && some(10), composed: often(0.4) })],
+    [8, () => ({ do: "keys", open: often(0.4) && some(10), composed: often(0.4), erase: often(0.4), enter: often(0.4) })],
     [3, () => ({ do: "undo" })],
     [18, () => ({ do: "open", note: some(10), newTab: often(0.5) })],
     [3, () => ({ do: "follow" })],
@@ -660,11 +706,30 @@ interface Typed {
   word: string
 }
 
-/** A change to the text by the keyboard: what the note with this title had before it, and has after. */
+/** A change to the text by the keyboard: what the note with this title had before it, with the cursor `at`, and has after. */
 interface Keyed {
   title: string
   was: string
+  at: number
   now: string
+}
+
+/** What a key, or a step of composing, should do at the cursor: take `gone` letters before it, and put `came` there. */
+interface Edit {
+  gone: number
+  came: string
+}
+
+/** Whether the change is what the key should do. */
+const isEdit = ({ was, at, now }: Keyed, { gone, came }: Edit) => {
+  const due = was.slice(0, at - gone) + came + was.slice(at)
+  if (came !== "\n") return now === due
+  // Enter also evens out the spaces at the start of the new line, and those of a line with nothing else before the cursor.
+  const before = was.slice(0, was.slice(0, at).lastIndexOf("\n") + 1)
+  const after = was.slice(at).replace(/^[^\n]*/, "")
+  const broken = (text: string) =>
+    text.slice(before.length, text.length - after.length).replace(/^[ \t]+(?=\n)/, "").replace(/\n[ \t]+/g, "\n")
+  return now.startsWith(before) && now.endsWith(after) && broken(now) === broken(due)
 }
 
 /** What is on screen, taken in one go. */
@@ -937,6 +1002,8 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
   const answer = async (leaving = false) => {
     const { question } = await screen()
     if (question === null) return false
+    // A rename that went through gives its note the name the question is by.
+    wentThrough()
     const note = called(question.match(/^"(?:.*\/)?(.*)\.md" was changed/)?.[1] ?? "")
     if (!note) throw new Failure(`nib asks about a note there is not: ${question}`)
     if (note.theirs === null && !note.removed && !note.deleted) throw new Failure(`nib asks whose ${show(note)} to keep, and only nib changed it`)
@@ -1208,39 +1275,44 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
   }
 
   /**
-   * Have the page note each change the keyboard makes to a note, and count the
-   * letters pressed or composed in one. A key that would go elsewhere, such as to
-   * the answers of a question, goes nowhere.
+   * Have the page note each change the keyboard makes to a note, and what each
+   * key pressed or word composed in one should do. A key that would go
+   * elsewhere, such as to the answers of a question, goes nowhere.
    */
   const watchKeys = () =>
     page.evaluate((others) => {
       const w = window as any
       if (w.__keyed) return
       w.__keyed = []
-      w.__pressed = 0
+      w.__edits = []
       const view = w.__view
       const dispatch = view.dispatch
       view.dispatch = (...given: any[]) => {
         const title = document.querySelector<HTMLInputElement>("#note-title")!.value
         const was = view.state.doc.toString()
+        const at = view.state.selection.main.head
         dispatch(...given)
         const now = view.state.doc.toString()
-        const byKeyboard = given.flat().some((tr) => (tr.isUserEvent ? tr.isUserEvent("input") : tr.userEvent?.startsWith("input")))
-        if (byKeyboard && was !== now) w.__keyed.push({ title, was, now })
+        const byKeyboard = given.flat().some((tr) =>
+          ["input", "delete"].some((event) => (tr.isUserEvent ? tr.isUserEvent(event) : tr.userEvent?.startsWith(event))),
+        )
+        if (byKeyboard && was !== now) w.__keyed.push({ title, was, at, now })
       }
       // After nib's own, which stops the keys it takes no typing from.
       window.addEventListener("keydown", (event) => {
-        if (event.key.length > 1 || event.ctrlKey) return
+        if ((event.key.length > 1 && !["Enter", "Backspace"].includes(event.key)) || event.ctrlKey) return
         const inNote = (event.target as HTMLElement).closest(".cm-content") && !others.includes(document.querySelector<HTMLInputElement>("#note-title")!.value)
-        if (inNote) w.__pressed++
-        else event.preventDefault()
+        if (!inNote) event.preventDefault()
+        else if (event.key !== "Backspace") w.__edits.push({ gone: 0, came: event.key === "Enter" ? "\n" : event.key })
+        // With nothing before the cursor there is nothing to take.
+        else if (view.state.selection.main.head > 0) w.__edits.push({ gone: 1, came: "" })
       }, true)
       // What is composed comes without keys, and each time with all of the word so far.
-      let composed = 0
-      window.addEventListener("compositionstart", () => (composed = 0), true)
+      let composed = ""
+      window.addEventListener("compositionstart", () => (composed = ""), true)
       // The word ended by the keyboard comes that way too, unless the browser dropped the
       // composition, as it does when nib shows the note again. The word is then in the note
-      // already, and would go in a second time. No "compositionend" tells of it.
+      // already, and would go in a second time.
       window.addEventListener("beforeinput", (event) => {
         if (!w.__composes || event.inputType !== "insertText" || !event.data?.trim()) return
         event.preventDefault()
@@ -1249,10 +1321,12 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
       // Not "beforeinput", which goes to a question's button when the text still ends up in the note.
       window.addEventListener("input", (e) => {
         const event = e as InputEvent
-        if (!w.__composes || !(event.target as HTMLElement).closest(".cm-content")) return
-        const length = event.data?.length ?? 0
-        w.__pressed += event.inputType === "insertCompositionText" ? length - composed : length
-        composed = event.inputType === "insertCompositionText" ? length : 0
+        // A line break is Enter's, which "keydown" has told of.
+        if (!w.__composes || !event.data || !(event.target as HTMLElement).closest(".cm-content")) return
+        const before = event.inputType === "insertCompositionText" ? composed : ""
+        // A word is put in once more as it ends.
+        if (event.data !== before) w.__edits.push({ gone: before.length, came: event.data })
+        composed = event.inputType === "insertCompositionText" ? event.data : ""
       }, true)
     }, [...OTHERS])
 
@@ -1295,7 +1369,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
           const w = window as any
           w.__composes = composed
           if (document.querySelector(untyped) || others.includes(document.querySelector<HTMLInputElement>("#note-title")!.value)) return false
-          w.__keyed.length = w.__pressed = 0
+          w.__keyed.length = w.__edits.length = 0
           w.__view.dispatch({ selection: { anchor: w.__view.state.doc.length } })
           w.__view.focus()
           return true
@@ -1306,12 +1380,18 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
         await press(first)
         const other = step.open === undefined ? undefined : pick(step.open)
         if (other) await openRow(other)
-        // The keyboard ends the word with the space. `watchKeys` stops it when it is not being composed any more.
-        if (step.composed) await page.keyboard.insertText(first)
-        await press(` ${second} `)
-        const { keyed, pressed }: { keyed: Keyed[]; pressed: number } = await page.evaluate(() => {
+        if (step.composed) {
+          // The keyboard takes a letter back by composing the word without it.
+          const left = step.erase ? first.slice(0, -1) : first
+          if (step.erase) await compose(page, left)
+          // It ends the word with the space. `watchKeys` stops it when it is not being composed any more.
+          await page.keyboard.insertText(left)
+        } else if (step.erase) await page.keyboard.press("Backspace")
+        if (step.enter) await page.keyboard.press("Enter")
+        await press(`${step.enter ? "" : " "}${second} `)
+        const { keyed, edits }: { keyed: Keyed[]; edits: Edit[] } = await page.evaluate(() => {
           const w = window as any
-          return { keyed: w.__keyed, pressed: w.__pressed }
+          return { keyed: w.__keyed, edits: w.__edits }
         })
         for (const { title, was, now } of keyed) {
           const note = compare(title, was)
@@ -1319,8 +1399,9 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
           for (const each of wordsOf(now)) note.words.add(each)
           typed(note, now)
         }
-        const came = keyed.reduce((sum, { was, now }) => sum + now.length - was.length, 0)
-        if (came !== pressed) throw new Failure(`${pressed} letters were ${step.composed ? "composed" : "pressed"} in a note, and ${came} came to be in one: ${JSON.stringify(keyed)}`)
+        const wrong = keyed.findIndex((change, n) => !edits[n] || !isEdit(change, edits[n]))
+        if (wrong >= 0 || keyed.length !== edits.length)
+          throw new Failure(`the keyboard's changes ${JSON.stringify(edits)} came to be ${JSON.stringify(keyed)}${wrong < 0 ? "" : `, of which ${wrong} is another`}`)
         return
       }
       case "undo": {
@@ -1643,6 +1724,13 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     await waitFor(() => changing === 0)
     await context.close()
   }
+}
+
+/** Have the word being composed be `word`, as a phone's keyboard does when a letter is taken back. */
+async function compose(page: Page, word: string) {
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send("Input.imeSetComposition", { text: word, selectionStart: word.length, selectionEnd: word.length })
+  await cdp.detach()
 }
 
 /** See `write`. */
