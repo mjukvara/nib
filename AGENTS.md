@@ -173,13 +173,14 @@ another.
 
 The `text` group is a hunt for lost and overwritten text: sequences of typing,
 opening, renaming, copying, deleting and reloading, with typing going on as the
-page reloads, of moving notes into folders and renaming, moving and deleting
-those, also while a note is being copied, and of other programs writing,
-removing and renaming notes, some of which nib is told to rename, copy or
-delete at once, or to give their name to another note, with the vault's answers
-delayed, against a model of what each note should hold. The check runs a few
-fixed ones. After a change to how notes are opened, saved or moved, let it look
-further, and vary the first seed:
+page reloads, some of it by real keys or composed as on a phone, with another
+note opened halfway through, of moving notes into folders and renaming, moving
+and deleting those, also while a note is being copied, and of other programs
+writing, removing and renaming notes, some of which nib is told to rename, copy
+or delete at once, or to give their name to another note, with the vault's
+answers delayed, against a model of what each note should hold. The check runs
+a few fixed ones. After a change to how notes are opened, saved or moved, let
+it look further, and vary the first seed:
 
 ```sh
 bun run test/browser/text.ts hunt 1000 50          # 50 sequences from seed 1000; shrinks what fails

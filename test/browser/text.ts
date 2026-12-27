@@ -16,11 +16,17 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs"
 import { basename, dirname } from "node:path"
 import { errors, type Page, type Route } from "playwright"
+import { composeText } from "../phone.ts"
 import { APP_URL, LIMIT, VAULT, browser, check, finish } from "./setup.ts"
 
 /** `note` counts through the notes there are at that point, so a sequence with steps left out still runs. */
 type Step =
   | { do: "type"; link?: number }
+  /**
+   * Two words by real keys or, with `composed`, as a phone's keyboard gives them.
+   * They go where the cursor is, and `open` opens another note halfway.
+   */
+  | { do: "keys"; open?: number; composed?: boolean }
   | { do: "undo" }
   | { do: "open"; note: number; newTab?: boolean }
   | { do: "follow" }
@@ -376,6 +382,25 @@ const KEPT: { label: string; sequence: Sequence }[] = [
       ],
     },
   },
+  {
+    // The model was wrong here: nib asked for the note before its delete was answered, and was told after that there is none.
+    label: "typing in a note gone back to as it is being deleted makes it anew",
+    sequence: {
+      // The delete is answered late, and the read of the note later still.
+      seed: 122,
+      slow: 3000,
+      steps: [
+        { do: "open", note: 1 },
+        { do: "settle" },
+        { do: "open", note: 0 },
+        { do: "settle" },
+        { do: "delete", note: 1 },
+        { do: "back" },
+        ...Array.from({ length: 12 }, (): Step[] => [{ do: "type" }, { do: "wait", ms: 300 }]).flat(),
+        { do: "settle" },
+      ],
+    },
+  },
   // The rest never failed: a seed seldom does this, or not to the note showing.
   {
     label: "a note another program just removed keeps its text when nib cannot rename it",
@@ -448,6 +473,23 @@ const KEPT: { label: string; sequence: Sequence }[] = [
       ],
     },
   },
+  {
+    label: "each letter stays in the note it was typed in as another is opened halfway through a word",
+    sequence: {
+      seed: 1,
+      slow: 600,
+      steps: [
+        { do: "keys", open: 1 },
+        { do: "keys", open: 0 },
+        { do: "settle" },
+        { do: "keys", open: 1, composed: true },
+        { do: "keys", open: 0, composed: true },
+        { do: "rename" },
+        { do: "keys" },
+        { do: "settle" },
+      ],
+    },
+  },
 ]
 /**
  * The seeds the check runs. The same ones each time, so that a change is what
@@ -467,6 +509,8 @@ const TRIES = 3
 const LATE_MS = 4000
 /** How long a reload may take in all, however much the vault has to do first. */
 const RELOAD_MS = 4 * LIMIT
+/** Where the check serves this group. The delays go by it at any port, so that a sequence has the same ones. */
+const CHECK_URL = "http://127.0.0.1:5183/"
 /** What is in the page while the note takes no typing. */
 const UNTYPED = ".nib-switcher-backdrop, [inert] .cm-editor"
 
@@ -532,6 +576,7 @@ function sequenceFrom(seed: number): Sequence {
   const often = (chance: number) => (random() < chance ? true : undefined)
   const kinds: [number, () => Step][] = [
     [30, () => ({ do: "type", link: often(0.2) && some(10) })],
+    [8, () => ({ do: "keys", open: often(0.4) && some(10), composed: often(0.4) })],
     [3, () => ({ do: "undo" })],
     [18, () => ({ do: "open", note: some(10), newTab: often(0.5) })],
     [3, () => ({ do: "follow" })],
@@ -613,6 +658,13 @@ interface Typed {
   title: string
   was: string
   word: string
+}
+
+/** A change to the text by the keyboard: what the note with this title had before it, and has after. */
+interface Keyed {
+  title: string
+  was: string
+  now: string
 }
 
 /** What is on screen, taken in one go. */
@@ -706,8 +758,9 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
   /** The names whose delete was answered. */
   const deleteAnswered = new Set<string>()
   /**
-   * The names nib asked to read once their delete was answered, and was told
-   * there is no such note. Until then what shows can be the deleted note.
+   * The names nib was told there is no such note by, once their delete was
+   * answered, also when it asked before that. Until then what shows can be the
+   * deleted note, and one shown empty before that is let go of by the delete.
    */
   const readAsGone = new Set<string>()
   /** Whether nib was told to delete a folder since all was last quiet. */
@@ -740,7 +793,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
   }
   const delayed = async (route: Route) => {
     const request = route.request()
-    const what = `${request.method()} ${request.url()}`
+    const what = `${request.method()} ${request.url().replace(APP_URL, CHECK_URL)}`
     const nth = (made.get(what) ?? 0) + 1
     made.set(what, nth)
     const call = `${nth} ${what}`
@@ -749,7 +802,6 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     const delay = () => (random() < 0.4 ? 0 : random() * slow)
     const changes = request.method() !== "GET" && !request.url().endsWith("/links")
     const path = new URL(request.url()).searchParams.get("path")?.replace(/^.*\/|\.md$/g, "")
-    const askedSince = path !== undefined && deleteAnswered.has(path)
     calls.set(call, Date.now())
     try {
       await sleep(delay())
@@ -763,7 +815,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
       await sleep(delay())
       for (const name of going) deleteAnswered.add(name)
       if (path !== undefined && request.method() === "DELETE") deleteAnswered.add(path)
-      if (askedSince && request.method() === "GET" && response.status() === 404) readAsGone.add(path)
+      if (path !== undefined && deleteAnswered.has(path) && request.method() === "GET" && response.status() === 404) readAsGone.add(path)
       await route.fulfill({ response })
     } catch (err) {
       if (page.isClosed()) return
@@ -969,7 +1021,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
       if (Date.now() - lastCall > LATE_MS) break
     }
     if (!quiet) throw new Error(`still under way: ${[...calls.keys()].join(", ") || "calls, one after the other"}`)
-    if (wrong ?? wrongCall) throw new Failure((wrong ?? wrongCall)!)
+    if (wrongCall ?? wrong) throw new Failure((wrongCall ?? wrong)!)
     refused = null
     folderGoing = false
     atRest = true
@@ -1155,6 +1207,55 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     }
   }
 
+  /**
+   * Have the page note each change the keyboard makes to a note, and count the
+   * letters pressed or composed in one. A key that would go elsewhere, such as to
+   * the answers of a question, goes nowhere.
+   */
+  const watchKeys = () =>
+    page.evaluate((others) => {
+      const w = window as any
+      if (w.__keyed) return
+      w.__keyed = []
+      w.__pressed = 0
+      const view = w.__view
+      const dispatch = view.dispatch
+      view.dispatch = (...given: any[]) => {
+        const title = document.querySelector<HTMLInputElement>("#note-title")!.value
+        const was = view.state.doc.toString()
+        dispatch(...given)
+        const now = view.state.doc.toString()
+        const byKeyboard = given.flat().some((tr) => (tr.isUserEvent ? tr.isUserEvent("input") : tr.userEvent?.startsWith("input")))
+        if (byKeyboard && was !== now) w.__keyed.push({ title, was, now })
+      }
+      // After nib's own, which stops the keys it takes no typing from.
+      window.addEventListener("keydown", (event) => {
+        if (event.key.length > 1 || event.ctrlKey) return
+        const inNote = (event.target as HTMLElement).closest(".cm-content") && !others.includes(document.querySelector<HTMLInputElement>("#note-title")!.value)
+        if (inNote) w.__pressed++
+        else event.preventDefault()
+      }, true)
+      // What is composed comes without keys, and each time with all of the word so far.
+      let composed = 0
+      window.addEventListener("compositionstart", () => (composed = 0), true)
+      // The word ended by the keyboard comes that way too, unless the browser dropped the
+      // composition, as it does when nib shows the note again. The word is then in the note
+      // already, and would go in a second time. No "compositionend" tells of it.
+      window.addEventListener("beforeinput", (event) => {
+        if (!w.__composes || event.inputType !== "insertText" || !event.data?.trim()) return
+        event.preventDefault()
+        event.stopImmediatePropagation()
+      }, true)
+      // Not "beforeinput", which goes to a question's button when the text still ends up in the note.
+      window.addEventListener("input", (e) => {
+        const event = e as InputEvent
+        if (!w.__composes || !(event.target as HTMLElement).closest(".cm-content")) return
+        const length = event.data?.length ?? 0
+        w.__pressed += event.inputType === "insertCompositionText" ? length - composed : length
+        composed = event.inputType === "insertCompositionText" ? length : 0
+      }, true)
+    }, [...OTHERS])
+
   const take = async (step: Step) => {
     if (wrongCall) throw new Failure(wrongCall)
     const rested = atRest
@@ -1186,6 +1287,42 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
         typed(note, was.text + insert)
         return
       }
+      case "keys": {
+        // The title can be the one nib is about to be refused.
+        if (refused) return
+        await watchKeys()
+        const ready = await page.evaluate(({ untyped, others, composed }) => {
+          const w = window as any
+          w.__composes = composed
+          if (document.querySelector(untyped) || others.includes(document.querySelector<HTMLInputElement>("#note-title")!.value)) return false
+          w.__keyed.length = w.__pressed = 0
+          w.__view.dispatch({ selection: { anchor: w.__view.state.doc.length } })
+          w.__view.focus()
+          return true
+        }, { untyped: UNTYPED, others: [...OTHERS], composed: !!step.composed })
+        if (!ready) return
+        const press = (text: string) => (step.composed ? composeText(page, text) : page.keyboard.type(text, { delay: 30 }))
+        const [first, second] = [word(), word()]
+        await press(first)
+        const other = step.open === undefined ? undefined : pick(step.open)
+        if (other) await openRow(other)
+        // The keyboard ends the word with the space. `watchKeys` stops it when it is not being composed any more.
+        if (step.composed) await page.keyboard.insertText(first)
+        await press(` ${second} `)
+        const { keyed, pressed }: { keyed: Keyed[]; pressed: number } = await page.evaluate(() => {
+          const w = window as any
+          return { keyed: w.__keyed, pressed: w.__pressed }
+        })
+        for (const { title, was, now } of keyed) {
+          const note = compare(title, was)
+          if (!note) continue
+          for (const each of wordsOf(now)) note.words.add(each)
+          typed(note, now)
+        }
+        const came = keyed.reduce((sum, { was, now }) => sum + now.length - was.length, 0)
+        if (came !== pressed) throw new Failure(`${pressed} letters were ${step.composed ? "composed" : "pressed"} in a note, and ${came} came to be in one: ${JSON.stringify(keyed)}`)
+        return
+      }
       case "undo": {
         // It can leave the note as empty as the one whose name it seems to have.
         if (refused) return
@@ -1201,7 +1338,8 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
         }, UNTYPED)
         const note = did && compare(did.title, did.was)
         if (!note || did.now === did.was) return
-        const strange = wordsOf(did.now).filter((w) => w !== "[[]]" && !note.words.has(w))
+        // A word of another note's: what is left of one typed by keys can be a word of none.
+        const strange = wordsOf(did.now).filter((w) => w !== "[[]]" && !note.words.has(w) && notes.some(({ words }) => words.has(w)))
         if (strange.length) throw new Failure(`undo put ${strange} into ${show(note)}, where it never was`)
         typed(note, did.now)
         return
