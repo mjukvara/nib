@@ -43,6 +43,8 @@ type Step =
   | { do: "move"; note: number; folder: number }
   /** Give a folder another name or, with `into`, drag it into another one. */
   | { do: "moveFolder"; folder: number; into?: number }
+  /** With the notes in it, also ones still being renamed there or moved there. */
+  | { do: "deleteFolder"; folder: number }
   /** By the key, which waits for what is typed to be saved. With `typing`, that goes on until the page is gone. */
   | { do: "reload"; typing?: boolean }
   /** Another program writes to notes, over each or, as a sync does, by putting a new file in its place. */
@@ -304,6 +306,61 @@ const KEPT: { label: string; sequence: Sequence }[] = [
       ],
     },
   },
+  {
+    label: "a note still being renamed as its folder is deleted is not brought back by typing in it",
+    sequence: {
+      seed: 2,
+      slow: 600,
+      steps: [
+        { do: "open", note: 0 },
+        { do: "settle" },
+        { do: "move", note: 0, folder: 1 },
+        { do: "settle" },
+        { do: "type" },
+        { do: "rename" },
+        { do: "deleteFolder", folder: 0 },
+        // Until after both are done.
+        ...Array.from({ length: 6 }, (): Step[] => [{ do: "type" }, { do: "wait", ms: 400 }]).flat(),
+        { do: "settle" },
+      ],
+    },
+  },
+  {
+    label: "a note still being moved into a folder as that is deleted is not deleted unasked",
+    sequence: {
+      seed: 1,
+      slow: 600,
+      steps: [
+        { do: "open", note: 0 },
+        { do: "settle" },
+        { do: "move", note: 0, folder: 1 },
+        { do: "deleteFolder", folder: 0 },
+        ...Array.from({ length: 6 }, (): Step[] => [{ do: "type" }, { do: "wait", ms: 400 }]).flat(),
+        { do: "settle" },
+      ],
+    },
+  },
+  {
+    label: "a note another program removed from a folder is not counted as that is deleted",
+    sequence: {
+      seed: 1,
+      slow: 0,
+      steps: [
+        { do: "open", note: 0 },
+        { do: "settle" },
+        { do: "move", note: 0, folder: 1 },
+        { do: "settle" },
+        { do: "type" },
+        { do: "settle" },
+        { do: "open", note: 1 },
+        { do: "settle" },
+        { do: "outsideRemove", note: 0 },
+        { do: "wait", ms: 1000 },
+        { do: "settle" },
+        { do: "deleteFolder", folder: 0 },
+      ],
+    },
+  },
   // The next three never failed: a seed seldom does this to the note showing.
   {
     label: "a note another program just removed keeps its text when nib cannot rename it",
@@ -446,6 +503,7 @@ function sequenceFrom(seed: number): Sequence {
     [5, () => ({ do: "duplicate", note: some(10) })],
     [6, () => ({ do: "move", note: some(10), folder: some(6) })],
     [5, () => ({ do: "moveFolder", folder: some(6), into: often(0.3) && some(6) })],
+    [3, () => ({ do: "deleteFolder", folder: some(6) })],
     [3, () => ({ do: "reload", typing: true })],
     [9, () => ({ do: "outside", notes: Array.from({ length: 1 + some(3) }, () => some(10)), replace: often(0.5) })],
     [2, () => ({ do: "outsideNew" })],
@@ -609,6 +667,26 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
    * there is no such note. Until then what shows can be the deleted note.
    */
   const readAsGone = new Set<string>()
+  /** Whether nib was told to delete a folder since all was last quiet. */
+  let folderGoing = false
+  /** Whether nothing was done since all was last quiet. */
+  let atRest = false
+  /** How many notes nib last said would go with a folder. */
+  let saidToGo = 0
+  /** What went wrong as a call was made. */
+  let wrongCall: string | null = null
+  /** The notes in the folder are deleted, whichever they are once the vault is asked to. */
+  const folderDeleted = (folder: string): string[] => {
+    const going = filesOnDisk().filter((file) => file.startsWith(`${VAULT}/${folder}/`)).map(nameOf)
+    if (going.length > saidToGo) wrongCall = `nib asked about ${saidToGo} notes, and deletes ${going.join(" and ")} with ${folder}`
+    for (const name of going) {
+      deleteAnswered.delete(name)
+      readAsGone.delete(name)
+      const note = called(name)
+      if (note) note.deleted = true
+    }
+    return going
+  }
   const delayed = async (route: Route) => {
     const request = route.request()
     const what = `${request.method()} ${request.url()}`
@@ -628,8 +706,11 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
         await written
         changing++
       }
+      const deletesFolder = request.method() === "DELETE" && new URL(request.url()).pathname === "/api/dir"
+      const going = deletesFolder ? folderDeleted(new URL(request.url()).searchParams.get("path")!) : []
       const response = await route.fetch().finally(() => changes && changing--)
       await sleep(delay())
+      for (const name of going) deleteAnswered.add(name)
       if (path !== undefined && request.method() === "DELETE") deleteAnswered.add(path)
       if (askedSince && request.method() === "GET" && response.status() === 404) readAsGone.add(path)
       await route.fulfill({ response })
@@ -837,8 +918,10 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
       if (Date.now() - lastCall > LATE_MS) break
     }
     if (!quiet) throw new Error(`still under way: ${[...calls.keys()].join(", ") || "calls, one after the other"}`)
-    if (wrong) throw new Failure(wrong)
+    if (wrong ?? wrongCall) throw new Failure((wrong ?? wrongCall)!)
     refused = null
+    folderGoing = false
+    atRest = true
     copies = []
     moved = false
     const there = new Set(notesOnDisk())
@@ -1020,6 +1103,9 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
   }
 
   const take = async (step: Step) => {
+    if (wrongCall) throw new Failure(wrongCall)
+    const rested = atRest
+    atRest = false
     if (!["type", "undo", "outside", "outsideNew", "outsideRemove", "wait", "waitRefused", "settle", "reload"].includes(step.do)) deletedShowing = null
     if (!["type", "undo", "outside", "outsideNew", "outsideRemove", "wait", "waitRefused", "settle"].includes(step.do))
       for (const { removed } of notes) if (removed) removed.showing = false
@@ -1110,7 +1196,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
       }
       case "renameTaken": {
         const other = pick(step.note)
-        if (refused || !other?.made || other.names.size > 1 || other.removed || !existsSync(fileOf(other.name))) return
+        if (refused || folderGoing || !other?.made || other.names.size > 1 || other.removed || !existsSync(fileOf(other.name))) return
         const { title, text } = await screen()
         const note = called(title)
         // Which is only taken in the same folder.
@@ -1184,6 +1270,40 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
           { folder, to: name },
         )
       }
+      case "deleteFolder": {
+        const all = foldersOnDisk()
+        const folder = all[step.folder % all.length]
+        // Not when a note may be about to be copied.
+        if (!folder || refused || copies.length) return
+        // With one that another program removed from a folder, nib is only asked, not told to go on.
+        const onlyAsk = notes.some(({ removed, filed }) => removed && filed)
+        if (onlyAsk && !rested) return
+        const stay = filesOnDisk().filter((file) => !OTHERS.has(nameOf(file)) && !file.startsWith(`${VAULT}/${folder}/`))
+        if (stay.length < 2) return
+        const there = filesOnDisk().map((file) => file.slice(VAULT.length + 1)).filter((path) => path.startsWith(`${folder}/`)).sort()
+        const asked = await page.evaluate(({ folder, onlyAsk }) => {
+          ;(window as any).__row([])
+          const row = document.querySelector(`.nib-tree-dir[data-path="${folder}"]`)
+          if (!row || document.querySelector(".nib-switcher-backdrop")) return null
+          row.dispatchEvent(new MouseEvent("contextmenu", { bubbles: true, cancelable: true, clientX: 50, clientY: 50 }))
+          const items = [...document.querySelectorAll<HTMLElement>(".nib-menu-item")]
+          items.find((each) => each.textContent === "Delete folder")!.click()
+          const question = document.querySelector(".nib-confirm-text")!.textContent!
+          const rows = [...document.querySelectorAll<HTMLElement>(".nib-tree-file[data-path]")].map((row) => row.dataset.path!)
+          document.querySelector<HTMLElement>(onlyAsk ? ".nib-confirm-cancel" : ".nib-confirm-go")!.click()
+          return { question, rows: rows.filter((path) => path.startsWith(`${folder}/`)) }
+        }, { folder, onlyAsk })
+        if (asked === null) return
+        saidToGo = Number(asked.question.match(/the (\d+) notes? in it/)?.[1] ?? 0)
+        // At rest it is all there is, once nib has heard what other programs did.
+        if (rested && asked.rows.sort().join() === there.join() && saidToGo !== there.length)
+          throw new Failure(`nib asked about ${saidToGo} notes in ${folder}, which has ${there.join(" and ") || "none"}`)
+        if (onlyAsk) return
+        folderGoing = true
+        for (const path of all.filter((path) => path === folder || path.startsWith(`${folder}/`)))
+          if (existsSync(`${VAULT}/${path}`)) leftPaths.set(path, statSync(`${VAULT}/${path}`).ino)
+        return
+      }
       case "delete": {
         const note = pick(step.note)
         // One left at least, for the next steps to be done to. And not one just
@@ -1195,7 +1315,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
         const note = pick(step.note)
         // One that another program removed is only copied right after that:
         // there is none to copy once its text is given up for that.
-        if (!note?.made || note.removed) return
+        if (!note?.made || note.removed || folderGoing) return
         return duplicate(note)
       }
       case "reload": {
@@ -1261,7 +1381,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
         const { title } = await screen()
         const note = step.note === undefined ? living().find(({ name }) => name === title) : pick(step.note)
         // Not while something is done to the note that would then fail or not, by which came first.
-        if (!note?.made || note.names.size > 1 || note.theirs !== null || copies.length || refused || living().length < 3) return
+        if (!note?.made || note.names.size > 1 || note.theirs !== null || copies.length || refused || folderGoing || living().length < 3) return
         if (!(await removeOutside(note, step.rename)) || !step.then) return
         // A copy that is made after all shows in place of another such note.
         for (const { removed } of notes) if (removed && removed !== note.removed) removed.showing = false

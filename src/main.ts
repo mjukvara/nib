@@ -1411,11 +1411,28 @@ function forgetNote(path: string) {
   if (noteFromHash() === path) entryDeleted()
 }
 
+/**
+ * The notes in the folder that the index has, and those with text not on disk
+ * yet. Not every other note read or written here is still there: another
+ * program can have removed or renamed it since.
+ */
+function writtenUnder(folder: string): string[] {
+  const inIndex = new Set(notesNow())
+  return notesUnder(folder).filter((note) => inIndex.has(note) || saves.busy(note) || saves.unsaved.has(note))
+}
+
+/**
+ * Delete a folder, with the notes in it that the question counted. One that
+ * came there since, such as by a move still under way, is not among those, so
+ * the folder then stays.
+ */
 async function removeFolder(path: string) {
-  const held = vault.notes.filter((note) => note.startsWith(`${path}/`))
+  const asked = writtenUnder(path)
+  // They can be renamed before the folder's turn.
+  const askedNow = asked.map((note) => vault.follow(note))
   const ok = await confirmAction(
-    held.length
-      ? `Delete "${path}" and the ${held.length} note${held.length === 1 ? "" : "s"} in it? This cannot be undone.`
+    asked.length
+      ? `Delete "${path}" and the ${asked.length} note${asked.length === 1 ? "" : "s"} in it? This cannot be undone.`
       : `Delete "${path}"? This cannot be undone.`,
     "Delete",
   )
@@ -1424,10 +1441,25 @@ async function removeFolder(path: string) {
     return
   }
 
+  let held: string[] = []
   try {
     await changing(() =>
       saves.change(async () => {
+        // The vault takes a folder that is gone for one deleted, and this one
+        // can have been renamed while it waited.
+        if (!(await listFolders()).includes(path)) throw `${path} is not there any more`
+        const counted = new Set(askedNow.map((now) => now()))
+        const written = new Set(writtenUnder(path))
+        for (const note of notesUnder(path)) {
+          if (counted.has(note)) continue
+          // The index lacks one just made, and one another program removed.
+          // Which of them it is only disk can tell.
+          const there = written.has(note) || (saves.stamp(note) !== null && (await loadNote(note)).stamp !== null)
+          if (there) throw `${path} was not deleted: ${titleOf(note)} is in it now too`
+        }
         await deleteFolder(path)
+        // By the names they have now, and those with no file too.
+        held = notesUnder(path)
         held.forEach(forgetNote)
       }),
     )

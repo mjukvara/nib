@@ -1475,6 +1475,129 @@ try {
   for (const dir of [HOLDER, HELD, HELD_CASE]) rmSync(`${VAULT}/${dir}`, { recursive: true, force: true })
   unlinkSync(typedFile(LINKS_IN))
 
+  // A folder deleted while a note in it is being renamed, one is being moved
+  // into it, or it is being renamed itself.
+  const [DOOMED, SPARED] = [`${TYPED} doomed`, `${TYPED} spared`]
+  const deleteDir = async (dir: string) => {
+    await page.locator(`.nib-tree-dir[data-path="${dir}"]`).click({ button: "right" })
+    await page.locator(".nib-menu-item", { hasText: "Delete folder" }).click()
+    const asked = (await page.locator(".nib-confirm-text").textContent()) ?? ""
+    await page.locator(".nib-confirm-go").click()
+    return asked
+  }
+  const said = () => page.textContent("#status")
+
+  // Another program removes one note and renames another, both read here before.
+  mkdirSync(`${VAULT}/${DOOMED}`)
+  for (const name of ["kept", "removed", "renamed"]) writeFileSync(`${VAULT}/${DOOMED}/${name}.md`, name)
+  await indexed(`${DOOMED}/renamed.md`)
+  for (const name of ["removed", "renamed", "kept"]) {
+    await pick(`${DOOMED}/${name}`)
+    await noteOpen(`${DOOMED}/${name}.md`)
+  }
+  unlinkSync(`${VAULT}/${DOOMED}/removed.md`)
+  renameSync(`${VAULT}/${DOOMED}/renamed.md`, `${VAULT}/${DOOMED}/other.md`)
+  const rowsIn = () =>
+    page.locator(`.nib-tree-file[data-path^="${DOOMED}/"]`).evaluateAll((rows) => rows.map((row) => (row as HTMLElement).dataset.path))
+  await until(async () => (await rowsIn()).sort().join() === `${DOOMED}/kept.md,${DOOMED}/other.md`)
+  await settled()
+  const counted = { question: await deleteDir(DOOMED), rows: await rowsIn() }
+  check(
+    counted.question.includes("the 2 notes in it"),
+    "deleting a folder does not count notes another program removed or renamed",
+    JSON.stringify(counted),
+  )
+  await until(() => !existsSync(`${VAULT}/${DOOMED}`))
+  await settled()
+
+  mkdirSync(`${VAULT}/${DOOMED}`)
+  writeFileSync(`${VAULT}/${DOOMED}/in.md`, "in")
+  await indexed(`${DOOMED}/in.md`)
+  await pick(`${DOOMED}/in`)
+  await noteOpen(`${DOOMED}/in.md`)
+  const renaming = await holdCall("rename", "POST", "before")
+  await page.fill("#note-title", "in 2")
+  await page.keyboard.press("Enter")
+  await renaming.reached()
+  await deleteDir(DOOMED)
+  await renaming.release()
+  await until(() => !existsSync(`${VAULT}/${DOOMED}`))
+  await settled()
+  const after = { title: await activeTitle(), asking: await asking(), back: existsSync(`${VAULT}/${DOOMED}`) }
+  check(
+    !after.title?.startsWith(DOOMED) && !after.asking && !after.back,
+    "a note still being renamed as its folder is deleted goes with it",
+    JSON.stringify(after),
+  )
+  if (after.asking) await page.locator(".nib-choice-button", { hasText: "Load theirs" }).click()
+
+  // One just made there is on disk before the index has it.
+  mkdirSync(`${VAULT}/${SPARED}`)
+  await until(async () => (await page.locator(`.nib-tree-dir[data-path="${SPARED}"]`).count()) === 1)
+  await settled()
+  let listAgain = () => {}
+  const unread = new Promise<void>((done) => (listAgain = done))
+  const unlisted = async (route: Route) => {
+    await unread
+    await route.continue()
+  }
+  await page.route("**/api/index", unlisted)
+  await openSwitcher()
+  await page.keyboard.type(`${SPARED}/made`)
+  await page.keyboard.press("Enter")
+  await noteOpen(`${SPARED}/made.md`)
+  await deleteDir(SPARED)
+  await until(async () => /was not deleted|^deleted/.test((await said()) ?? "") || !existsSync(`${VAULT}/${SPARED}`))
+  const made = { said: await said(), there: existsSync(`${VAULT}/${SPARED}/made.md`) }
+  check(
+    made.there && !!made.said?.includes("was not deleted"),
+    "a folder is not deleted with a note just made there that the question did not count",
+    JSON.stringify(made),
+  )
+  listAgain()
+  await settled()
+  await page.unroute("**/api/index", unlisted)
+  rmSync(`${VAULT}/${SPARED}`, { recursive: true, force: true })
+  await until(async () => (await page.locator(`.nib-tree-dir[data-path="${SPARED}"]`).count()) === 0)
+  await settled()
+
+  mkdirSync(`${VAULT}/${SPARED}`)
+  writeFileSync(typedFile(`${TYPED} arriving`), "arriving")
+  await indexed(`${TYPED} arriving.md`)
+  await until(async () => (await page.locator(`.nib-tree-dir[data-path="${SPARED}"]`).count()) === 1)
+  const moving = await holdCall("rename", "POST", "before")
+  await page.locator(`.nib-tree-file[data-path="${TYPED} arriving.md"]`).dragTo(page.locator(`.nib-tree-dir[data-path="${SPARED}"]`))
+  await moving.reached()
+  const question = await deleteDir(SPARED)
+  await moving.release()
+  await until(async () => /was not deleted|^deleted/.test((await said()) ?? ""))
+  await settled()
+  const spared = { question, note: holds(`${VAULT}/${SPARED}/${TYPED} arriving.md`) }
+  check(
+    !question.includes("note") && spared.note === "arriving",
+    "a folder is not deleted with a note that came there after the question",
+    JSON.stringify(spared),
+  )
+
+  if (existsSync(`${VAULT}/${SPARED}`)) {
+    await indexed(`${SPARED}/${TYPED} arriving.md`)
+    const dirCall = await holdCall("rename-dir", "POST", "before")
+    await renameDir(SPARED, DOOMED)
+    await dirCall.reached()
+    await deleteDir(SPARED)
+    await dirCall.release()
+    await settled()
+    const gone = { said: await said(), there: existsSync(`${VAULT}/${DOOMED}`) }
+    check(
+      // What the rename says can come after that the folder is not there.
+      gone.there && !gone.said?.startsWith("deleted"),
+      "nib does not say a folder was deleted that was renamed first",
+      JSON.stringify(gone),
+    )
+  }
+  for (const dir of [DOOMED, SPARED]) rmSync(`${VAULT}/${dir}`, { recursive: true, force: true })
+  await settled()
+
   // The note in the editor has no tab while the one that took it is read. A
   // change made to it meanwhile is there on going back to it.
   const [LEAVING, SLOW] = [`${TYPED} leaving`, `${TYPED} slow`]

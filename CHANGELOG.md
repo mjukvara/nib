@@ -6,6 +6,15 @@ describes what is on that branch, and a change dropped from it takes its
 line along. Small changes come last in their day, under a heading of their
 own.
 
+## 2026-12-27
+
+### Smaller changes
+
+- Deleting a folder no longer leaves a note open that was renamed in it a moment
+  ago, where typing brought the note and the folder back. A note that comes into
+  the folder after the question, such as by a move still under way, is no longer
+  deleted with it unasked: the folder then stays, and the status line says why.
+
 ## 2026-12-26
 
 ### Smaller changes
