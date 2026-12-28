@@ -1619,8 +1619,8 @@ try {
     const deleting = await holdCall("dir?*", "DELETE", "before")
     await deleteDir(DOOMED)
     await deleting.reached()
-    const askNew = async (item: string, name: string) => {
-      await page.locator(`.nib-tree-dir[data-path="${DOOMED}"]`).click({ button: "right" })
+    const askNew = async (item: string, name: string, dir = DOOMED) => {
+      await page.locator(`.nib-tree-dir[data-path="${dir}"]`).click({ button: "right" })
       await page.locator(".nib-menu-item", { hasText: item }).click()
       await page.waitForSelector(".nib-ask-field:focus")
       await page.keyboard.type(name)
@@ -1719,6 +1719,107 @@ try {
     rmSync(`${VAULT}/${SPARED}`, { recursive: true, force: true })
     await until(async () => (await page.locator(`.nib-tree-dir[data-path="${SPARED}"]`).count()) === 0)
     await settled()
+
+    // In a folder being renamed, they are made under its new name, whether or
+    // not disk has that yet. Once it has, the tree can have heard of it, so the
+    // note is then asked for by its path, whose case does not count.
+    const [LEAVING, ARRIVED] = [`${TYPED} leaving`, `${TYPED} arrived`]
+    const clear = async () => {
+      for (const dir of [LEAVING, ARRIVED]) {
+        rmSync(`${VAULT}/${dir}`, { recursive: true, force: true })
+        await until(async () => (await page.locator(`.nib-tree-dir[data-path="${dir}"]`).count()) === 0)
+      }
+      await settled()
+    }
+    const inDir = (dir: string) => (existsSync(`${VAULT}/${dir}`) ? readdirSync(`${VAULT}/${dir}`).sort() : null)
+    for (const [when, asked] of [
+      ["before", LEAVING],
+      ["after", LEAVING],
+      ["after", LEAVING.toUpperCase()],
+    ] as const) {
+      const otherCase = asked !== LEAVING
+      // Another name each time: the text of a note removed by another program stays open.
+      const name = `new ${when}${otherCase ? " in capitals" : ""}`
+      mkdirSync(`${VAULT}/${LEAVING}`)
+      writeFileSync(`${VAULT}/${LEAVING}/old.md`, "old")
+      await indexed(`${LEAVING}/old.md`)
+      const renaming = await holdCall("rename-dir", "POST", when)
+      await renameDir(LEAVING, ARRIVED)
+      await renaming.reached()
+      if (when === "before") {
+        await askNew("New folder", "inner", LEAVING)
+        await askNew("New note", name, LEAVING)
+      } else {
+        await openSwitcher()
+        await page.keyboard.type(`${asked}/${name}`)
+        await page.keyboard.press("Enter")
+      }
+      await page.waitForTimeout(300)
+      const during = { old: inDir(LEAVING), new: inDir(ARRIVED) }
+      await renaming.release()
+      const made = when === "before" ? `inner,${name}.md,old.md` : `${name}.md,old.md`
+      await until(() => hashNow() === `${ARRIVED}/${name}.md` && inDir(ARRIVED)?.join() === made)
+      await settled()
+      await typeOn("typed")
+      await until(() => holds(`${VAULT}/${ARRIVED}/${name}.md`) === "typed")
+      const got = { during, shows: hashNow(), old: inDir(LEAVING), new: inDir(ARRIVED), text: holds(`${VAULT}/${ARRIVED}/${name}.md`) }
+      check(
+        (during.old ?? during.new)?.join() === "old.md" &&
+          got.shows === `${ARRIVED}/${name}.md` &&
+          got.old === null &&
+          inDir(asked) === null &&
+          got.new?.join() === made &&
+          got.text === "typed",
+        `what is made in a folder being renamed is made under its new name, ${when} disk has it${otherCase ? ", asked for in another case" : ""}`,
+        JSON.stringify(got),
+      )
+      await clear()
+    }
+
+    // In a new folder that took the old name, while the links are still updated.
+    mkdirSync(`${VAULT}/${LEAVING}`)
+    writeFileSync(`${VAULT}/${LEAVING}/old.md`, "old")
+    await indexed(`${LEAVING}/old.md`)
+    const linking = await holdCall("links", "POST", "before")
+    await renameDir(LEAVING, ARRIVED)
+    await linking.reached()
+    mkdirSync(`${VAULT}/${LEAVING}`)
+    await openSwitcher()
+    await page.keyboard.type(`${LEAVING}/again`)
+    await page.keyboard.press("Enter")
+    await until(() => hashNow().endsWith("/again.md"))
+    await linking.release()
+    const retaken = { shows: hashNow(), old: inDir(LEAVING), new: inDir(ARRIVED) }
+    check(
+      retaken.shows === `${LEAVING}/again.md` && retaken.old?.join() === "again.md" && retaken.new?.join() === "old.md",
+      "a note asked for in a new folder with a renamed one's old name is made there",
+      JSON.stringify(retaken),
+    )
+    await clear()
+
+    // One asked for before the rename, and still being written then.
+    mkdirSync(`${VAULT}/${LEAVING}`)
+    await until(async () => (await page.locator(`.nib-tree-dir[data-path="${LEAVING}"]`).count()) === 1)
+    const slowly = await holdCall("file?*", "PUT", "before")
+    await openSwitcher()
+    await page.keyboard.type(`${LEAVING}/early`)
+    await page.keyboard.press("Enter")
+    await slowly.reached()
+    await renameDir(LEAVING, ARRIVED)
+    await page.waitForTimeout(300)
+    const waited = existsSync(`${VAULT}/${LEAVING}`)
+    await slowly.release()
+    await until(() => hashNow() === `${ARRIVED}/early.md`)
+    await settled()
+    await typeOn("typed")
+    await until(() => holds(`${VAULT}/${ARRIVED}/early.md`) === "typed")
+    const followed = { waited, shows: hashNow(), old: inDir(LEAVING), text: holds(`${VAULT}/${ARRIVED}/early.md`) }
+    check(
+      followed.waited && followed.shows === `${ARRIVED}/early.md` && followed.old === null && followed.text === "typed",
+      "a note still being written as its folder is renamed goes along with it",
+      JSON.stringify(followed),
+    )
+    await clear()
   }
 
   mkdirSync(`${VAULT}/${SPARED}`)

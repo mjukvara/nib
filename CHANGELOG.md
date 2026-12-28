@@ -16,6 +16,8 @@ own.
 
 - A note or folder made in a folder that is still being deleted no longer goes
   with it. It is made once the delete is done, and the new note stays open.
+- A note or folder made in a folder that is still being renamed or moved is made
+  in the folder's new place. It could bring the old folder back.
 
 ## 2026-12-27
 

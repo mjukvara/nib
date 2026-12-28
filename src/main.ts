@@ -1171,22 +1171,60 @@ async function pickFolder(placeholder: string, current: string): Promise<string 
   )
 }
 
-/** The folders being deleted, from the yes to that until it is done or refused. */
-const foldersGoing = new Set<{ path: string; over: Promise<unknown> }>()
-/** The empty notes being written, which take no turn of `saves`, so as not to wait for a slow one. */
+/** A folder being renamed, moved or deleted. */
+interface FolderGoing {
+  path: string
+  /** Its new path, or null if it is being deleted. */
+  to: string | null
+  /** Whether it went, once that is known. */
+  over: Promise<boolean>
+}
+
+/**
+ * The folders on their way: one being deleted until that is done or refused,
+ * and one being renamed until the tree has its new name too.
+ */
+const foldersGoing = new Set<FolderGoing>()
+/** The empty notes and folders being made, which take no turn of `saves`, so as not to wait for a slow one. */
 const beingMade = new Set<Promise<unknown>>()
 
 /**
- * Settles once no folder that `path` is in is being deleted. What is made there
- * before that would go too, uncounted. Made after it, it brings the folder back.
+ * Settles once no folder that `path` is in is on its way, with the path to use
+ * then. What is made there before that would go too, unknown to nib. In a
+ * folder that was renamed, it is made under the new name. One that was deleted
+ * it brings back.
  *
- * Case is left out, as it does not count in a name on a phone or a Mac. Where it
- * does, this at most waits for the delete of another folder.
+ * Case is left out, as it does not count in a name on a phone or a Mac. A
+ * folder that is there by the very name asked for is another one, or was made
+ * since, and is not left for the renamed one.
  */
-async function folderSettled(path: string) {
+async function folderSettled(path: string): Promise<string> {
   const inside = (folder: string) => path.toLowerCase().startsWith(`${folder.toLowerCase()}/`)
   // One added while this waits is come to as well.
-  for (const going of foldersGoing) if (inside(going.path)) await going.over
+  for (const { path: folder, to, over } of foldersGoing) {
+    if (!inside(folder)) continue
+    const went = await over
+    if (!went || to === null) continue
+    // Asked of the disk, as the tree's can be behind.
+    if (!(await listFolders()).includes(path.slice(0, folder.length))) path = to + path.slice(folder.length)
+  }
+  return path
+}
+
+/**
+ * Make a note or a folder at `path` once no folder it is in is on its way.
+ * Returns the path it was made at.
+ */
+async function makeAt(path: string, make: (path: string) => Promise<unknown>): Promise<string> {
+  const now = await folderSettled(path)
+  const made = make(now)
+  beingMade.add(made)
+  try {
+    await made
+  } finally {
+    beingMade.delete(made)
+  }
+  return now
 }
 
 /**
@@ -1222,12 +1260,7 @@ async function createNote(path: string, newTab = false, write = false) {
   if (!vault.has(path)) {
     const root = vaultRoot
     try {
-      await changing(async () => {
-        await folderSettled(path)
-        const made = writeNew(path)
-        beingMade.add(made)
-        await made.finally(() => beingMade.delete(made))
-      })
+      path = await changing(() => makeAt(path, writeNew))
     } catch (err) {
       if (vaultRoot === root) status(String(err), "error")
       return
@@ -1271,13 +1304,10 @@ async function newFolderIn(folder: string) {
     return
   }
   const parent = answer.folder
-  const path = `${parent ? `${parent}/` : ""}${answer.text}`
+  let path = `${parent ? `${parent}/` : ""}${answer.text}`
 
   try {
-    await changing(async () => {
-      await folderSettled(path)
-      await createFolder(path)
-    })
+    path = await changing(() => makeAt(path, createFolder))
   } catch (err) {
     status(String(err), "error")
     return
@@ -1342,6 +1372,20 @@ function notesUnder(folder: string): string[] {
  * title alone still finds them, since their titles stay the same.
  */
 async function moveFolder(path: string, to: string) {
+  let settle = (_went: boolean) => {}
+  const going = { path, to, over: new Promise<boolean>((done) => (settle = done)) }
+  foldersGoing.add(going)
+  try {
+    await moveFolderNow(path, to, () => settle(true))
+  } finally {
+    // Does nothing if it moved.
+    settle(false)
+    foldersGoing.delete(going)
+  }
+}
+
+/** `moveFolder` itself, which calls `moved` as soon as the folder has its new path. */
+async function moveFolderNow(path: string, to: string, moved: () => void) {
   // The index from before: the watcher can read the vault again before the
   // links are found, and then the old paths are gone from `vault.notes`.
   let notes = notesNow()
@@ -1363,6 +1407,8 @@ async function moveFolder(path: string, to: string) {
       // Followed at once, as in `moveNote`.
       await takingNames([`${to}/`], () =>
         saves.change(async () => {
+          // One made there after the rename would bring the old folder back.
+          await Promise.allSettled(beingMade)
           // Again now that it is its turn: a note in the folder can have been
           // renamed, or moved in or out, while this waited.
           notes = notesNow()
@@ -1372,6 +1418,7 @@ async function moveFolder(path: string, to: string) {
           await renameFolder(path, to)
           entriesRenamed(`${path}/`, `${to}/`)
           for (const [from, now] of movesOf(held)) followRename(from, now)
+          moved()
         }),
       )
       drawTabs(openNotes.current)
@@ -1494,7 +1541,14 @@ async function removeFolder(path: string) {
       held.forEach(forgetNote)
     }),
   )
-  const going = { path, over: deleted.catch(() => {}) }
+  const going = {
+    path,
+    to: null,
+    over: deleted.then(
+      () => true,
+      () => false,
+    ),
+  }
   foldersGoing.add(going)
   try {
     await deleted
