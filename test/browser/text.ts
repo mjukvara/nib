@@ -707,12 +707,25 @@ const plain = (text: string) => text.replace(/\[\[[^\]]*\]\]/g, "[[]]")
 const wordsOf = (text: string) => plain(text).split(/\s+/).filter(Boolean)
 /** Whether nib could call a copy of the note with these names this. */
 const namesCopyOf = (names: Set<string>, name: string) => names.has(name.replace(/ \d+$/, "")) && !names.has(name)
-/** The folders of the sequences there are, by path, ones inside others too, the first made first. */
-const foldersOnDisk = (inside = ""): string[] =>
+const foldersIn = (inside: string): string[] =>
   readdirSync(`${VAULT}/${inside}`, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && /^dir\d+$/.test(entry.name))
     .sort((a, b) => Number(a.name.slice(3)) - Number(b.name.slice(3)))
-    .flatMap(({ name }) => [inside + name, ...foldersOnDisk(`${inside}${name}/`)])
+    .flatMap(({ name }) => [inside + name, ...foldersIn(`${inside}${name}/`)])
+/**
+ * The folders of the sequences there are, by path, ones inside others too, the
+ * first made first. nib can rename or delete one as they are listed, and then
+ * they are listed again.
+ */
+const foldersOnDisk = (): string[] => {
+  for (;;) {
+    try {
+      return foldersIn("")
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err
+    }
+  }
+}
 /**
  * Once a folder went from a path, the dev server hears of nothing in one that
  * is there later (Bun 1.3.13's `fs.watch`). So no two sequences have a folder
