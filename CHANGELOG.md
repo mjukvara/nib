@@ -12,6 +12,11 @@ own.
   that has the same name. Such a link now gets the note's path, as in
   `[[Projects/Home]]`, and still just its name when no other note has it.
 
+### Smaller changes
+
+- A note or folder made in a folder that is still being deleted no longer goes
+  with it. It is made once the delete is done, and the new note stays open.
+
 ## 2026-12-27
 
 ### Smaller changes

@@ -1607,6 +1607,120 @@ try {
   await until(async () => (await page.locator(`.nib-tree-dir[data-path="${SPARED}"]`).count()) === 0)
   await settled()
 
+  {
+    // One asked for while the folder is being deleted is made after that, and so
+    // is a folder.
+    mkdirSync(`${VAULT}/${DOOMED}`)
+    writeFileSync(`${VAULT}/${DOOMED}/old.md`, "old")
+    await indexed(`${DOOMED}/old.md`)
+    await pick(`${DOOMED}/old`)
+    await noteOpen(`${DOOMED}/old.md`)
+    await settled()
+    const deleting = await holdCall("dir?*", "DELETE", "before")
+    await deleteDir(DOOMED)
+    await deleting.reached()
+    const askNew = async (item: string, name: string) => {
+      await page.locator(`.nib-tree-dir[data-path="${DOOMED}"]`).click({ button: "right" })
+      await page.locator(".nib-menu-item", { hasText: item }).click()
+      await page.waitForSelector(".nib-ask-field:focus")
+      await page.keyboard.type(name)
+      await page.keyboard.press("Enter")
+    }
+    await askNew("New note", "new")
+    await askNew("New folder", "inner")
+    await page.waitForTimeout(300)
+    const early = readdirSync(`${VAULT}/${DOOMED}`)
+    await deleting.release()
+    await until(() => hashNow() === `${DOOMED}/new.md` && existsSync(`${VAULT}/${DOOMED}/inner`))
+    await settled()
+    await typeOn("typed")
+    await until(() => holds(`${VAULT}/${DOOMED}/new.md`) === "typed")
+    const anew = {
+      early,
+      shows: hashNow(),
+      there: existsSync(`${VAULT}/${DOOMED}`) ? readdirSync(`${VAULT}/${DOOMED}`).sort() : [],
+      text: holds(`${VAULT}/${DOOMED}/new.md`),
+    }
+    check(
+      anew.early.join() === "old.md" && anew.shows === `${DOOMED}/new.md` && anew.there.join() === "inner,new.md" && anew.text === "typed",
+      "a note and a folder made in a folder being deleted are not deleted with it, and the note stays open",
+      JSON.stringify(anew),
+    )
+    rmSync(`${VAULT}/${DOOMED}`, { recursive: true, force: true })
+    await until(async () => (await page.locator(`.nib-tree-dir[data-path="${DOOMED}"]`).count()) === 0)
+    await settled()
+
+    // The note that went is replaced by the tab to its left only once the vault
+    // has been read again. The new one is open by then, and stays.
+    mkdirSync(`${VAULT}/${DOOMED}`)
+    writeFileSync(`${VAULT}/${DOOMED}/old.md`, "old")
+    await indexed(`${DOOMED}/old.md`)
+    await openSwitcher()
+    await page.keyboard.type(`${DOOMED}/old`)
+    await offered(`${DOOMED}/old`)
+    await page.keyboard.press("Control+Enter")
+    await noteOpen(`${DOOMED}/old.md`)
+    await settled()
+    const tabs = await page.locator(".nib-tab").count()
+    let readAgain = () => {}
+    const rereading = new Promise<void>((done) => (readAgain = done))
+    const reread = async (route: Route) => {
+      await rereading
+      await route.continue()
+    }
+    const going = await holdCall("dir?*", "DELETE", "before")
+    await deleteDir(DOOMED)
+    await going.reached()
+    await page.route("**/api/index", reread)
+    await askNew("New note", "newer")
+    await page.waitForTimeout(300)
+    const released = going.release()
+    await until(() => hashNow() === `${DOOMED}/newer.md`)
+    const first = hashNow()
+    const listed = () => page.locator(`.nib-tree-file[data-path="${DOOMED}/old.md"]`).count()
+    const before = await listed()
+    readAgain()
+    await released
+    await until(async () => (await listed()) === 0)
+    // Another note would be opened only after that.
+    await page.waitForTimeout(500)
+    await settled()
+    await page.unroute("**/api/index", reread)
+    const kept = { tabs, before, first, then: hashNow() }
+    check(
+      kept.tabs > 1 && kept.before === 1 && kept.first === `${DOOMED}/newer.md` && kept.then === kept.first,
+      "a note made while its folder is being deleted stays open once the vault has been read again",
+      JSON.stringify(kept),
+    )
+    rmSync(`${VAULT}/${DOOMED}`, { recursive: true, force: true })
+    await until(async () => (await page.locator(`.nib-tree-dir[data-path="${DOOMED}"]`).count()) === 0)
+    await settled()
+
+    // One asked for before the yes, and still being written then.
+    mkdirSync(`${VAULT}/${SPARED}`)
+    await until(async () => (await page.locator(`.nib-tree-dir[data-path="${SPARED}"]`).count()) === 1)
+    const writing = await holdCall("file?*", "PUT", "before")
+    await openSwitcher()
+    await page.keyboard.type(`${SPARED}/early`)
+    await page.keyboard.press("Enter")
+    await writing.reached()
+    await deleteDir(SPARED)
+    await page.waitForTimeout(300)
+    const still = existsSync(`${VAULT}/${SPARED}`)
+    await writing.release()
+    await until(async () => /was not deleted|^deleted/.test((await said()) ?? ""))
+    const stayed = { still, said: await said(), there: existsSync(`${VAULT}/${SPARED}/early.md`) }
+    check(
+      stayed.still && stayed.there && !!stayed.said?.includes("was not deleted"),
+      "a folder is not deleted with a note still being written there",
+      JSON.stringify(stayed),
+    )
+    await settled()
+    rmSync(`${VAULT}/${SPARED}`, { recursive: true, force: true })
+    await until(async () => (await page.locator(`.nib-tree-dir[data-path="${SPARED}"]`).count()) === 0)
+    await settled()
+  }
+
   mkdirSync(`${VAULT}/${SPARED}`)
   writeFileSync(typedFile(`${TYPED} arriving`), "arriving")
   await indexed(`${TYPED} arriving.md`)

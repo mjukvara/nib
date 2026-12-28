@@ -1171,6 +1171,24 @@ async function pickFolder(placeholder: string, current: string): Promise<string 
   )
 }
 
+/** The folders being deleted, from the yes to that until it is done or refused. */
+const foldersGoing = new Set<{ path: string; over: Promise<unknown> }>()
+/** The empty notes being written, which take no turn of `saves`, so as not to wait for a slow one. */
+const beingMade = new Set<Promise<unknown>>()
+
+/**
+ * Settles once no folder that `path` is in is being deleted. What is made there
+ * before that would go too, uncounted. Made after it, it brings the folder back.
+ *
+ * Case is left out, as it does not count in a name on a phone or a Mac. Where it
+ * does, this at most waits for the delete of another folder.
+ */
+async function folderSettled(path: string) {
+  const inside = (folder: string) => path.toLowerCase().startsWith(`${folder.toLowerCase()}/`)
+  // One added while this waits is come to as well.
+  for (const going of foldersGoing) if (inside(going.path)) await going.over
+}
+
 /**
  * Write an empty note, unless it is there already.
  *
@@ -1204,7 +1222,12 @@ async function createNote(path: string, newTab = false, write = false) {
   if (!vault.has(path)) {
     const root = vaultRoot
     try {
-      await changing(() => writeNew(path))
+      await changing(async () => {
+        await folderSettled(path)
+        const made = writeNew(path)
+        beingMade.add(made)
+        await made.finally(() => beingMade.delete(made))
+      })
     } catch (err) {
       if (vaultRoot === root) status(String(err), "error")
       return
@@ -1248,9 +1271,13 @@ async function newFolderIn(folder: string) {
     return
   }
   const parent = answer.folder
+  const path = `${parent ? `${parent}/` : ""}${answer.text}`
 
   try {
-    await changing(() => createFolder(`${parent ? `${parent}/` : ""}${answer.text}`))
+    await changing(async () => {
+      await folderSettled(path)
+      await createFolder(path)
+    })
   } catch (err) {
     status(String(err), "error")
     return
@@ -1259,7 +1286,7 @@ async function newFolderIn(folder: string) {
   // again: nothing about a new folder reaches the tree otherwise.
   const root = vaultRoot
   await refreshIndex()
-  if (vaultRoot === root) status(`made ${parent ? `${parent}/` : ""}${answer.text}`)
+  if (vaultRoot === root) status(`made ${path}`)
 }
 
 /**
@@ -1445,39 +1472,48 @@ async function removeFolder(path: string) {
   }
 
   let held: string[] = []
+  const deleted = changing(() =>
+    saves.change(async () => {
+      // A note asked for before the yes is there by then, or was refused.
+      await Promise.allSettled(beingMade)
+      // The vault takes a folder that is gone for one deleted, and this one
+      // can have been renamed while it waited.
+      if (!(await listFolders()).includes(path)) throw `${path} is not there any more`
+      const counted = new Set(askedNow.map((now) => now()))
+      const written = new Set(writtenUnder(path))
+      for (const note of notesUnder(path)) {
+        if (counted.has(note)) continue
+        // The index lacks one just made, and one another program removed.
+        // Which of them it is only disk can tell.
+        const there = written.has(note) || (saves.stamp(note) !== null && (await loadNote(note)).stamp !== null)
+        if (there) throw `${path} was not deleted: ${titleOf(note)} is in it now too`
+      }
+      await deleteFolder(path)
+      // By the names they have now, and those with no file too.
+      held = notesUnder(path)
+      held.forEach(forgetNote)
+    }),
+  )
+  const going = { path, over: deleted.catch(() => {}) }
+  foldersGoing.add(going)
   try {
-    await changing(() =>
-      saves.change(async () => {
-        // The vault takes a folder that is gone for one deleted, and this one
-        // can have been renamed while it waited.
-        if (!(await listFolders()).includes(path)) throw `${path} is not there any more`
-        const counted = new Set(askedNow.map((now) => now()))
-        const written = new Set(writtenUnder(path))
-        for (const note of notesUnder(path)) {
-          if (counted.has(note)) continue
-          // The index lacks one just made, and one another program removed.
-          // Which of them it is only disk can tell.
-          const there = written.has(note) || (saves.stamp(note) !== null && (await loadNote(note)).stamp !== null)
-          if (there) throw `${path} was not deleted: ${titleOf(note)} is in it now too`
-        }
-        await deleteFolder(path)
-        // By the names they have now, and those with no file too.
-        held = notesUnder(path)
-        held.forEach(forgetNote)
-      }),
-    )
+    await deleted
   } catch (err) {
     status(String(err), "error")
     return
+  } finally {
+    foldersGoing.delete(going)
   }
 
   // Whatever was in it is gone, so nothing may still be holding it open.
-  const showingWentAway = held.includes(openNotes.current)
   const index = openNotes.tabs.findIndex((tab) => held.includes(tab))
   openNotes.close(...held)
 
   const failed = await indexWithout(held)
   if (failed === null) return
+  // Not when another was opened since, such as a new one that waited for this,
+  // which can have the name of one that went.
+  const showingWentAway = held.includes(openNotes.current) && saves.stamp(openNotes.current) === null
   if (showingWentAway) {
     await openAfterDelete(openNotes.tabs[Math.max(0, index - 1)] ?? defaultNote(), failed)
   } else {

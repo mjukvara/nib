@@ -314,6 +314,27 @@ const KEPT: { label: string; sequence: Sequence }[] = [
     },
   },
   {
+    label: "a note made in a folder being deleted is not deleted with it",
+    sequence: {
+      // The delete is under way as the note is asked for.
+      seed: 2,
+      slow: 1500,
+      steps: [
+        { do: "open", note: 0 },
+        { do: "settle" },
+        { do: "move", note: 0, folder: 1 },
+        { do: "settle" },
+        { do: "deleteFolder", folder: 0 },
+        { do: "wait", ms: 20 },
+        { do: "create" },
+        { do: "wait", ms: 300 },
+        { do: "type" },
+        { do: "type" },
+        { do: "settle" },
+      ],
+    },
+  },
+  {
     label: "a note still being renamed as its folder is deleted is not brought back by typing in it",
     sequence: {
       seed: 2,
