@@ -20,6 +20,9 @@ own.
   in the folder's new place. It could bring the old folder back.
 - A note or folder moved into a folder that is still being renamed or moved goes to
   the folder's new place too, instead of bringing the old folder back.
+- A note or folder can be renamed or moved out of a folder that is still being
+  renamed or moved, once that is done. It was refused as not found, or the links
+  to it by path were left with the old one.
 
 ## 2026-12-27
 

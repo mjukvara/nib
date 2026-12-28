@@ -1924,6 +1924,143 @@ try {
       JSON.stringify(picked),
     )
     await clear()
+
+    // Moved out of a folder whose rename has not had its turn, or whose links
+    // are still being updated: a note, a folder and a note given a new title.
+    // The links name them by the folder's old path.
+    const [OUT, INNER, RETITLED] = [`${TYPED} out`, `${TYPED} inner`, `${TYPED} retitled`]
+    for (const [path, stage] of [
+      ["rename-dir", "waiting to be renamed"],
+      ["links", "whose links are being updated"],
+    ] as const) {
+      mkdirSync(`${VAULT}/${LEAVING}/${INNER}`, { recursive: true })
+      mkdirSync(`${VAULT}/${BOX}`)
+      writeFileSync(`${VAULT}/${BOX}/boxed.md`, "boxed")
+      for (const name of [OUT, "old", `${INNER}/deep`]) writeFileSync(`${VAULT}/${LEAVING}/${name}.md`, name)
+      const linking = (paths: string[]) => paths.map((path) => `[[${path}]]`).join(" ")
+      writeFileSync(typedFile(FIRST), linking([`${LEAVING}/${OUT}`, `${LEAVING}/${INNER}/deep`, `${LEAVING}/old`]))
+      for (const note of [`${BOX}/boxed`, `${LEAVING}/${INNER}/deep`, `${LEAVING}/${OUT}`, `${LEAVING}/old`, FIRST]) {
+        await indexed(`${note}.md`)
+      }
+      await pick(`${LEAVING}/old`)
+      await noteOpen(`${LEAVING}/old.md`)
+      await settled()
+
+      const leaving = await holdCall(path, "POST", "before")
+      await renameDir(LEAVING, ARRIVED)
+      await leaving.reached()
+      const from = path === "links" ? ARRIVED : LEAVING
+      await until(async () => (await row(`${from}/${OUT}.md`).count()) === 1)
+      await row(`${from}/${OUT}.md`).dragTo(dirRow(BOX))
+      await dirRow(`${from}/${INNER}`).dragTo(dirRow(BOX))
+      await page.fill("#note-title", RETITLED)
+      await page.keyboard.press("Enter")
+      await leaving.release()
+      const boxed = [INNER, `${OUT}.md`, "boxed.md"].sort().join()
+      const linked = linking([OUT, `${BOX}/${INNER}/deep`, RETITLED])
+      await until(() => inDir(BOX)?.join() === boxed && hashNow() === `${ARRIVED}/${RETITLED}.md`)
+      await until(() => holds(typedFile(FIRST)) === linked)
+      await settled()
+      await typeOn(" typed")
+      await until(() => holds(`${VAULT}/${ARRIVED}/${RETITLED}.md`) === "old typed")
+      const out = {
+        old: inDir(LEAVING),
+        new: inDir(ARRIVED),
+        box: inDir(BOX),
+        links: holds(typedFile(FIRST)),
+        text: holds(`${VAULT}/${ARRIVED}/${RETITLED}.md`),
+        said: await said(),
+      }
+      check(
+        out.old === null &&
+          out.new?.join() === `${RETITLED}.md` &&
+          out.box?.join() === boxed &&
+          out.links === linked &&
+          out.text === "old typed",
+        `what is in a folder ${stage} can be moved out and renamed, and its links follow`,
+        JSON.stringify(out),
+      )
+      rmSync(typedFile(FIRST), { force: true })
+      rmSync(`${VAULT}/${BOX}`, { recursive: true, force: true })
+      await until(async () => (await dirRow(BOX).count()) === 0)
+      await clear()
+    }
+
+    // A note and a folder given a name while the folder they are in waits to be
+    // renamed, and dragged out by the old one before that is made. The name was
+    // asked for first, and is not to be lost to the drag.
+    const NAMED = `${TYPED} named`
+    for (const kind of ["note", "folder"] as const) {
+      mkdirSync(`${VAULT}/${LEAVING}/${INNER}`, { recursive: true })
+      mkdirSync(`${VAULT}/${BOX}`)
+      for (const note of [`${BOX}/boxed`, `${LEAVING}/${INNER}/deep`, `${LEAVING}/old`]) {
+        writeFileSync(typedFile(note), note)
+      }
+      const to = kind === "note" ? `${LEAVING}/old` : `${LEAVING}/${INNER}/deep`
+      writeFileSync(typedFile(FIRST), `[[${to}]]`)
+      for (const note of [`${BOX}/boxed`, `${LEAVING}/${INNER}/deep`, `${LEAVING}/old`, FIRST]) await indexed(`${note}.md`)
+      await pick(`${LEAVING}/old`)
+      await noteOpen(`${LEAVING}/old.md`)
+      await settled()
+
+      const ordered = await holdCall("rename-dir", "POST", "before")
+      await renameDir(LEAVING, ARRIVED)
+      await ordered.reached()
+      if (kind === "note") {
+        await page.fill("#note-title", NAMED)
+        await page.keyboard.press("Enter")
+        await row(`${LEAVING}/old.md`).dragTo(dirRow(BOX))
+      } else {
+        await renameDir(`${LEAVING}/${INNER}`, NAMED)
+        await dirRow(`${LEAVING}/${INNER}`).dragTo(dirRow(BOX))
+      }
+      await ordered.release()
+      const inside = (kind === "note" ? [INNER, `${NAMED}.md`] : [NAMED, "old.md"]).sort().join()
+      const link = `[[${kind === "note" ? NAMED : `${ARRIVED}/${NAMED}/deep`}]]`
+      await until(() => inDir(ARRIVED)?.join() === inside && holds(typedFile(FIRST)) === link)
+      await until(async () => (await said())?.includes("is not there any more") === true)
+      await settled()
+      const inOrder = { old: inDir(LEAVING), new: inDir(ARRIVED), box: inDir(BOX), links: holds(typedFile(FIRST)), said: await said() }
+      check(
+        inOrder.old === null &&
+          inOrder.new?.join() === inside &&
+          inOrder.box?.join() === "boxed.md" &&
+          inOrder.links === link &&
+          inOrder.said?.includes("is not there any more") === true,
+        `a ${kind} named and then dragged while its folder waits to be renamed keeps the name, and the drag is refused`,
+        JSON.stringify(inOrder),
+      )
+      rmSync(typedFile(FIRST), { force: true })
+      rmSync(`${VAULT}/${BOX}`, { recursive: true, force: true })
+      await until(async () => (await dirRow(BOX).count()) === 0)
+      await clear()
+    }
+
+    // The folder itself, renamed again while the links to it are being updated.
+    const AGAIN = `${TYPED} again`
+    mkdirSync(`${VAULT}/${LEAVING}`)
+    writeFileSync(`${VAULT}/${LEAVING}/old.md`, "old")
+    writeFileSync(typedFile(FIRST), `[[${LEAVING}/old]]`)
+    for (const note of [`${LEAVING}/old`, FIRST]) await indexed(`${note}.md`)
+    const twice = await holdCall("links", "POST", "before")
+    await renameDir(LEAVING, ARRIVED)
+    await twice.reached()
+    await until(async () => (await dirRow(ARRIVED).count()) === 1)
+    await renameDir(ARRIVED, AGAIN)
+    await page.waitForTimeout(300)
+    await twice.release()
+    await until(() => inDir(AGAIN) !== null && holds(typedFile(FIRST)) === `[[${AGAIN}/old]]`)
+    await settled()
+    const renamedTwice = { arrived: inDir(ARRIVED), again: inDir(AGAIN), links: holds(typedFile(FIRST)) }
+    check(
+      renamedTwice.arrived === null && renamedTwice.again?.join() === "old.md" && renamedTwice.links === `[[${AGAIN}/old]]`,
+      "the links to a folder renamed twice in a row have its last name",
+      JSON.stringify(renamedTwice),
+    )
+    rmSync(typedFile(FIRST), { force: true })
+    rmSync(`${VAULT}/${AGAIN}`, { recursive: true, force: true })
+    await until(async () => (await dirRow(AGAIN).count()) === 0)
+    await clear()
   }
 
   mkdirSync(`${VAULT}/${SPARED}`)
