@@ -1820,6 +1820,110 @@ try {
       JSON.stringify(followed),
     )
     await clear()
+
+    // Notes and a folder dragged into a folder whose rename has not had its
+    // turn, and a note moved to one picked by its old name after that.
+    const [FIRST, SECOND, BOX] = [`${TYPED} first`, `${TYPED} second`, `${TYPED} box`]
+    const row = (path: string) => page.locator(`.nib-tree-file[data-path="${path}"]`)
+    const dirRow = (path: string) => page.locator(`.nib-tree-dir[data-path="${path}"]`)
+    mkdirSync(`${VAULT}/${LEAVING}`)
+    writeFileSync(`${VAULT}/${LEAVING}/old.md`, "old")
+    mkdirSync(`${VAULT}/${BOX}`)
+    writeFileSync(`${VAULT}/${BOX}/boxed.md`, "boxed")
+    for (const name of [FIRST, SECOND]) writeFileSync(typedFile(name), name)
+    for (const note of [`${LEAVING}/old`, `${BOX}/boxed`, FIRST, SECOND]) await indexed(`${note}.md`)
+    await pick(SECOND)
+    await noteOpen(`${SECOND}.md`)
+    await settled()
+
+    const waiting = await holdCall("rename-dir", "POST", "before")
+    await renameDir(LEAVING, ARRIVED)
+    await waiting.reached()
+    // Beside the note showing, which is picked already.
+    await row(`${FIRST}.md`).click({ modifiers: ["Alt"] })
+    await row(`${FIRST}.md`).dragTo(dirRow(LEAVING))
+    await dirRow(BOX).dragTo(dirRow(LEAVING))
+    await waiting.release()
+    const all = [BOX, `${FIRST}.md`, `${SECOND}.md`, "old.md"].join()
+    await until(() => inDir(ARRIVED)?.join() === all)
+    await until(() => hashNow() === `${ARRIVED}/${SECOND}.md`)
+    await settled()
+    await typeOn(" typed")
+    const typedIn = `${VAULT}/${ARRIVED}/${SECOND}.md`
+    await until(() => holds(typedIn) === `${SECOND} typed`)
+    const dragged = {
+      shows: hashNow(),
+      old: inDir(LEAVING),
+      new: inDir(ARRIVED),
+      box: inDir(`${ARRIVED}/${BOX}`),
+      text: holds(typedIn),
+    }
+    check(
+      dragged.shows === `${ARRIVED}/${SECOND}.md` &&
+        dragged.old === null &&
+        dragged.new?.join() === all &&
+        dragged.box?.join() === "boxed.md" &&
+        dragged.text === `${SECOND} typed`,
+      "what is dragged into a folder waiting to be renamed goes to its new place",
+      JSON.stringify(dragged),
+    )
+    await clear()
+
+    // Several notes, moved in the tree's order: one between them is in the folder already.
+    mkdirSync(`${VAULT}/${LEAVING}`)
+    mkdirSync(`${VAULT}/${BOX}`)
+    writeFileSync(`${VAULT}/${LEAVING}/old.md`, "old")
+    writeFileSync(`${VAULT}/${BOX}/boxed.md`, "boxed")
+    writeFileSync(typedFile(SECOND), SECOND)
+    for (const note of [`${BOX}/boxed`, `${LEAVING}/old`, SECOND]) await indexed(`${note}.md`)
+    await pick(`${BOX}/boxed`)
+    await noteOpen(`${BOX}/boxed.md`)
+    await settled()
+    if ((await dirRow(LEAVING).getAttribute("aria-expanded")) !== "true") await dirRow(LEAVING).click()
+    const among = await holdCall("rename-dir", "POST", "before")
+    await renameDir(LEAVING, ARRIVED)
+    await among.reached()
+    await row(`${LEAVING}/old.md`).click({ modifiers: ["Alt"] })
+    await row(`${SECOND}.md`).click({ modifiers: ["Alt"] })
+    await row(`${BOX}/boxed.md`).dragTo(dirRow(LEAVING))
+    await among.release()
+    const three = ["boxed.md", `${SECOND}.md`, "old.md"].join()
+    await until(() => inDir(ARRIVED)?.join() === three)
+    await settled()
+    const together = { old: inDir(LEAVING), new: inDir(ARRIVED), said: await said() }
+    check(
+      together.old === null && together.new?.join() === three,
+      "notes dragged into a folder waiting to be renamed all go there, with one that is in it already",
+      JSON.stringify(together),
+    )
+    rmSync(typedFile(SECOND), { force: true })
+    rmSync(`${VAULT}/${BOX}`, { recursive: true, force: true })
+    await clear()
+
+    mkdirSync(`${VAULT}/${LEAVING}`)
+    writeFileSync(`${VAULT}/${LEAVING}/old.md`, "old")
+    writeFileSync(typedFile(FIRST), FIRST)
+    for (const note of [`${LEAVING}/old`, FIRST]) await indexed(`${note}.md`)
+    const picking = await holdCall("rename-dir", "POST", "before")
+    await renameDir(LEAVING, ARRIVED)
+    await picking.reached()
+    await row(`${FIRST}.md`).click({ button: "right" })
+    await page.locator(".nib-menu-item", { hasText: "Move to…" }).click()
+    await page.waitForSelector(".nib-switcher-input:focus")
+    await picking.release()
+    await until(async () => (await dirRow(ARRIVED).count()) === 1)
+    await settled()
+    await page.keyboard.type(LEAVING)
+    await page.keyboard.press("Enter")
+    await until(() => !existsSync(typedFile(FIRST)))
+    await settled()
+    const picked = { old: inDir(LEAVING), new: inDir(ARRIVED) }
+    check(
+      picked.old === null && picked.new?.join() === `${FIRST}.md,old.md`,
+      "a note moved to a folder renamed while it was being picked goes to its new place",
+      JSON.stringify(picked),
+    )
+    await clear()
   }
 
   mkdirSync(`${VAULT}/${SPARED}`)
