@@ -451,6 +451,26 @@ const KEPT: { label: string; sequence: Sequence }[] = [
       ],
     },
   },
+  {
+    // The model was wrong here: it left out what was typed as the note was being deleted, which the copy waited for.
+    label: "a copy has what was typed before its turn came, also in a note deleted right after",
+    sequence: {
+      // The first word is still being saved as the copy is asked for, and the second waits behind it.
+      seed: 1,
+      slow: 1500,
+      steps: [
+        { do: "open", note: 1 },
+        { do: "settle" },
+        { do: "type" },
+        { do: "wait", ms: 600 },
+        { do: "type" },
+        { do: "duplicate", note: 1 },
+        { do: "delete", note: 1 },
+        { do: "type" },
+        { do: "settle" },
+      ],
+    },
+  },
   // The rest never failed: a seed seldom does this, or not to the note showing.
   {
     label: "a note another program just removed keeps its text when nib cannot rename it",
@@ -1019,6 +1039,21 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     if (note.removed) note.removed.typed = true
   }
 
+  /**
+   * The note with this title had `was` in the editor, and typing made that `now`.
+   * Returns the note, or null for one whose text is not looked at.
+   */
+  const typedIn = (title: string, was: string, now: string) => {
+    const note = compare(title, was)
+    if (note) typed(note, now)
+    else {
+      // Typed as the note is being deleted, it still goes with a copy that waits for its turn before that.
+      const going = misnamed(title, was) ?? called(title)
+      if (going?.deleted) canHave(going, now)
+    }
+    return note
+  }
+
   /** Answer nib if it asks whose text to keep, and type on at once, unless the page is about to go. */
   const answer = async (leaving = false) => {
     const { question } = await screen()
@@ -1288,10 +1323,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
     const all: Typed[] = await page.evaluate(() => JSON.parse(sessionStorage.getItem("typedLeaving") ?? "[]"))
     for (const { title, was, word } of all.slice(heard)) {
       heard++
-      const note = compare(title, was)
-      if (!note) continue
-      note.words.add(word)
-      typed(note, `${was}${word} `)
+      typedIn(title, was, `${was}${word} `)?.words.add(word)
     }
   }
 
@@ -1376,10 +1408,7 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
           })
           return { title, text }
         }, { insert, untyped: UNTYPED, others: [...OTHERS] })
-        const note = was && compare(was.title, was.text)
-        if (!note) return
-        note.words.add(mark)
-        typed(note, was.text + insert)
+        if (was) typedIn(was.title, was.text, was.text + insert)?.words.add(mark)
         return
       }
       case "keys": {
@@ -1415,10 +1444,8 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
           return { keyed: w.__keyed, edits: w.__edits }
         })
         for (const { title, was, now } of keyed) {
-          const note = compare(title, was)
-          if (!note) continue
-          for (const each of wordsOf(now)) note.words.add(each)
-          typed(note, now)
+          const note = typedIn(title, was, now)
+          for (const each of wordsOf(now)) note?.words.add(each)
         }
         const wrong = keyed.findIndex((change, n) => !edits[n] || !isEdit(change, edits[n]))
         if (wrong >= 0 || keyed.length !== edits.length)
@@ -1438,12 +1465,12 @@ async function runOnce({ seed, slow, steps }: Sequence, trace: boolean): Promise
           )
           return { title, was, now: text() }
         }, UNTYPED)
-        const note = did && compare(did.title, did.was)
+        if (!did) return
+        const note = did.now === did.was ? compare(did.title, did.was) : typedIn(did.title, did.was, did.now)
         if (!note || did.now === did.was) return
         // A word of another note's: what is left of one typed by keys can be a word of none.
         const strange = wordsOf(did.now).filter((w) => w !== "[[]]" && !note.words.has(w) && notes.some(({ words }) => words.has(w)))
         if (strange.length) throw new Failure(`undo put ${strange} into ${show(note)}, where it never was`)
-        typed(note, did.now)
         return
       }
       case "open": {
