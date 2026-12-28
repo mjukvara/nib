@@ -23,6 +23,10 @@ own.
 - A note or folder can be renamed or moved out of a folder that is still being
   renamed or moved, once that is done. It was refused as not found, or the links
   to it by path were left with the old one.
+- Links stay right when several notes or folders are renamed or moved in quick
+  succession. Each is now done, links included, before the next.
+- Notes moved out of a folder just before that is deleted are out of it by then. If
+  the move had to wait, they could be deleted with the folder.
 
 ## 2026-12-27
 

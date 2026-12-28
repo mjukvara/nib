@@ -452,32 +452,42 @@ function holdTaken() {
 }
 
 /**
- * Move a note, which is renaming it and also what dragging it somewhere is.
+ * Rename a note, which can also move it to another folder.
  *
  * Everything that knew it under the old name follows: the links pointing at
  * it, its tab, its remembered position, its place in the history. Returns
  * whether it moved. If a folder in `to` is renamed first, it goes to that
- * folder's new place, and if one in `from` is on its way, it is moved from there
- * once that is over.
+ * folder's new place, and if one in `from` is, it is moved from there.
  */
 async function moveNote(from: string, to: string): Promise<boolean> {
   if (from === to) return false
-  if (!hasToWait(from)) return moveNoteNow(from, to)
-  const now = vault.follow(from)
-  try {
-    return await onceThere(from, to, async (there, into) => {
-      // Moved on its own too, or another note has the name by now.
-      if (now() !== there) throw `${from} is not there any more`
-      return there !== into && moveNoteNow(there, into)
-    })
-  } catch (err) {
-    status(String(err), "error")
-    return false
+  let rest: RestOfMove | null
+  if (!lastInOrder) rest = await inOrder(() => moveNoteNow(from, to))
+  else {
+    const now = vault.follow(from)
+    try {
+      rest = await afterOthers(from, to, async (there, into) => {
+        // Moved on its own too, or another note has the name by now.
+        if (now() !== there) throw `${from} is not there any more`
+        return there === into ? null : moveNoteNow(there, into)
+      })
+    } catch (err) {
+      status(String(err), "error")
+      return false
+    }
   }
+  await rest?.()
+  return rest !== null
 }
 
-/** `moveNote` itself, once nothing on its way takes the note along. */
-async function moveNoteNow(from: string, to: string): Promise<boolean> {
+/**
+ * What is left of a move once its links are updated: to say so, and read the
+ * vault again. The next move does not wait for it, as a slow disk can take long.
+ */
+type RestOfMove = () => Promise<void>
+
+/** `moveNote` itself, once it is its turn. Returns null if the note was not moved. */
+async function moveNoteNow(from: string, to: string): Promise<RestOfMove | null> {
   let updated: Repointed
   let failed = ""
   vault.moving([from])
@@ -507,14 +517,15 @@ async function moveNoteNow(from: string, to: string): Promise<boolean> {
   } catch (err) {
     failed = String(err)
     status(failed, "error")
-    return false
+    return null
   } finally {
     void movesOver([[from, to]], failed)
   }
 
-  sayMoved(to, updated)
-  await readMoved([[from, to]])
-  return true
+  return async () => {
+    sayMoved(to, updated)
+    await readMoved([[from, to]])
+  }
 }
 
 /**
@@ -1084,7 +1095,7 @@ const ROOT = "/"
  */
 async function moveFromMenu(paths: string[]) {
   const root = vaultRoot
-  // They can be renamed before a folder is picked.
+  // They can be renamed before a folder is picked, or after that and before their turn.
   const notesNow = paths.map((path) => vault.follow(path))
   let folders: string[]
   try {
@@ -1107,14 +1118,12 @@ async function moveFromMenu(paths: string[]) {
     placeholder: paths.length > 1 ? `Move ${paths.length} notes to…` : `Move "${titleOf(paths[0])}" to…`,
     create: false,
     onPick: (folder) =>
-      void changing(async () => {
-        // A rename still under way is done by then.
-        await saves.flush()
-        await moveInto(
-          notesNow.map((now) => now()),
+      void changing(() =>
+        moveInto(
+          notesNow.map((now) => async () => now()),
           intoNow.get(folder),
-        )
-      }),
+        ),
+      ),
     onClose: backToNote,
   })
 }
@@ -1124,32 +1133,52 @@ async function moveFromMenu(paths: string[]) {
  * change their paths.
  *
  * One at a time, stopping at the first that cannot move -- a name already
- * taken there, say -- so that its error is the one left showing.
+ * taken there, say -- so that its error is the one left showing. All in one
+ * turn, or a folder deleted after they were dragged out of it would take those
+ * after the first with it.
  *
- * `intoNow` follows the folder, with a slash, as it can be renamed before the
- * last of them is moved. Without it, they go to the vault's root. The notes are
- * followed too: one can be in that very folder already.
+ * `notes` say what each is called by its turn, or throw if it is not to be
+ * moved. `intoNow` follows the folder, with a slash, as it can be renamed
+ * before the last of them is moved. Without it, they go to the vault's root.
  */
-async function moveInto(notes: string[], intoNow = async () => "") {
-  let moved = 0
+async function moveInto(notes: (() => Promise<string>)[], intoNow = async () => "") {
+  const rests: Promise<void>[] = []
   let into = ""
-  for (const now of notes.map((note) => vault.follow(note))) {
-    try {
-      // A change of its own, so that closing the window hears of it if the folders cannot be listed.
-      into = await changing(intoNow)
-    } catch (err) {
-      status(String(err), "error")
-      return
-    }
-    const note = now()
-    const name = note.split("/").pop()
-    if (!name) continue
-    const target = into + name
-    if (target === note) continue
-    if (!(await moveNote(note, target))) return
-    moved++
+  let stopped = false
+  try {
+    // A change of its own, so that closing the window hears of it if it throws.
+    await changing(() =>
+      inOrder(async () => {
+        for (const now of notes) {
+          into = await intoNow()
+          const note = await now()
+          const target = into + note.split("/").pop()
+          if (target === note) continue
+          const rest = await moveNoteNow(note, target)
+          if (!rest) {
+            stopped = true
+            return
+          }
+          rests.push(rest())
+        }
+      }),
+    )
+  } catch (err) {
+    status(String(err), "error")
+    stopped = true
   }
-  if (moved > 1) status(`moved ${moved} notes to ${folderOf(into) || "the vault's root"}`)
+  await Promise.all(rests)
+  if (!stopped && rests.length > 1) status(`moved ${rests.length} notes to ${folderOf(into) || "the vault's root"}`)
+}
+
+/** Follow a note that is dragged. One given another name before its turn is to keep that, and stays. */
+function followDragged(path: string): () => Promise<string> {
+  // From the name it has now: the tree has the old one until the vault is read again.
+  const [now, inFolders] = [vault.follow(path), followFolders(vault.nameNow(path))]
+  return async () => {
+    if (now() !== (await inFolders())) throw `${path} is not there any more`
+    return now()
+  }
 }
 
 /**
@@ -1247,8 +1276,6 @@ interface FolderGoing {
   to: string | null
   /** Whether it went, once that is known. */
   over: Promise<boolean>
-  /** Settles once nib is through with it, the links to the notes in it included. Never rejects. */
-  done: Promise<unknown>
 }
 
 /**
@@ -1310,61 +1337,40 @@ async function folderSettled(path: string): Promise<string> {
   return path
 }
 
-/**
- * Whether the folder on its way is one that `path` is in, by its old name or its
- * new one, or is `path` itself by its new one.
- */
-const takesAlong = ({ path: from, to }: FolderGoing, path: string) =>
-  isInside(path, from) || (to !== null && isInside(`${path}/`, to))
-
-const isOnItsWay = (path: string) => [...foldersGoing].some((going) => takesAlong(going, path))
-
-/** The last of the moves that `onceThere` has waiting or under way, or null. Never rejects. */
-let lastWaiting: Promise<unknown> | null = null
+/** The last move or folder delete asked for, until it is over, or null. Never rejects. */
+let lastInOrder: Promise<unknown> | null = null
 
 /**
- * Whether a move of `path` goes through `onceThere`. Any does while another is
- * there: it can be of the same note, which the first one is to have first.
- */
-const hasToWait = (path: string) => lastWaiting !== null || isOnItsWay(path)
-
-/**
- * Make a move once nothing on its way takes `from` along, with what `from` and
- * `to` are by then.
+ * Make a move, or delete a folder, once those asked for before it are over: at
+ * once if there are none.
  *
- * That is until the links are updated too: until then a link by path can have
- * the folder's old name, and would not be found when what is in it moves on.
+ * A move is over when the links are updated too. Until then they can have a
+ * name from before it, in a note that is itself about to be moved, and the next
+ * move would not find them. Which moves have links in common is not known until
+ * the notes are read, so each waits for all.
  *
- * The moves that wait are made one at a time, in the order they were asked for.
- * One is not in `foldersGoing` until it is made, so no two wait for each other.
- * `move` is not to ask for another that waits, which would wait for itself.
+ * `make` is not to ask for another in order, which would wait for itself.
  */
-async function onceThere<T>(
+function inOrder<T>(make: () => Promise<T>): Promise<T> {
+  const made = lastInOrder ? lastInOrder.then(make) : make()
+  const over: Promise<unknown> = made
+    .catch(() => {})
+    .then(() => {
+      if (lastInOrder === over) lastInOrder = null
+    })
+  lastInOrder = over
+  return made
+}
+
+/** Make a move in order when others are to be made first, with what `from` and `to` are by then. */
+function afterOthers<T>(
   from: string,
   to: string,
   move: (from: string, to: string) => Promise<T>,
 ): Promise<T> {
-  const before = lastWaiting
-  // From now on, as the folder can be there before it is this one's turn.
+  // From now on, as a folder can be there before it is this one's turn.
   const [fromNow, toNow] = [followFolders(from), followFolders(to)]
-  const made = changing(async () => {
-    await before
-    let there = await fromNow()
-    // One added while this waits is come to as well.
-    for (const going of foldersGoing) {
-      if (!takesAlong(going, there)) continue
-      await going.done
-      there = await fromNow()
-    }
-    return move(there, await toNow())
-  })
-  const over = made.catch(() => {})
-  lastWaiting = over
-  try {
-    return await made
-  } finally {
-    if (lastWaiting === over) lastWaiting = null
-  }
+  return changing(() => inOrder(async () => move(await fromNow(), await toNow())))
 }
 
 /**
@@ -1528,47 +1534,57 @@ function notesUnder(folder: string): string[] {
  * title alone still finds them, since their titles stay the same.
  */
 async function moveFolder(path: string, to: string) {
-  if (!hasToWait(path)) return moveFolderNow(path, to)
-  // With the slash, a move of the folder itself is followed too.
-  const now = followFolders(`${path}/`)
-  try {
-    await onceThere(path, to, async (there, into) => {
-      // Moved on its own too, and another can have the name by now.
-      if ((await now()) !== `${there}/`) throw `${path} is not there any more`
-      await moveFolderNow(there, into)
-    })
-  } catch (err) {
-    status(String(err), "error")
+  let rest: RestOfMove | null
+  if (!lastInOrder) rest = await inOrder(() => moveFolderNow(path, to))
+  else {
+    // With the slash, a move of the folder itself is followed too.
+    const now = followFolders(`${path}/`)
+    try {
+      rest = await afterOthers(path, to, async (there, into) => {
+        // Moved on its own too, and another can have the name by now.
+        if ((await now()) !== `${there}/`) throw `${path} is not there any more`
+        return moveFolderNow(there, into)
+      })
+    } catch (err) {
+      status(String(err), "error")
+      return
+    }
   }
+  await rest?.()
 }
 
-/** `moveFolder` itself, once nothing on its way takes the folder along. */
-async function moveFolderNow(path: string, to: string) {
+/** `moveFolder` itself, once it is its turn. Returns null if the folder was not moved. */
+async function moveFolderNow(path: string, to: string): Promise<RestOfMove | null> {
   let settle = (_went: boolean) => {}
-  let finish = () => {}
   const going: FolderGoing = {
     path,
     to,
     over: new Promise<boolean>((over) => (settle = over)),
-    done: new Promise<void>((done) => (finish = done)),
   }
   foldersGoing.add(going)
-  try {
-    await renameAndRepoint(path, to, (now) => {
-      going.to = now
-      foldersMoved.push({ going, from: path, to: now })
-      settle(true)
-    })
-  } finally {
-    // Does nothing if it moved.
-    settle(false)
+  const rest = await renameAndRepoint(path, to, (now) => {
+    going.to = now
+    foldersMoved.push({ going, from: path, to: now })
+    settle(true)
+  })
+  // Does nothing if it moved.
+  settle(false)
+  if (!rest) {
     foldersGoing.delete(going)
-    finish()
+    return null
   }
+  return () => rest().finally(() => foldersGoing.delete(going))
 }
 
-/** Rename the folder, call `moved` with its new path as soon as it has it, and update the links. */
-async function renameAndRepoint(path: string, to: string, moved: (to: string) => void) {
+/**
+ * Rename the folder, call `moved` with its new path as soon as it has it, and
+ * update the links. Returns null if it was not renamed, having said why.
+ */
+async function renameAndRepoint(
+  path: string,
+  to: string,
+  moved: (to: string) => void,
+): Promise<RestOfMove | null> {
   // The index from before: the watcher can read the vault again before the
   // links are found, and then the old paths are gone from `vault.notes`.
   let notes = notesNow()
@@ -1619,14 +1635,16 @@ async function renameAndRepoint(path: string, to: string, moved: (to: string) =>
   } catch (err) {
     failed = String(err)
     status(failed, "error")
-    return
+    return null
   } finally {
     void movesOver(moves, failed)
   }
 
-  folderRenamed(path, to)
-  sayMoved(to, updated)
-  await readMoved(moves)
+  return async () => {
+    folderRenamed(path, to)
+    sayMoved(to, updated)
+    await readMoved(moves)
+  }
 }
 
 /**
@@ -1705,33 +1723,36 @@ async function removeFolder(path: string) {
   }
 
   let held: string[] = []
+  // In order, so that a note moved out of it before the yes is out by then.
   const deleted = changing(() =>
-    saves.change(async () => {
-      // A note asked for before the yes is there by then, or was refused.
-      await Promise.allSettled(beingMade)
-      // The vault takes a folder that is gone for one deleted, and this one
-      // can have been renamed while it waited.
-      if (!(await listFolders()).includes(path)) throw `${path} is not there any more`
-      const counted = new Set(askedNow.map((now) => now()))
-      const written = new Set(writtenUnder(path))
-      for (const note of notesUnder(path)) {
-        if (counted.has(note)) continue
-        // The index lacks one just made, and one another program removed.
-        // Which of them it is only disk can tell.
-        const there = written.has(note) || (saves.stamp(note) !== null && (await loadNote(note)).stamp !== null)
-        if (there) throw `${path} was not deleted: ${titleOf(note)} is in it now too`
-      }
-      await deleteFolder(path)
-      // By the names they have now, and those with no file too.
-      held = notesUnder(path)
-      held.forEach(forgetNote)
-    }),
+    inOrder(() =>
+      saves.change(async () => {
+        // A note asked for before the yes is there by then, or was refused.
+        await Promise.allSettled(beingMade)
+        // The vault takes a folder that is gone for one deleted, and this one
+        // can have been renamed while it waited.
+        if (!(await listFolders()).includes(path)) throw `${path} is not there any more`
+        const counted = new Set(askedNow.map((now) => now()))
+        const written = new Set(writtenUnder(path))
+        for (const note of notesUnder(path)) {
+          if (counted.has(note)) continue
+          // The index lacks one just made, and one another program removed.
+          // Which of them it is only disk can tell.
+          const there = written.has(note) || (saves.stamp(note) !== null && (await loadNote(note)).stamp !== null)
+          if (there) throw `${path} was not deleted: ${titleOf(note)} is in it now too`
+        }
+        await deleteFolder(path)
+        // By the names they have now, and those with no file too.
+        held = notesUnder(path)
+        held.forEach(forgetNote)
+      }),
+    ),
   )
   const over = deleted.then(
     () => true,
     () => false,
   )
-  const going: FolderGoing = { path, to: null, over, done: over }
+  const going: FolderGoing = { path, to: null, over }
   foldersGoing.add(going)
   try {
     await deleted
@@ -2272,7 +2293,8 @@ function drawSidebar() {
     },
     onMenu: (path, x, y) => noteMenu(path, x, y),
     onFolderMenu: (path, x, y) => folderMenu(path, x, y),
-    onMove: (notes, folder) => void changing(() => moveInto(notes, folder ? followFolders(`${folder}/`) : undefined)),
+    onMove: (notes, folder) =>
+      void changing(() => moveInto(notes.map(followDragged), folder ? followFolders(`${folder}/`) : undefined)),
     onMoveFolder: (folder, into) => void moveFolderInto(folder, into),
     // Where Mod-N puts one, and for the same reason.
     onNewNote: () => void newNoteIn(folderOf(openNotes.current)),
