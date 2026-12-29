@@ -6,6 +6,13 @@ describes what is on that branch, and a change dropped from it takes its
 line along. Small changes come last in their day, under a heading of their
 own.
 
+## 2026-12-29
+
+### Smaller changes
+
+- A title corrected before nib is done giving the note the first one is now kept. It
+  was refused, and had to be typed again.
+
 ## 2026-12-28
 
 - Renaming or moving a note no longer makes the links to it lead to another note

@@ -2131,6 +2131,100 @@ try {
       await clear()
     }
 
+    // Two titles given to a note in a row while the folder it is in waits to be
+    // renamed. The last one is the one it keeps, also when that is its old name.
+    for (const { last, how } of [
+      { last: AGAIN, how: "another title" },
+      { last: "old", how: "its old title again" },
+      { last: NAMED, how: "another title, left with Escape" },
+    ]) {
+      mkdirSync(`${VAULT}/${LEAVING}`)
+      writeFileSync(`${VAULT}/${LEAVING}/old.md`, "old")
+      writeFileSync(typedFile(FIRST), `[[${LEAVING}/old]]`)
+      for (const note of [`${LEAVING}/old`, FIRST]) await indexed(`${note}.md`)
+      await pick(`${LEAVING}/old`)
+      await noteOpen(`${LEAVING}/old.md`)
+      await settled()
+      const waiting = await holdCall("rename-dir", "POST", "before")
+      await renameDir(LEAVING, ARRIVED)
+      await waiting.reached()
+      await retitle(NAMED)
+      if (last === NAMED) {
+        await page.fill("#note-title", AGAIN)
+        await page.keyboard.press("Escape")
+      } else await retitle(last)
+      const typed = await page.inputValue("#note-title")
+      await waiting.release()
+      const isLast = () => inDir(ARRIVED)?.join() === `${last}.md` && hashNow() === `${ARRIVED}/${last}.md`
+      await until(isLast)
+      await settled()
+      const kept = {
+        old: inDir(LEAVING),
+        new: inDir(ARRIVED),
+        links: holds(typedFile(FIRST)),
+        typed,
+        title: await page.inputValue("#note-title"),
+        said: await said(),
+      }
+      check(
+        isLast() &&
+          kept.old === null &&
+          (kept.links === `[[${last}]]` || kept.links === `[[${ARRIVED}/${last}]]`) &&
+          kept.typed === last &&
+          kept.title === last,
+        `a note given a title and then ${how}, before the first is made, ends up with the right one`,
+        JSON.stringify(kept),
+      )
+      rmSync(typedFile(FIRST), { force: true })
+      rmSync(`${VAULT}/${ARRIVED}`, { recursive: true, force: true })
+      await until(async () => (await dirRow(ARRIVED).count()) === 0 && (await row(`${FIRST}.md`).count()) === 0)
+      await clear()
+    }
+
+    // A note dragged into a folder and then given a title, before the drag is
+    // made. The title was typed above that note, so it gets it where it is by then.
+    mkdirSync(`${VAULT}/${LEAVING}`)
+    mkdirSync(`${VAULT}/${BOX}`)
+    for (const note of [`${LEAVING}/old`, `${BOX}/boxed`, SECOND]) writeFileSync(typedFile(note), note)
+    writeFileSync(typedFile(FIRST), `[[${SECOND}]]`)
+    for (const note of [`${LEAVING}/old`, `${BOX}/boxed`, SECOND, FIRST]) await indexed(`${note}.md`)
+    await pick(SECOND)
+    await noteOpen(`${SECOND}.md`)
+    await settled()
+    const dragWaits = await holdCall("rename-dir", "POST", "before")
+    await renameDir(LEAVING, ARRIVED)
+    await dragWaits.reached()
+    await row(`${SECOND}.md`).dragTo(dirRow(BOX))
+    await retitle(NAMED)
+    await dragWaits.release()
+    const boxedToo = ["boxed.md", `${NAMED}.md`].sort().join()
+    const linkNamed = () => [`[[${NAMED}]]`, `[[${BOX}/${NAMED}]]`].includes(holds(typedFile(FIRST)) ?? "")
+    await until(() => inDir(BOX)?.join() === boxedToo && hashNow() === `${BOX}/${NAMED}.md` && linkNamed())
+    await settled()
+    const titledAfter = {
+      root: holds(typedFile(SECOND)),
+      box: inDir(BOX),
+      text: holds(typedFile(`${BOX}/${NAMED}`)),
+      links: holds(typedFile(FIRST)),
+      title: await page.inputValue("#note-title"),
+      hash: hashNow(),
+      said: await said(),
+    }
+    check(
+      titledAfter.root === null &&
+        titledAfter.box?.join() === boxedToo &&
+        titledAfter.text === SECOND &&
+        linkNamed() &&
+        titledAfter.title === NAMED &&
+        titledAfter.hash === `${BOX}/${NAMED}.md`,
+      "a note dragged and then given a title, before the drag is made, gets the title in its new folder",
+      JSON.stringify(titledAfter),
+    )
+    for (const left of [FIRST, SECOND, NAMED]) rmSync(typedFile(left), { force: true })
+    rmSync(`${VAULT}/${BOX}`, { recursive: true, force: true })
+    await until(async () => (await dirRow(BOX).count()) === 0 && (await row(`${FIRST}.md`).count()) === 0)
+    await clear()
+
     // Notes moved out of a folder before that is deleted, while they wait for
     // the folder's links to be updated.
     for (const way of ["dragged", "moved from the menu"] as const) {

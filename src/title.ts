@@ -15,7 +15,11 @@ interface Options {
 
 interface Titled {
   path: string
-  /** The name on disk, which is what Escape and a failed rename go back to. */
+  /**
+   * The name on disk, which is what a failed rename goes back to. While the
+   * title is edited, what it was before, which is what Escape goes back to: a
+   * name typed earlier, if that one is still to be given to the note.
+   */
   name: string
 }
 
@@ -42,7 +46,7 @@ export function mountTitle({ onRename }: Options) {
   })
 
   field.addEventListener("focus", () => {
-    editing = { ...shown }
+    editing = { path: shown.path, name: field!.value }
   })
 
   field.addEventListener("blur", () => {
@@ -53,7 +57,8 @@ export function mountTitle({ onRename }: Options) {
     const renaming = path !== "" && next !== "" && next !== name
     // The name typed stays while its own note is renamed, unless another
     // note is showing by now.
-    if (!renaming || path !== shown.path) field!.value = shown.name
+    if (path !== shown.path) field!.value = shown.name
+    else if (!renaming) field!.value = name
     if (renaming) onRename(path, next)
   })
 }
@@ -77,6 +82,10 @@ export function titleMoved(from: string, to: string, name: string) {
 
 /** Put the name on disk back, after a rename that failed. */
 export function restoreTitle() {
+  if (field && editing && editing.path === shown.path) {
+    if (field.value === editing.name) field.value = shown.name
+    editing.name = shown.name
+  }
   showTitle(shown.path, shown.name)
 }
 

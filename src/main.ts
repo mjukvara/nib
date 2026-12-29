@@ -347,6 +347,10 @@ const titleOf = (path: string) => (path.split("/").pop() ?? path).replace(/\.md$
 /** The folder holding a note, unslashed, and "" for one at the vault's root. */
 const folderOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "")
 
+/** The path that a title typed above the note at `path` gives it. */
+const titled = (path: string, title: string) =>
+  title.includes("/") ? `${title}.md` : `${path.slice(0, path.lastIndexOf("/") + 1)}${title}.md`
+
 /**
  * Rename the note at `path` to `title`, as typed above it.
  *
@@ -356,11 +360,10 @@ const folderOf = (path: string) => (path.includes("/") ? path.slice(0, path.last
  */
 async function renameTitled(path: string, title: string) {
   const before = wentBeside
-  const folder = path.includes("/") ? path.slice(0, path.lastIndexOf("/") + 1) : ""
-  const target = title.includes("/") ? `${title}.md` : `${folder}${title}.md`
-  if (target === path) return
+  // Its own name again still undoes one that waits its turn.
+  if (!lastInOrder && titled(path, title) === path) return
 
-  if (!(await moveNote(path, target))) restoreTitle()
+  if (!(await moveNote(path, title))) restoreTitle()
   // A rename looks through every note for links, and something else can be
   // gone to before it is done.
   if (!keyboardTaken(before)) refocusNote(view)
@@ -452,25 +455,29 @@ function holdTaken() {
 }
 
 /**
- * Rename a note, which can also move it to another folder.
+ * Give a note the title typed above it, which can also move it to another folder.
  *
  * Everything that knew it under the old name follows: the links pointing at
  * it, its tab, its remembered position, its place in the history. Returns
- * whether it moved. If a folder in `to` is renamed first, it goes to that
- * folder's new place, and if one in `from` is, it is moved from there.
+ * whether it moved.
+ *
+ * If other moves are to be made first, the note is followed through them, one
+ * by an earlier title included: the last title typed is the one it keeps. A
+ * folder in the title is followed too.
  */
-async function moveNote(from: string, to: string): Promise<boolean> {
-  if (from === to) return false
+async function moveNote(from: string, title: string): Promise<boolean> {
   let rest: RestOfMove | null
-  if (!lastInOrder) rest = await inOrder(() => moveNoteNow(from, to))
+  if (!lastInOrder) rest = await inOrder(() => moveNoteNow(from, titled(from, title)))
   else {
     const now = vault.follow(from)
+    const typedNow = title.includes("/") ? followFolders(titled(from, title)) : null
     try {
-      rest = await afterOthers(from, to, async (there, into) => {
-        // Moved on its own too, or another note has the name by now.
-        if (now() !== there) throw `${from} is not there any more`
-        return there === into ? null : moveNoteNow(there, into)
-      })
+      rest = await changing(() =>
+        inOrder(async () => {
+          const to = typedNow ? await typedNow() : titled(now(), title)
+          return to === now() ? null : moveNoteNow(now(), to)
+        }),
+      )
     } catch (err) {
       status(String(err), "error")
       return false
