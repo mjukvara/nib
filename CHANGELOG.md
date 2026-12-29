@@ -14,6 +14,11 @@ two releases is under both.
 
 ## 2026-12-29
 
+### Fixes
+
+- A note opened right after another was deleted stays open. nib could switch to a
+  third note a moment later, and what was being typed went into that one.
+
 ### Smaller changes
 
 - A title corrected before nib is done giving the note the first one is now kept. It

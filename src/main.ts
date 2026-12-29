@@ -799,7 +799,10 @@ function openNote(path: string, newTab = false) {
 
   const encoded = encodeURIComponent(path)
   if (location.hash.slice(1) === encoded) void showNote(path)
-  else pushNote(path) // the hashchange listener does the rest
+  else {
+    pushNote(path) // the hashchange listener does the rest
+    onItsWay = path
+  }
 }
 
 async function openUrl(url: string, newTab: boolean) {
@@ -809,6 +812,9 @@ async function openUrl(url: string, newTab: boolean) {
   if (!desktop && !newTab) await saves.flush()
   await openExternal(url, newTab)
 }
+
+/** The note `openNote` put in the address, until the `hashchange` of that asks for it. */
+let onItsWay: string | null = null
 
 /** Who is waiting for a note to be shown, by its path. */
 const showWaiters = new Map<string, Array<() => void>>()
@@ -1776,16 +1782,14 @@ async function removeFolder(path: string) {
 
   const failed = await indexWithout(held)
   if (failed === null) return
-  // Not when another was opened since, such as a new one that waited for this,
-  // which can have the name of one that went.
-  const showingWentAway = held.includes(openNotes.current) && saves.stamp(openNotes.current) === null
-  if (showingWentAway) {
+  const nothingShows = showingDeleted(held)
+  if (nothingShows) {
     await openAfterDelete(openNotes.tabs[Math.max(0, index - 1)] ?? defaultNote(), failed)
   } else {
     drawTabs(openNotes.current)
   }
   if (!failed) status(`deleted ${path}`)
-  else if (!showingWentAway) status(failed, "error")
+  else if (!nothingShows) status(failed, "error")
 }
 
 /**
@@ -1805,6 +1809,16 @@ async function indexWithout(gone: string[]): Promise<string | null> {
   if (vaultRoot !== root) return null
   if (failed) vault.without(gone)
   return failed
+}
+
+/**
+ * Whether the note opened last is one of `gone`, just deleted, so that another
+ * is to be opened. Ask once the vault has been read again: a note can be opened
+ * meanwhile, also a new one with the name of one that went.
+ */
+function showingDeleted(gone: string[]): boolean {
+  const last = onItsWay ?? openNotes.current
+  return gone.includes(last) && saves.stamp(last) === null
 }
 
 /** Open the note after one deleted, and say what `failed` once its name would cover it. */
@@ -1924,7 +1938,6 @@ async function removeNotes(paths: string[]) {
     return
   }
 
-  const wasShowing = gone.includes(openNotes.current)
   const index = openNotes.tabs.indexOf(openNotes.current)
   // The tab before the one showing, as closing it would, or else the first.
   const before = openNotes.tabs.slice(0, Math.max(0, index)).filter((tab) => !gone.includes(tab))
@@ -1934,13 +1947,14 @@ async function removeNotes(paths: string[]) {
   const unlisted = await indexWithout(gone)
   if (unlisted === null) return
   failed ||= unlisted
-  if (wasShowing) {
+  const nothingShows = showingDeleted(gone)
+  if (nothingShows) {
     await openAfterDelete(before.at(-1) ?? left[0] ?? defaultNote(), failed)
   } else {
     drawTabs(openNotes.current)
   }
   if (failed) {
-    if (!wasShowing) status(failed, "error")
+    if (!nothingShows) status(failed, "error")
   } else status(gone.length === 1 ? `deleted ${gone[0]}` : `deleted ${gone.length} notes`)
 }
 
@@ -2813,6 +2827,7 @@ async function main() {
 
   startHistory()
   window.addEventListener("hashchange", () => {
+    onItsWay = null
     // The vault just opened shows its first note itself. Showing it again
     // would put its name over what the status line says of the vault.
     if (rewoundHere()) return

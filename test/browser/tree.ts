@@ -1696,6 +1696,95 @@ try {
     await until(async () => (await page.locator(`.nib-tree-dir[data-path="${DOOMED}"]`).count()) === 0)
     await settled()
 
+    // Opening a note changes the address, and the note is asked for a task
+    // later. The vault can have been read again between the two.
+    mkdirSync(`${VAULT}/${DOOMED}`)
+    writeFileSync(`${VAULT}/${DOOMED}/old.md`, "old")
+    await indexed(`${DOOMED}/old.md`)
+    // The tab to the left, which would be opened instead.
+    await pick("TODO")
+    await noteOpen("TODO.md")
+    await openSwitcher()
+    await page.keyboard.type(`${DOOMED}/old`)
+    await offered(`${DOOMED}/old`)
+    await page.keyboard.press("Control+Enter")
+    await noteOpen(`${DOOMED}/old.md`)
+    await settled()
+    const beside = await page.locator(".nib-tab").count()
+    // The first read of it is answered in the very task that changes the address.
+    await page.evaluate((address) => {
+      const real = window.fetch
+      let answer: (() => void) | null = null
+      window.fetch = async (input, init) => {
+        if (input !== "/api/index") return real(input, init)
+        if (!answer) {
+          const between = new Promise<void>((done) => (answer = done))
+          const index = await (await real(input, init)).json()
+          await between
+          window.fetch = real
+          Object.assign(window, { answeredBetween: true })
+          return { ok: true, json: async () => index } as unknown as globalThis.Response
+        }
+        const answered = real(input, init)
+        // A new note is opened right after the read it asks for.
+        for (let turn = 0; turn < 10; turn++) await null
+        if (location.hash === address) answer()
+        return answered
+      }
+    }, `#${encodeURIComponent(`${DOOMED}/newest.md`)}`)
+    const removing = await holdCall("dir?*", "DELETE", "before")
+    await deleteDir(DOOMED)
+    await removing.reached()
+    await askNew("New note", "newest")
+    await page.waitForTimeout(300)
+    await removing.release()
+    await page.waitForFunction(() => "answeredBetween" in window)
+    await settled()
+    const newest = { shows: hashNow(), title: await page.inputValue("#note-title") }
+    check(
+      beside > 1 && newest.shows === `${DOOMED}/newest.md` && newest.title === "newest",
+      "a note made as the vault is read again after its folder was deleted stays open",
+      JSON.stringify({ beside, ...newest }),
+    )
+    rmSync(`${VAULT}/${DOOMED}`, { recursive: true, force: true })
+    await until(async () => (await page.locator(`.nib-tree-dir[data-path="${DOOMED}"]`).count()) === 0)
+    await settled()
+
+    // The same after a note is deleted, for as long as the vault is read.
+    const [GOING, CHOSEN] = ["browser-check-going", "browser-check-chosen"]
+    for (const name of [GOING, CHOSEN]) writeFileSync(`${VAULT}/${name}.md`, name)
+    await indexed(`${GOING}.md`)
+    await indexed(`${CHOSEN}.md`)
+    await openSwitcher()
+    await page.keyboard.type(GOING)
+    await offered(GOING)
+    await page.keyboard.press("Control+Enter")
+    await noteOpen(`${GOING}.md`)
+    await settled()
+    const walking = await holdCall("index", "GET", "before")
+    await page.locator(`.nib-tree-file[data-path="${GOING}.md"]`).click({ button: "right" })
+    await page.locator(".nib-menu-item", { hasText: "Delete" }).click()
+    await page.locator(".nib-confirm-go").click()
+    await walking.reached()
+    await page.locator(`.nib-tree-file[data-path="${CHOSEN}.md"]`).click()
+    // Not `noteOpen`, which waits for the read held here.
+    await until(async () => hashNow() === `${CHOSEN}.md` && (await page.inputValue("#note-title")) === CHOSEN)
+    await walking.release()
+    await until(async () => (await page.locator(`.nib-tree-file[data-path="${GOING}.md"]`).count()) === 0)
+    // Another note would be opened only after that.
+    await page.waitForTimeout(500)
+    await settled()
+    const chosen = { shows: hashNow(), title: await page.inputValue("#note-title") }
+    await typeOn(" typed")
+    check(
+      (await diskHolds(`${VAULT}/${CHOSEN}.md`, `${CHOSEN} typed`)) && chosen.shows === `${CHOSEN}.md`,
+      "a note opened while the vault is read again after another was deleted stays open",
+      JSON.stringify({ ...chosen, text: holds(`${VAULT}/${CHOSEN}.md`) }),
+    )
+    rmSync(`${VAULT}/${CHOSEN}.md`, { force: true })
+    await until(async () => (await page.locator(`.nib-tree-file[data-path="${CHOSEN}.md"]`).count()) === 0)
+    await settled()
+
     // One asked for before the yes, and still being written then.
     mkdirSync(`${VAULT}/${SPARED}`)
     await until(async () => (await page.locator(`.nib-tree-dir[data-path="${SPARED}"]`).count()) === 1)
