@@ -3,8 +3,9 @@
 What changed in nib, newest first, under the day the change was made. A
 change adds its line here in the same commit, so the file on a branch
 describes what is on that branch, and a change dropped from it takes its
-line along. Small changes come last in their day, under a heading of their
-own.
+line along. A day lists what is new first, then fixes, then smaller changes,
+the last two under headings of their own. Days up to v2026.12.5 have no heading
+for fixes, and list them with what was new.
 
 Each release has a heading with its tag and date, above the days of the changes
 it brought. `release.yml` adds it on `next` once the release is published, so
@@ -19,8 +20,12 @@ two releases is under both.
   was refused, and had to be typed again.
 - This file has a heading for each release, above the changes it brought, and the
   page of a release on GitHub links to its own.
+- The list of what changed after an update, and the page of a release on GitHub,
+  give what is new first, then fixes. The list in nib is no longer split by day.
 
 ## 2026-12-28
+
+### Fixes
 
 - Renaming or moving a note no longer makes the links to it lead to another note
   that has the same name. Such a link now gets the note's path, as in
@@ -91,6 +96,8 @@ two releases is under both.
   again, and typing in it asked whose text to keep.
 
 ## 2026-12-24
+
+### Fixes
 
 - A note opened again while it is still being renamed or moved shows its text. On
   a slow disk it could show empty, and if you typed there and answered *Keep

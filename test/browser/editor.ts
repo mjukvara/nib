@@ -4172,13 +4172,15 @@ async function moveBoth(app: Page) {
   const SEEN = "md:changelog:seen"
   const NEVER = "md:changelog:never"
   // Read from the file the app bundles, independently of the app's reading.
-  const entries: { day: string; text: string }[] = []
+  const entries: { heading: string; text: string }[] = []
   {
     let day = ""
-    let open: { day: string; text: string } | null = null
+    let heading = ""
+    let open: { heading: string; text: string } | null = null
     for (const line of readFileSync(new URL("../../CHANGELOG.md", import.meta.url), "utf8").split("\n")) {
-      if (line.startsWith("## ")) (day = line.slice(3).trim()), (open = null)
-      else if (line.startsWith("- ") && day) entries.push((open = { day, text: line.slice(2).trim() }))
+      if (line.startsWith("## ")) (day = line.slice(3).trim()), (heading = ""), (open = null)
+      else if (line.startsWith("### ")) (heading = line.slice(4).trim()), (open = null)
+      else if (line.startsWith("- ") && day) entries.push((open = { heading, text: line.slice(2).trim() }))
       else if (open && /^\s+\S/.test(line)) open.text += ` ${line.trim()}`
       else open = null
     }
@@ -4220,25 +4222,37 @@ async function moveBoth(app: Page) {
       `${all.length} of ${entries.length} recorded, ${await dialog.count()} shown`,
     )
 
-    // The two newest, the first with code in it, which may be one of them,
-    // and the first from an older day, so the list has more than one day.
+    // The two newest, the first with code in it, which may be one of them, and
+    // one of each kind. The one that is new is the oldest there is, below the
+    // others in the file, so listing them as they come there fails.
+    const headings = ["", "Fixes", "Smaller changes"]
     const coded = entries.findIndex((entry) => /`[^`]+`/.test(entry.text))
-    const older = entries.findIndex((entry) => entry.day !== entries[0]!.day)
-    const dropped = new Set([0, 1, coded, older])
-    const fresh = entries.filter((_, index) => dropped.has(index))
+    const [fixed, small] = headings.slice(1).map((heading) => entries.findIndex((entry) => entry.heading === heading))
+    const added = entries.findLastIndex((entry) => entry.heading === "")
+    const dropped = new Set([0, 1, coded, fixed, small, added])
+    const missed = entries.filter((_, index) => dropped.has(index))
+    const fresh = headings.flatMap((heading) => missed.filter((entry) => entry.heading === heading))
     await startWith(all.filter((_, index) => !dropped.has(index)))
     await dialog.waitFor({ timeout: 5000 }).catch(() => {})
     const items = await dialog.locator("li").allTextContents()
     check(
       JSON.stringify(items) === JSON.stringify(fresh.map((entry) => shown(entry.text))),
-      "a start after the changelog gained entries shows those entries, and only those",
+      "a start after the changelog gained entries shows those entries, and only those, new things first",
       JSON.stringify(items),
     )
-    const days = await dialog.locator(".nib-changelog-day").allTextContents()
+    const groups = await dialog
+      .locator(".nib-changelog-list ul")
+      .evaluateAll((lists) =>
+        lists.map((list) => {
+          const above = list.previousElementSibling
+          return [above?.matches("h3") ? above.textContent : "", list.children.length]
+        }),
+      )
     check(
-      days.length > 1 && JSON.stringify(days) === JSON.stringify([...new Set(fresh.map((entry) => entry.day))]),
-      "under the day each was made",
-      JSON.stringify(days),
+      JSON.stringify(groups) ===
+        JSON.stringify(headings.map((heading) => [heading, fresh.filter((entry) => entry.heading === heading).length])),
+      "with the fixes and the smaller changes each under a heading",
+      JSON.stringify(groups),
     )
     const spans = fresh.reduce((n, entry) => n + (entry.text.match(/`[^`]+`/g)?.length ?? 0), 0)
     check(

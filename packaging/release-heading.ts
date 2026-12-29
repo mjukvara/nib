@@ -11,9 +11,8 @@
  * text, as in `release-notes.ts`.
  */
 import { readFileSync, writeFileSync } from "node:fs"
-import { changelogEntries, type Entry } from "../src/changelogEntries.ts"
+import { changelogEntries, KINDS, type Entry } from "../src/changelogEntries.ts"
 
-const SMALLER_CHANGES = "### Smaller changes"
 const NO_ENTRIES = "Nothing that changes how nib is used."
 
 function releaseTitle(tag: string, day: string): string {
@@ -29,25 +28,31 @@ export function releaseAnchor(tag: string, day: string): string {
 type Block = Entry & { lines: string }
 
 const BULLET = /^- .*(?:\n[ \t]+\S.*)*/gm
+const KIND_HEADINGS = KINDS.flatMap(({ heading }) => (heading ? [`### ${heading}`] : []))
 
 /** Throws on text that is in no entry, since the days are written anew from their entries and would lose it. */
 function blocks(days: string): Block[] {
   const entries = changelogEntries(days)
   const lines = days.match(BULLET) ?? []
-  const other = days.replace(BULLET, "").split("\n").find((line) => line.trim() && !/^## /.test(line) && line !== SMALLER_CHANGES)
+  const other = days
+    .replace(BULLET, "")
+    .split("\n")
+    .find((line) => line.trim() && !/^## /.test(line) && !KIND_HEADINGS.includes(line))
   if (other !== undefined) throw new Error(`text that is in no entry: ${other}`)
   if (lines.length !== entries.length) throw new Error(`${lines.length} bullets for ${entries.length} entries`)
   return entries.map((entry, index) => ({ ...entry, lines: lines[index]! }))
 }
 
-/** The days of `entries`, in the order they come, each with its small ones last. */
+/** The days of `entries`, in the order they come, each with its entries by kind. */
 function days(entries: Block[]): string[] {
-  return [...new Set(entries.map((entry) => entry.day))].flatMap((day) => {
-    const list = (small: boolean) =>
-      entries.filter((entry) => entry.day === day && entry.small === small).map((entry) => entry.lines).join("\n")
-    const small = list(true)
-    return [`## ${day}`, list(false), small && SMALLER_CHANGES, small].filter(Boolean)
-  })
+  return [...new Set(entries.map((entry) => entry.day))].flatMap((day) => [
+    `## ${day}`,
+    ...KINDS.flatMap(({ kind, heading }) => {
+      const list = entries.filter((entry) => entry.day === day && entry.kind === kind).map((entry) => entry.lines)
+      if (!list.length) return []
+      return heading ? [`### ${heading}`, list.join("\n")] : [list.join("\n")]
+    }),
+  ])
 }
 
 /**

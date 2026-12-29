@@ -17,20 +17,22 @@ beside this file. It is not checked in; Claude Code reads it on its own,
 and any other agent should read it too when it is there.
 
 `CHANGELOG.md` says what changed, newest first under the day it was made. A
-change adds its line there in the same commit, so dropping the commit drops
-the line with it. A small change, one that few would notice or miss, goes last
-in its day, under a `### Smaller changes` heading, which is added when the day
-has none. A new line always goes above the newest release's heading
-(`# v2026.12.5 (2026-12-22)`), under a heading for its day there, also when the
-release has that day too. Look again after a rebase: a release made meanwhile
-can have put its heading above the line. `release.yml` adds those headings, so
-write none by hand. The text of a GitHub Release gives the first sentence of
-every other entry, so let that sentence say what changed on its own, and covers
-the small ones in one line. The app shows the changelog after an update, so say
-what is different for someone using nib, not how the code got there. What a
-release offers and how to install or update nib, such as with Obtainium, belongs
-there too. Other changes to the README and the docs, the checks, CI, the dev
-server or how nib is built need no line.
+change adds its line there in the same commit, so dropping the commit drops the
+line with it. A day lists what is new or works differently first, under no
+heading of its own, then the important fixes, under `### Fixes`, and last the
+small changes, fixes or not, that few would notice or miss, under
+`### Smaller changes`. Add a heading when the day has none. A new line always
+goes above the newest release's heading (`# v2026.12.5 (2026-12-22)`), under a
+heading for its day there, also when the release has that day too. Look again
+after a rebase: a release made meanwhile can have put its heading above the
+line. `release.yml` adds those headings, so write none by hand. The text of a
+GitHub Release has the same order: it gives the first sentence of each new thing
+and fix, so let that sentence say what changed on its own, and covers the small
+ones in one line. The app shows the changelog after an update, new things first
+across its days too, so say what is different for someone using nib, not how the
+code got there. What a release offers and how to install or update nib, such as
+with Obtainium, belongs there too. Other changes to the README and the docs, the
+checks, CI, the dev server or how nib is built need no line.
 
 ## Building the Android app
 
