@@ -20,13 +20,17 @@ and any other agent should read it too when it is there.
 change adds its line there in the same commit, so dropping the commit drops
 the line with it. A small change, one that few would notice or miss, goes last
 in its day, under a `### Smaller changes` heading, which is added when the day
-has none. The text of a GitHub Release gives the first sentence of every other
-entry, so let that sentence say what changed on its own, and covers the small
-ones in one line. The app shows the changelog after an update, so say what is
-different for someone using nib, not how the code got there. What a release
-offers and how to install or update nib, such as with Obtainium, belongs there
-too. Other changes to the README and the docs, the checks, CI, the dev server
-or how nib is built need no line.
+has none. A new line always goes above the newest release's heading
+(`# v2026.12.5 (2026-12-22)`), under a heading for its day there, also when the
+release has that day too. Look again after a rebase: a release made meanwhile
+can have put its heading above the line. `release.yml` adds those headings, so
+write none by hand. The text of a GitHub Release gives the first sentence of
+every other entry, so let that sentence say what changed on its own, and covers
+the small ones in one line. The app shows the changelog after an update, so say
+what is different for someone using nib, not how the code got there. What a
+release offers and how to install or update nib, such as with Obtainium, belongs
+there too. Other changes to the README and the docs, the checks, CI, the dev
+server or how nib is built need no line.
 
 ## Building the Android app
 
@@ -239,8 +243,10 @@ version, which overrides the `0.1.0` in the manifests: the AppImage, the
 macOS (Apple silicon), and the phone's APK. Once all of them are built, it
 publishes a GitHub Release named after the tag with them, and with the text
 `packaging/release-notes.ts` makes of what `CHANGELOG.md` gained since the
-previous tag; a failed job, such as `macos` with no Mac free, holds the
-release back until it is re-run on its own and passes. The desktop files are
+previous tag. Then it commits the release's heading in `CHANGELOG.md` to `next`,
+with `packaging/release-heading.ts`; if that fails, the next release adds it. A
+failed build, such as `macos` with no Mac free, holds the release back until it
+is re-run on its own and passes. The desktop files are
 not signed with a certificate; `nib.app` is signed ad hoc, and the `macos` job
 fails if that signature does not hold. The APK is signed with nib's release
 keystore, alias `nib`, from the `ANDROID_RELEASE_KEYSTORE` (base64) and
