@@ -5,6 +5,7 @@
 
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, HashSet};
+use std::ffi::OsStr;
 use std::fs;
 use std::hash::{Hash, Hasher};
 use std::io;
@@ -180,6 +181,9 @@ impl Vault {
             return Err(Error::Rejected(to.to_string()));
         }
         if destination.symlink_metadata().is_ok() {
+            if is_respelling(&source, &destination)? {
+                return Ok(respell(&source, &destination)?);
+            }
             return Err(Error::Exists(to.to_string()));
         }
         if let Some(parent) = destination.parent() {
@@ -286,6 +290,9 @@ impl Vault {
             return Err(Error::NotFound(from.to_string()));
         }
         if destination.exists() {
+            if is_respelling(&source, &destination)? {
+                return Ok(respell(&source, &destination)?);
+            }
             return Err(Error::Exists(to.to_string()));
         }
         if let Some(parent) = destination.parent() {
@@ -895,6 +902,67 @@ fn rename_over(temporary: &Path, target: &Path, bytes: &[u8]) -> io::Result<()> 
     Ok(())
 }
 
+/// Whether `destination`, which is there, is only `source` found by another
+/// spelling, since the storage ignores case: a phone's, a Mac's, Windows'.
+///
+/// Where case counts, a file found by a name is listed by that very name, and
+/// is then another one. Storage can also tell apart letters that are one in
+/// lower case here, so with two such names listed, which was found is not
+/// known, and it is taken for another one too.
+fn is_respelling(source: &Path, destination: &Path) -> io::Result<bool> {
+    let lower = |name: &OsStr| name.to_string_lossy().to_lowercase();
+    let (Some(parent), Some(old), Some(new)) =
+        (destination.parent(), source.file_name(), destination.file_name())
+    else {
+        return Ok(false);
+    };
+    if source.parent() != Some(parent) || lower(old) != lower(new) {
+        return Ok(false);
+    }
+    let mut alike = 0;
+    for entry in fs::read_dir(parent)? {
+        let name = entry?.file_name();
+        if name == new {
+            return Ok(false);
+        }
+        if lower(&name) == lower(new) {
+            alike += 1;
+        }
+    }
+    Ok(alike < 2)
+}
+
+/// Whether the folder that `path` is in lists it by exactly that name.
+fn is_spelled(path: &Path) -> io::Result<bool> {
+    let (Some(parent), Some(name)) = (path.parent(), path.file_name()) else {
+        return Ok(false);
+    };
+    for entry in fs::read_dir(parent)? {
+        if entry?.file_name() == name {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Rename `source` to `destination`, another spelling of the same name.
+///
+/// Linux takes the two for one file where a folder ignores case, and says that
+/// it renamed it without doing anything. It then goes by way of another name,
+/// and back to its old one if the second step fails.
+fn respell(source: &Path, destination: &Path) -> io::Result<()> {
+    fs::rename(source, destination)?;
+    if is_spelled(destination)? {
+        return Ok(());
+    }
+    let name = source.file_name().unwrap_or_default().to_string_lossy();
+    let between = source.with_file_name(temporary_name(&name));
+    fs::rename(source, &between)?;
+    fs::rename(&between, destination).inspect_err(|_| {
+        let _ = fs::rename(&between, source);
+    })
+}
+
 fn modified_millis(path: &Path) -> io::Result<u128> {
     Ok(fs::metadata(path)?
         .modified()
@@ -1091,6 +1159,84 @@ mod tests {
         f.put("a.md", "body");
         f.vault.rename("a.md", "a.md").unwrap();
         assert_eq!(f.vault.read("a.md").unwrap(), "body");
+    }
+
+    /// Whether the filesystem the tests run on takes two spellings of a name
+    /// for one, as a Mac's and Windows' do by default and Linux's does not.
+    fn ignores_case(f: &Fixture) -> bool {
+        fs::write(f.vault.root().join(".Probe"), "").unwrap();
+        f.vault.root().join(".probe").exists()
+    }
+
+    #[test]
+    fn a_note_can_be_renamed_by_case_alone() {
+        let f = Fixture::new("rename-case");
+        f.put("Shelf/Todo.md", "body");
+
+        f.vault.rename("Shelf/Todo.md", "Shelf/todo.md").unwrap();
+        assert_eq!(f.vault.list().unwrap(), vec!["Shelf/todo.md"]);
+        assert_eq!(f.vault.read("Shelf/todo.md").unwrap(), "body");
+        let left = fs::read_dir(f.vault.root().join("Shelf")).unwrap().count();
+        assert_eq!(left, 1, "something was left beside the note");
+    }
+
+    #[test]
+    fn a_folder_can_be_renamed_by_case_alone() {
+        let f = Fixture::new("folder-rename-case");
+        f.put("Shelf/one.md", "a");
+        f.put("Shelf/deeper/two.md", "b");
+
+        f.vault.rename_folder("Shelf", "shelf").unwrap();
+        assert_eq!(f.vault.list().unwrap(), vec!["shelf/deeper/two.md", "shelf/one.md"]);
+        assert_eq!(f.vault.folders().unwrap(), vec!["shelf", "shelf/deeper"]);
+        assert_eq!(f.vault.read("shelf/deeper/two.md").unwrap(), "b");
+        let left = fs::read_dir(f.vault.root()).unwrap().count();
+        assert_eq!(left, 1, "something was left beside the folder");
+    }
+
+    #[test]
+    fn rename_refuses_another_note_whatever_its_case() {
+        let f = Fixture::new("rename-case-clash");
+        f.put("Todo.md", "first");
+        f.put("other.md", "second");
+
+        if ignores_case(&f) {
+            assert!(matches!(f.vault.rename("other.md", "todo.md"), Err(Error::Exists(_))));
+        } else {
+            f.put("todo.md", "third");
+            assert!(matches!(f.vault.rename("Todo.md", "todo.md"), Err(Error::Exists(_))));
+            assert_eq!(f.vault.read("todo.md").unwrap(), "third");
+        }
+        assert_eq!(f.vault.read("Todo.md").unwrap(), "first");
+        assert_eq!(f.vault.read("other.md").unwrap(), "second");
+    }
+
+    #[test]
+    fn two_names_alike_but_for_case_are_not_taken_for_one() {
+        let f = Fixture::new("respelling-two");
+        let at = |name: &str| f.vault.root().join(name);
+        f.put("Todo.md", "first");
+        assert!(is_respelling(&at("Todo.md"), &at("todo.md")).unwrap());
+
+        if !ignores_case(&f) {
+            f.put("TODO.md", "second");
+            assert!(!is_respelling(&at("Todo.md"), &at("todo.md")).unwrap());
+        }
+    }
+
+    #[test]
+    fn rename_folder_refuses_another_folder_whatever_its_case() {
+        let f = Fixture::new("folder-rename-case-clash");
+        f.put("Shelf/one.md", "a");
+        f.put("rack/two.md", "b");
+
+        if ignores_case(&f) {
+            assert!(matches!(f.vault.rename_folder("rack", "shelf"), Err(Error::Exists(_))));
+        } else {
+            f.vault.create_folder("shelf").unwrap();
+            assert!(matches!(f.vault.rename_folder("Shelf", "shelf"), Err(Error::Exists(_))));
+        }
+        assert_eq!(f.vault.list().unwrap(), vec!["Shelf/one.md", "rack/two.md"]);
     }
 
     #[test]

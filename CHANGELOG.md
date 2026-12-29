@@ -23,6 +23,8 @@ two releases is under both.
 
 - A title corrected before nib is done giving the note the first one is now kept. It
   was refused, and had to be typed again.
+- A note or folder can be renamed by changing only capitals, as from "todo" to
+  "Todo", on a phone, a Mac and Windows too. It was refused as taken there.
 - This file has a heading for each release, above the changes it brought, and the
   page of a release on GitHub links to its own.
 - The list of what changed after an update, and the page of a release on GitHub,

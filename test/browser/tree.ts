@@ -462,6 +462,7 @@ try {
 // note has the same name: they get its path then, and its name otherwise.
 const TWIN = "browser-check-twin"
 const TWIN_HOME = "browser-check-twin-home"
+const TWIN_CASE = "browser-check-Twin-Alone"
 const TWIN_ALONE = "browser-check-twin-alone"
 const TWIN_DIRS = ["a", "b", "c"].map((end) => `browser-check-twins-${end}`)
 const TWIN_POINTER = `${VAULT}/browser-check-twin-pointer.md`
@@ -498,6 +499,26 @@ try {
   await pointsAt(`${dirC}/${TWIN_HOME}`, "a link to a note given the name of one at the top leads to it, not to that one")
   await retitle(TWIN_ALONE)
   await pointsAt(TWIN_ALONE, "a link to a note renamed to a name of its own has just the name")
+
+  // Only the case of the title. Read from the folder, as the old name also
+  // finds the note where the disk ignores case.
+  await page.fill("#note-title", TWIN_CASE)
+  await page.keyboard.press("Enter")
+  await arrived(() => readdirSync(`${VAULT}/${dirC}`).includes(`${TWIN_CASE}.md`))
+  await pointsAt(TWIN_CASE, "a link to a note follows a change of only its case")
+  const cased = {
+    files: readdirSync(`${VAULT}/${dirC}`),
+    title: await page.inputValue("#note-title"),
+    rows: await page.locator(`.nib-tree-file[data-path="${dirC}/${TWIN_CASE}.md"]`).count(),
+  }
+  check(
+    cased.files.includes(`${TWIN_CASE}.md`) &&
+      !cased.files.includes(`${TWIN_ALONE}.md`) &&
+      cased.title === TWIN_CASE &&
+      cased.rows === 1,
+    "a note can be renamed to change only its case",
+    JSON.stringify(cased),
+  )
 } finally {
   await closeTabs()
   for (const dir of TWIN_DIRS) rmSync(`${VAULT}/${dir}`, { recursive: true, force: true })
