@@ -7,7 +7,7 @@ const release = (changelog: string, released: string) =>
   withRelease(intro + changelog, intro + released, "v1.0.1", "2026-01-03").slice(intro.length)
 
 test("a release's heading goes above its days and below the intro", () => {
-  const days = "## 3\n\n- Three,\n  over two lines.\n\n### Smaller changes\n\n- Tiny.\n\n## 2\n\n- Two.\n"
+  const days = "## 3\n\n- Three,\n  over two lines.\n\n### Fixes\n\n- Mended.\n\n### Smaller changes\n\n- Tiny.\n\n## 2\n\n- Two.\n"
   expect(release(`${days}\n${old}`, `${days}\n${old}`)).toBe(`# v1.0.1 (2026-01-03)\n\n${days}\n${old}`)
 })
 
@@ -22,6 +22,14 @@ test("what came after the tag stays above the heading, with its day on both side
   expect(release(changelog, released)).toBe(
     "## 4\n\n- New.\n\n## 3\n\n- Late.\n\n### Smaller changes\n\n- Late and tiny.\n\n" +
       `# v1.0.1 (2026-01-03)\n\n## 3\n\n- In.\n\n### Smaller changes\n\n- Tiny.\n\n${old}`,
+  )
+})
+
+test("a day split by the release keeps each entry under its kind on both sides", () => {
+  const released = `## 3\n\n### Fixes\n\n- Mended.\n\n${old}`
+  const changelog = `## 3\n\n- Late.\n\n### Fixes\n\n- Mended late.\n- Mended.\n\n${old}`
+  expect(release(changelog, released)).toBe(
+    `## 3\n\n- Late.\n\n### Fixes\n\n- Mended late.\n\n# v1.0.1 (2026-01-03)\n\n## 3\n\n### Fixes\n\n- Mended.\n\n${old}`,
   )
 })
 
@@ -40,7 +48,7 @@ test("a release without entries says so", () => {
 })
 
 test("text that is in no entry is refused, not dropped", () => {
-  for (const days of ["## 2\n\nA word first.\n\n- Two.\n", "## 2\n\n- Two.\n\n  More on it.\n", "## 2\n\n### Fixes\n\n- Two.\n"]) {
+  for (const days of ["## 2\n\nA word first.\n\n- Two.\n", "## 2\n\n- Two.\n\n  More on it.\n", "## 2\n\n### Other\n\n- Two.\n"]) {
     expect(() => release(`${days}\n${old}`, old)).toThrow("in no entry")
   }
 })

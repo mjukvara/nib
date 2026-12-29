@@ -14,7 +14,7 @@
  * ever done is not what changed for anyone.
  */
 import changelog from "../CHANGELOG.md?raw"
-import { changelogEntries, type Entry } from "./changelogEntries"
+import { changelogEntries, KINDS, type Entry } from "./changelogEntries"
 import { readStored, writeStored } from "./storage"
 
 /** Not per vault: what the app last was is the same whichever vault is open. */
@@ -81,20 +81,24 @@ export function showChangelog(markdown: string = changelog): Promise<boolean> {
 
     const list = document.createElement("div")
     list.className = "nib-changelog-list"
-    let day = ""
-    let items: HTMLUListElement | null = null
-    for (const entry of fresh) {
-      if (entry.day !== day || !items) {
-        day = entry.day
-        const heading = document.createElement("h3")
-        heading.className = "nib-changelog-day"
-        heading.textContent = day
-        items = document.createElement("ul")
-        list.append(heading, items)
+    // By kind and not by day, as in the text of a release: an update can span
+    // many days, and what is new in it should not be looked for between fixes.
+    for (const { kind, heading } of KINDS) {
+      const entries = fresh.filter((entry) => entry.kind === kind)
+      if (!entries.length) continue
+      if (heading) {
+        const above = document.createElement("h3")
+        above.className = "nib-changelog-kind"
+        above.textContent = heading
+        list.append(above)
       }
-      const item = document.createElement("li")
-      item.append(...inline(entry.text))
-      items.append(item)
+      const items = document.createElement("ul")
+      for (const entry of entries) {
+        const item = document.createElement("li")
+        item.append(...inline(entry.text))
+        items.append(item)
+      }
+      list.append(items)
     }
 
     const never = document.createElement("label")

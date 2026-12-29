@@ -104,9 +104,9 @@ tree back to its root. The cursor stays in the note either way: the tree is
 being pointed at, not moved into.
 
 The first start after an update lists what changed since the last one,
-taken from `CHANGELOG.md`. `Escape` or "Close" puts it away, and ticking
-"Never show the changelog again" first stops it for good. A first install
-shows nothing.
+taken from `CHANGELOG.md`: what is new, then fixes, then smaller changes.
+`Escape` or "Close" puts it away, and ticking "Never show the changelog
+again" first stops it for good. A first install shows nothing.
 
 ## The vault
 

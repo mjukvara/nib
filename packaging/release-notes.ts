@@ -11,7 +11,7 @@
  * be split between releases. An entry that was reworded counts as new.
  */
 import { readFileSync } from "node:fs"
-import { changelogEntries } from "../src/changelogEntries.ts"
+import { changelogEntries, KINDS } from "../src/changelogEntries.ts"
 import { releaseAnchor } from "./release-heading.ts"
 
 const SMALL_CHANGES = "Smaller changes and bug fixes."
@@ -22,16 +22,20 @@ function firstSentence(text: string): string {
 }
 
 /**
- * The important entries by their first sentence, as whole ones fill pages
- * and are behind the link, then one line for all the small ones.
+ * What is new and then what is fixed, by first sentences, as whole entries
+ * fill pages and are behind the link, then one line for all the small ones.
  */
 export function releaseNotes(before: string, after: string, link: string): string {
   const known = new Set(changelogEntries(before).map((entry) => entry.text))
   const fresh = changelogEntries(after).filter((entry) => !known.has(entry.text))
-  const lines = fresh.filter((entry) => !entry.small).map((entry) => firstSentence(entry.text))
-  if (fresh.some((entry) => entry.small)) lines.push(SMALL_CHANGES)
-  const see = `See [CHANGELOG.md](${link}) for what changed.`
-  return lines.length ? `${lines.map((line) => `- ${line}`).join("\n")}\n\n${see}` : see
+  const parts = KINDS.flatMap(({ kind, heading }) => {
+    const entries = fresh.filter((entry) => entry.kind === kind)
+    if (!entries.length) return []
+    if (kind === "small") return [SMALL_CHANGES]
+    const list = entries.map((entry) => `- ${firstSentence(entry.text)}`).join("\n")
+    return heading ? [`### ${heading}`, list] : [list]
+  })
+  return [...parts, `See [CHANGELOG.md](${link}) for what changed.`].join("\n\n")
 }
 
 if (import.meta.main) {
