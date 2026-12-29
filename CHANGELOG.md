@@ -6,12 +6,19 @@ describes what is on that branch, and a change dropped from it takes its
 line along. Small changes come last in their day, under a heading of their
 own.
 
+Each release has a heading with its tag and date, above the days of the changes
+it brought. `release.yml` adds it on `next` once the release is published, so
+what is above the newest one is in no release yet. A day whose changes went into
+two releases is under both.
+
 ## 2026-12-29
 
 ### Smaller changes
 
 - A title corrected before nib is done giving the note the first one is now kept. It
   was refused, and had to be typed again.
+- This file has a heading for each release, above the changes it brought, and the
+  page of a release on GitHub links to its own.
 
 ## 2026-12-28
 
@@ -115,6 +122,20 @@ own.
 - On Fedora, Debian and Ubuntu, nib can be installed with `dnf` or `apt`, and is
   then updated with the rest of the system. The README's *Install* section has
   the commands.
+
+### Smaller changes
+
+- What you type in a note while nib updates the links in it, after another note
+  or a folder is renamed, is kept. A save that landed just then was written over,
+  and the text went from the editor too. A note in another tab also keeps its
+  undo when a link in it is updated.
+- When the links to a renamed note or folder could not be updated, nib keeps
+  saying so. The new name took the place of that message at once.
+
+# v2026.12.5 (2026-12-22)
+
+## 2026-12-22
+
 - What you type in a note while it is being renamed or moved stays in that
   note. Finding the links to it can take seconds, and what was typed meanwhile
   was saved under the old name: nib asked whose text to keep, or left a second
@@ -135,12 +156,6 @@ own.
 - A note just renamed, deleted or made no longer goes back to how it was in the
   tree when nib had been slow to read the vault. An older read that came in late
   replaced a newer one, and the old name then opened an empty note.
-- What you type in a note while nib updates the links in it, after another note
-  or a folder is renamed, is kept. A save that landed just then was written over,
-  and the text went from the editor too. A note in another tab also keeps its
-  undo when a link in it is updated.
-- When the links to a renamed note or folder could not be updated, nib keeps
-  saying so. The new name took the place of that message at once.
 
 ## 2026-12-21
 
@@ -215,6 +230,11 @@ own.
   signed, though not with an Apple certificate, so the first time it is opened
   macOS still says it could not verify nib, and *Open Anyway* in *System
   Settings* opens it.
+
+# v2026.12.4 (2026-12-18)
+
+## 2026-12-18
+
 - A tap on a tag or a link follows it whenever the note is not being typed in.
   On a phone, one at the very start of a note just opened, or one the cursor
   was left at before the keyboard went down, put the cursor in it and raised
@@ -322,6 +342,11 @@ own.
 - On Android, the bar with bold and the rest goes with the keyboard: back
   puts both away, and a tap into the note brings both back. It used to stay
   at the bottom of the screen while the note kept the cursor.
+
+# v2026.12.3 (2026-12-14)
+
+## 2026-12-14
+
 - On Android, find in the note stays below the status bar when the note is
   scrolled down, where it can be read and closed. It used to slide up under
   the clock, its ✕ out of reach.
@@ -340,6 +365,11 @@ own.
 
 - On Android, the bar of typing keys keeps up with the finger while the
   note is swiped with the keyboard up, instead of trailing it a little.
+
+# v2026.12.2 (2026-12-12)
+
+## 2026-12-12
+
 - The start of a note shown while a link is hovered is in the note's font,
   rather than the browser's default serif.
 - A release has a plain `.exe` for Windows beside the installer, which runs
@@ -355,12 +385,25 @@ own.
 - On Android, the bar of typing keys stays on the keyboard while the note
   scrolls. Scrolling down took it up the screen with the text, by as much as
   the keyboard's height.
+
+# v2026.12.1 (2026-12-12)
+
+## 2026-12-12
+
 - The installed desktop app has the webview's inspector, on `Ctrl-Shift-I`,
   or `Cmd-Option-I` on macOS, so that a bug can be looked into where it
   shows up. The phone's app does not.
 - nib can be installed on Android with Obtainium, which then offers each new
   release as an update. The README's *Install* section says how, and has a QR
   code that opens Obtainium on the phone with nib's address filled in.
+
+## 2026-12-11
+
+- Moving or renaming a note or a folder keeps the tabs of its notes. A tab
+  behind the one showing could close when nib read the vault again during
+  the move.
+
+# v2026.12.0 (2026-12-11)
 
 ## 2026-12-11
 
@@ -374,9 +417,6 @@ own.
   line, the slight move of a hand during the click could select up to the
   line that had moved under the pointer instead. The pointer now has to move
   more than 5 pixels before a press selects.
-- Moving or renaming a note or a folder keeps the tabs of its notes. A tab
-  behind the one showing could close when nib read the vault again during
-  the move.
 
 ## 2026-12-10
 

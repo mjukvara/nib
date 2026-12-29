@@ -2,13 +2,17 @@
  * The text of a GitHub Release: what `CHANGELOG.md` gained since the release
  * before it, printed as markdown.
  *
- *   bun packaging/release-notes.ts <old changelog> <new changelog> <link>
+ *   bun packaging/release-notes.ts <old changelog> <new changelog> <link> [<tag> <day>]
+ *
+ * With a tag and its day, the link goes to the heading `release-heading.ts`
+ * gives the release.
  *
  * The two versions of the file are compared, not their days, since a day can
  * be split between releases. An entry that was reworded counts as new.
  */
 import { readFileSync } from "node:fs"
 import { changelogEntries } from "../src/changelogEntries.ts"
+import { releaseAnchor } from "./release-heading.ts"
 
 const SMALL_CHANGES = "Smaller changes and bug fixes."
 
@@ -31,10 +35,11 @@ export function releaseNotes(before: string, after: string, link: string): strin
 }
 
 if (import.meta.main) {
-  const [before, after, link] = process.argv.slice(2)
-  if (!before || !after || !link) {
-    console.error("usage: release-notes.ts <old changelog> <new changelog> <link>")
+  const [before, after, file, tag, day] = process.argv.slice(2)
+  if (!before || !after || !file || (tag && !day)) {
+    console.error("usage: release-notes.ts <old changelog> <new changelog> <link> [<tag> <day>]")
     process.exit(2)
   }
+  const link = tag && day ? `${file}#${releaseAnchor(tag, day)}` : file
   console.log(releaseNotes(readFileSync(before, "utf8"), readFileSync(after, "utf8"), link))
 }
