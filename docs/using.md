@@ -69,7 +69,12 @@ deleted or moved unseen.
 A desktop set to move windows on `Alt` and a drag may take the click
 before nib sees it; `Shift-click` still selects a range there.
 
-The links to a note that is renamed or moved follow it. They name it by its
+A markdown link to a note, such as `[seeds](../Garden/Seed%20list.md)`, counts
+from the folder of the note it is written in, as an image's path does, or from
+the top of the vault with a leading `/`. Moving or renaming either note leaves
+such a link as it was.
+
+The `[[links]]` to a note that is renamed or moved follow it. They name it by its
 title, or by its path when another note has the same title.
 
 A folder's menu, a right click or a long press on it, renames it in place.

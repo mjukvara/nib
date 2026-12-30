@@ -7,6 +7,7 @@ import { refuseThisPaste } from "./middle"
 import { parseFor } from "./parse"
 import { touchesSelection } from "./reveal"
 import { tagName } from "./tags"
+import { vaultPath } from "./vaultPath"
 
 export type OpenNote = (path: string, newTab: boolean) => void
 export type OpenUrl = (url: string, newTab: boolean) => void
@@ -23,6 +24,11 @@ export const openUrlHandler = Facet.define<OpenUrl, OpenUrl>({
 
 export const openTagHandler = Facet.define<OpenTag, OpenTag>({
   combine: (handlers) => handlers[0] ?? (() => {}),
+})
+
+/** The path of the note in the editor, which a markdown link's URL counts from. */
+export const noteShowing = Facet.define<() => string, () => string>({
+  combine: (sources) => sources[0] ?? (() => ""),
 })
 
 /** Schemes safe to hand to the browser. A note is text from anywhere. */
@@ -80,8 +86,9 @@ function follow(view: EditorView, link: SyntaxNode, newTab: boolean): boolean {
     view.state.facet(openUrlHandler)(url, newTab)
     return true
   }
-  if (url.endsWith(".md")) {
-    view.state.facet(openNoteHandler)(url, newTab)
+  const path = vaultPath(view.state.facet(noteShowing)(), url)
+  if (path?.endsWith(".md")) {
+    view.state.facet(openNoteHandler)(path, newTab)
     return true
   }
   return false

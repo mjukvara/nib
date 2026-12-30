@@ -12,6 +12,15 @@ it brought. `release.yml` adds it on `next` once the release is published, so
 what is above the newest one is in no release yet. A day whose changes went into
 two releases is under both.
 
+## 2026-12-31
+
+### Fixes
+
+- A markdown link such as `[x](Pantry.md)` opens the note beside the one it is in, as
+  other editors do. It was looked for at the top of the vault, so an empty note opened
+  instead. `/Pantry.md` is the one at the top. Links with `%20`, `<…>` or a `#heading`
+  work too.
+
 ## 2026-12-30
 
 ### Fixes

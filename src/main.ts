@@ -9,7 +9,7 @@ import { autoscrollFromMargins } from "./autoscroll"
 import { takeBack } from "./back"
 import { oneCutPerPress } from "./cut"
 import { updateKeepingEnter } from "./enter"
-import { followLink, openNoteHandler, openTagHandler, openUrlHandler } from "./follow"
+import { followLink, noteShowing, openNoteHandler, openTagHandler, openUrlHandler } from "./follow"
 import { MARKS, insertText, startLink, startWikiLink, toggleBold, toggleItalic, toggleMark, type MarkName } from "./format"
 import { codeHighlighting } from "./highlight"
 import {
@@ -25,7 +25,7 @@ import {
   rewoundHere,
   startHistory,
 } from "./history"
-import { imagePath, imageSource } from "./image"
+import { imageSource } from "./image"
 import { shownCursor } from "./inSight"
 import { continueListItem, deleteListMark, emptyItemOutdent, indentListItem } from "./indent"
 import { LINK_PREVIEW_CHARS, linkPreview, noteStartSource } from "./linkPreview"
@@ -118,6 +118,7 @@ import {
 } from "./backend"
 import { zoomOnKeys } from "./zoom"
 import { steadyClick } from "./click"
+import { vaultPath } from "./vaultPath"
 import { wikiLink } from "./wikilink"
 import { mac, modHeld } from "./keys"
 
@@ -2526,11 +2527,13 @@ function buildState(doc: string) {
       // One more character than shown, so the preview knows it was cut.
       noteStartSource.of((path) => startOf(path, LINK_PREVIEW_CHARS + 1)),
       openNoteHandler.of(openNote),
+      // Not the one asked for, which may still be on its way or never come.
+      noteShowing.of(() => openNotes.loaded ?? openNotes.current),
       openUrlHandler.of(openUrl),
       openTagHandler.of(showTag),
       // Asked when an image is drawn, which is only ever in the note showing.
       imageSource.of((url) => {
-        const path = imagePath(openNotes.current, url)
+        const path = vaultPath(openNotes.current, url)
         return path === null ? url : imageUrl(path)
       }),
       EditorView.updateListener.of((update) => {

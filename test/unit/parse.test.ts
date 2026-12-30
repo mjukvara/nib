@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { syntaxTreeAvailable } from "@codemirror/language"
 import { EditorSelection, EditorState, Transaction, type TransactionSpec } from "@codemirror/state"
 import { keymap, type EditorView } from "@codemirror/view"
-import { followLink, openNoteHandler, openTagHandler, openUrlHandler } from "../../src/follow.ts"
+import { followLink, noteShowing, openNoteHandler, openTagHandler, openUrlHandler } from "../../src/follow.ts"
 import { BOLD, CODE, ITALIC, STRIKE, toggleMark } from "../../src/format.ts"
 import { noteMarkdown } from "../../src/markdown.ts"
 import { tagSyntax } from "../../src/tags.ts"
@@ -25,6 +25,7 @@ function runUnparsed(command: (view: EditorView) => boolean, end: string) {
       noteMarkdown({ extensions: [tagSyntax, wikiLink] }),
       followLink,
       openNoteHandler.of(open),
+      noteShowing.of(() => "Kitchen/Sourdough.md"),
       openUrlHandler.of(open),
       openTagHandler.of(open),
     ],
@@ -77,6 +78,22 @@ test("a link is followed where the parser has not reached yet", () => {
     ["see #gar|den", "garden"],
   ] as const)
     expect(runUnparsed(modEnter, end)).toMatchObject({ handled: true, opened: [opened] })
+})
+
+test("a markdown link to a note counts from the folder of the note it is in", () => {
+  for (const [url, opened] of [
+    ["Pantry.md", "Kitchen/Pantry.md"],
+    ["../Garden/Seed%20list.md", "Garden/Seed list.md"],
+    ["/Kitchen/Pantry.md", "Kitchen/Pantry.md"],
+    ["<my note.md>", "Kitchen/my note.md"],
+    ["Pantry.md#shelf", "Kitchen/Pantry.md"],
+  ] as const)
+    expect(runUnparsed(modEnter, `see [th|is](${url})`)).toMatchObject({ handled: true, opened: [opened] })
+})
+
+test("a markdown link to no note, or to a file outside the vault, opens nothing", () => {
+  for (const url of ["#shelf", "dot.png", "file:///etc/notes.md", "//example.com/notes.md"])
+    expect(runUnparsed(modEnter, `see [th|is](${url})`)).toMatchObject({ handled: false, opened: [] })
 })
 
 test("text with nothing to find does not wait for the parser", () => {

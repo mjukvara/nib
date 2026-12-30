@@ -3283,6 +3283,53 @@ try {
   rmSync(TOP_IMAGE, { force: true })
 }
 
+// A markdown link to a note counts from the folder of the note it is in too.
+const LINKS = "browser-check-links"
+try {
+  mkdirSync(`${VAULT}/${LINKS}/sub`, { recursive: true })
+  writeFileSync(`${VAULT}/${LINKS}/sub/links.md`, "# Links\n\n[beside](Pantry.md)\n\n[up](../Seed%20list.md#beans)\n\n[far](../other/Far.md)\n")
+  writeFileSync(`${VAULT}/${LINKS}/sub/Pantry.md`, "Flour beside it\n")
+  writeFileSync(`${VAULT}/${LINKS}/Seed list.md`, "Beans above it\n")
+  for (const [label, path, text] of [
+    ["beside", "sub/Pantry.md", "Flour beside it\n"],
+    ["up", "Seed list.md", "Beans above it\n"],
+  ]) {
+    await page.goto(`${APP_URL}#${encodeURIComponent(`${LINKS}/sub/links.md`)}`)
+    await until(async () => (await docNow()).startsWith("# Links"))
+    await page.locator(".cm-md-link", { hasText: label }).click()
+    await until(async () => (await docNow()) === text)
+    check(
+      hashNow() === `${LINKS}/${path}` && (await docNow()) === text,
+      `a markdown link leads to the note its path names from the note's folder (${label})`,
+      JSON.stringify([hashNow(), await docNow()]),
+    )
+  }
+
+  // The note asked for never comes, so the one with the links is still in the editor.
+  const failFar = (route: Route) =>
+    route.request().url().includes("Far.md") ? route.fulfill({ status: 500, body: "no reading now" }) : route.fallback()
+  await page.goto(`${APP_URL}#${encodeURIComponent(`${LINKS}/sub/links.md`)}`)
+  await until(async () => (await docNow()).startsWith("# Links"))
+  await page.route("**/api/file?*", failFar)
+  try {
+    const refused = page.waitForResponse((response) => response.url().includes("Far.md") && response.status() === 500)
+    await page.locator(".cm-md-link", { hasText: "far" }).click()
+    await refused
+    const still = (await docNow()).startsWith("# Links")
+    await page.locator(".cm-md-link", { hasText: "beside" }).click()
+    await until(async () => (await docNow()) === "Flour beside it\n")
+    check(
+      still && hashNow() === `${LINKS}/sub/Pantry.md` && (await docNow()) === "Flour beside it\n",
+      "a markdown link counts from the note in the editor when the one asked for could not be read",
+      JSON.stringify([still, hashNow(), await docNow()]),
+    )
+  } finally {
+    await page.unroute("**/api/file?*", failFar)
+  }
+} finally {
+  rmSync(`${VAULT}/${LINKS}`, { recursive: true, force: true })
+}
+
 // An image has no height until it is read, which can be after a jump to the
 // cursor below it: the note grows above the cursor then, which has to stay in
 // sight. Each image is held until the jump is over, and has a file of its own,
