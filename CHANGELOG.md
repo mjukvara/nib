@@ -21,6 +21,14 @@ two releases is under both.
 - A name that starts with a dot, such as ".env notes" or "...later", is refused for a
   note or folder, and the status line says why. It was given, and the note was then
   missing from the tree, search and links, as if it had been deleted.
+- Find and replace in a note take a backslash as it is typed. Finding `C:\new` or
+  `\theta` said "no matches" in a note that had it, and replacing with `C:\new` put a
+  line break in the note.
+
+### Smaller changes
+
+- Find in a note tells capitals from small letters when a letter such as Ö or Å is the
+  capital typed, as search in all notes does.
 
 ## 2026-12-29
 

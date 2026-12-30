@@ -27,8 +27,9 @@ How nib behaves, key by key. The [README](../README.md) is the short tour.
 too: the editor draws the lines around the viewport and nothing else, so a
 match further down the note is not in the page for a browser to find. It
 matches the way the vault's search does -- a query in lower case ignores
-case, one with a capital in it does not. On a phone, the button beside
-search in the path bar opens it, the one with lines under a glass.
+case, one with a capital in it does not, and a backslash is only a
+backslash. On a phone, the button beside search in the path bar opens it,
+the one with lines under a glass.
 
 `Mod-D` opens the note for today -- `Daily/2026-09-26.md`, under a folder of
 its own so that a note a day does not bury the notes written on purpose, and

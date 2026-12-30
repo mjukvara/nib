@@ -51,10 +51,18 @@ const COUNT_LIMIT = 500
  * Smart case, as ripgrep means it and as `Vault::search` does: a query in
  * lower case ignores case, and one with a capital in it does not. Two
  * searches in one app that disagreed about that would be worse than either
- * rule on its own.
+ * rule on its own. A capital is what Rust's `char::is_uppercase` says it is.
+ *
+ * Both fields are taken as typed. CodeMirror would otherwise read `\n`, `\t`
+ * and `\\` in them as escapes, and not find `C:\new` in a note that has it.
  */
-function queryFor(text: string, replace = ""): SearchQuery {
-  return new SearchQuery({ search: text, caseSensitive: /[A-Z]/.test(text), replace })
+export function queryFor(text: string, replace = ""): SearchQuery {
+  return new SearchQuery({
+    search: text,
+    caseSensitive: /\p{Uppercase}/u.test(text),
+    literal: true,
+    replace,
+  })
 }
 
 interface Count {
