@@ -78,6 +78,10 @@ refused. Dragging a folder onto another moves it there, and onto the space
 below the tree to the vault's root, with the same following along; it
 cannot go into itself or a folder inside it.
 
+A note or folder cannot be given a name that starts with a dot, nor a folder
+the name `node_modules`: nib leaves those out of the tree, search and links.
+One that is there already can be opened by a link, edited, and given another name.
+
 A tab is dragged along the strip to move it: press and it lifts, a line
 shows where it would land, and letting go puts it there. On a touch screen
 the press has to be held for a moment first, so that a finger flicking

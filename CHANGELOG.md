@@ -12,6 +12,14 @@ it brought. `release.yml` adds it on `next` once the release is published, so
 what is above the newest one is in no release yet. A day whose changes went into
 two releases is under both.
 
+## 2026-12-30
+
+### Fixes
+
+- A name that starts with a dot, such as ".env notes" or "...later", is refused for a
+  note or folder, and the status line says why. It was given, and the note was then
+  missing from the tree, search and links, as if it had been deleted.
+
 ## 2026-12-29
 
 ### Fixes

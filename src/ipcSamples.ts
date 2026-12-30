@@ -36,7 +36,8 @@ export const samples = {
     "list_index": [{ "returns": { "notes": ["note.md"], "folders": ["folder"] } }],
     "read_note": [
       { "args": { "path": "note.md" }, "returns": { "text": "see [[other]] #tag", "stamp": "<stamp>" } },
-      { "args": { "path": "new.md" }, "returns": { "text": null, "stamp": null } }
+      { "args": { "path": "new.md" }, "returns": { "text": null, "stamp": null } },
+      { "args": { "path": ".new.md" }, "throws": "nib does not list names that start with a dot, such as .new.md" }
     ],
     "write_note": [
       { "args": { "path": "new.md", "text": "a", "expected": null, "check": true }, "returns": "<stamp>" },
@@ -58,7 +59,10 @@ export const samples = {
       { "args": { "url": "file:///a" }, "throws": "not opening file:///a: only web and mail links open from a note" }
     ],
     "list_folders": [{ "returns": ["folder"] }],
-    "create_folder": [{ "args": { "path": "new" }, "returns": null }],
+    "create_folder": [
+      { "args": { "path": "new" }, "returns": null },
+      { "args": { "path": "node_modules" }, "throws": "nib does not list what is called node_modules" }
+    ],
     "delete_folder": [{ "args": { "path": "folder" }, "returns": null }],
     "search_notes": [
       { "args": { "query": "see" }, "returns": [{ "path": "note.md", "line": 1, "text": "see [[other]] #tag" }] }

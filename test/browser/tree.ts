@@ -3194,4 +3194,56 @@ try {
   rmSync(pickDir, { recursive: true, force: true })
 }
 
+// A name the vault leaves out of the tree is refused: the note or folder would
+// be on the disk, and look deleted.
+const HIDDEN = "browser-check-hidden"
+const hiddenFile = `${VAULT}/${HIDDEN}.md`
+const hiddenDir = `${VAULT}/${HIDDEN} folder`
+try {
+  mkdirSync(hiddenDir)
+  writeFileSync(hiddenFile, "see [[...later]]")
+  await indexed(`${HIDDEN}.md`)
+  await pick(HIDDEN)
+  await noteOpen(`${HIDDEN}.md`)
+  const said = async () => (await page.textContent("#status")) ?? ""
+  const refused = (name: string) => until(async () => (await said()).endsWith(`start with a dot, such as ${name}`))
+  const dotted = () => readdirSync(VAULT).filter((name) => name.startsWith(".") && name.includes("browser-check"))
+
+  await page.fill("#note-title", `.${HIDDEN}`)
+  await page.keyboard.press("Enter")
+  check(await refused(`.${HIDDEN}.md`), "a title that starts with a dot is refused, and the status line says why", await said())
+  check(
+    existsSync(hiddenFile) && !dotted().length && (await page.inputValue("#note-title")) === HIDDEN,
+    "and the note keeps the name it had",
+    JSON.stringify([dotted(), await page.inputValue("#note-title")]),
+  )
+
+  const folderRow = page.locator(`.nib-tree-dir[data-path="${HIDDEN} folder"]`)
+  for (const [item, what] of [
+    ["Rename folder", "a folder's new name"],
+    ["New folder", "a new folder's name"],
+    ["New note", "a new note's name"],
+  ] as const) {
+    const name = `.${HIDDEN} ${item}`
+    await folderRow.click({ button: "right" })
+    await page.locator(".nib-menu-item", { hasText: item }).click()
+    await page.locator(".nib-ask-field").fill(name)
+    await page.keyboard.press("Enter")
+    check(await refused(item === "New note" ? `${name}.md` : name), `so is ${what}`, await said())
+  }
+  check(
+    existsSync(hiddenDir) && !dotted().length && !readdirSync(hiddenDir).length,
+    "and nothing is made or renamed",
+    JSON.stringify([dotted(), existsSync(hiddenDir) && readdirSync(hiddenDir)]),
+  )
+
+  // A link to a note there is not opens it to be made, which this cannot be.
+  await page.locator(".cm-md-wikilink", { hasText: "...later" }).click({ modifiers: ["Control"] })
+  check(await refused("...later.md"), "a link to a note by such a name says why it does not open", await said())
+  check(!existsSync(`${VAULT}/...later.md`), "and makes no note")
+} finally {
+  rmSync(hiddenFile, { force: true })
+  rmSync(hiddenDir, { recursive: true, force: true })
+}
+
 await finish()

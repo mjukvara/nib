@@ -36,6 +36,8 @@ pub enum Error {
     Exists(String),
     /// The note changed underneath the writer since it was read.
     Conflict(String),
+    /// A note or folder would be made by a name that `listed` leaves out.
+    Unlisted(String),
     Io(io::Error),
 }
 
@@ -46,6 +48,10 @@ impl std::fmt::Display for Error {
             Error::NotFound(path) => write!(f, "no such note: {path}"),
             Error::Exists(path) => write!(f, "a note is already called that: {path}"),
             Error::Conflict(path) => write!(f, "changed on disk since it was opened: {path}"),
+            Error::Unlisted(name) if name.starts_with('.') => {
+                write!(f, "nib does not list names that start with a dot, such as {name}")
+            }
+            Error::Unlisted(name) => write!(f, "nib does not list what is called {name}"),
             Error::Io(err) => write!(f, "{err}"),
         }
     }
@@ -142,6 +148,7 @@ impl Vault {
 
     pub fn create_folder(&self, relative: &str) -> Result<()> {
         let path = self.resolve_folder(relative)?;
+        check_listed(relative)?;
         if path.exists() {
             return Err(Error::Exists(relative.to_string()));
         }
@@ -174,6 +181,7 @@ impl Vault {
         if source == destination {
             return Ok(());
         }
+        check_listed(to)?;
         if !source.is_dir() {
             return Err(Error::NotFound(from.to_string()));
         }
@@ -193,11 +201,16 @@ impl Vault {
         Ok(())
     }
 
+    /// A note's text.
+    ///
+    /// One that is not there is `NotFound`, which is how a note to be made is
+    /// opened, or `Unlisted` when its name is one that none can be made by.
     pub fn read(&self, relative: &str) -> Result<String> {
         let path = self.resolve(relative)?;
         match fs::read_to_string(&path) {
             Ok(text) => Ok(text),
             Err(err) if err.kind() == io::ErrorKind::NotFound => {
+                check_listed(relative)?;
                 Err(Error::NotFound(relative.to_string()))
             }
             Err(err) => Err(Error::Io(err)),
@@ -252,6 +265,10 @@ impl Vault {
         if !same_text(current.as_deref(), expected) {
             return Err(Error::Conflict(relative.to_string()));
         }
+        // One already there is saved whatever it is called.
+        if current.is_none() {
+            check_listed(relative)?;
+        }
         self.write(relative, text)
     }
 
@@ -286,6 +303,7 @@ impl Vault {
         if source == destination {
             return Ok(());
         }
+        check_listed(to)?;
         if !source.exists() {
             return Err(Error::NotFound(from.to_string()));
         }
@@ -573,6 +591,18 @@ fn entries(root: &Path, dir: &Path) -> Result<Option<fs::ReadDir>> {
 /// save. The dev server's vault leaves out the same names.
 pub fn listed(name: &str) -> bool {
     !name.starts_with('.') && name != "node_modules"
+}
+
+/// Refuse a path that the walk would not come to, for a note or folder about to
+/// be made there: it would be on the disk, and look deleted.
+fn check_listed(relative: &str) -> Result<()> {
+    for part in Path::new(relative).components() {
+        let name = part.as_os_str().to_string_lossy();
+        if !listed(&name) {
+            return Err(Error::Unlisted(name.into_owned()));
+        }
+    }
+    Ok(())
 }
 
 /// The media type of an image a note may show, by its extension. The dev
@@ -1084,6 +1114,46 @@ mod tests {
         assert_eq!(hits, vec!["a.md"]);
         let notes = f.vault.list().unwrap();
         assert_eq!(f.vault.links(&notes).unwrap().links.keys().collect::<Vec<_>>(), vec!["a.md"]);
+    }
+
+    #[test]
+    fn nothing_is_made_by_a_name_that_is_not_listed() {
+        let f = Fixture::new("unlisted");
+        f.put("a.md", "body");
+        f.vault.create_folder("sub").unwrap();
+        let unlisted = |made: Result<()>| assert!(matches!(made, Err(Error::Unlisted(_))), "{made:?}");
+
+        for note in [".env.md", "...later.md", ".git/a.md", "sub/.b/c.md", "node_modules/a.md"] {
+            unlisted(f.vault.rename("a.md", note));
+            unlisted(f.vault.write_if_unchanged(note, "", None).map(drop));
+            // Opened by a link, it would be made once something is typed.
+            unlisted(f.vault.read(note).map(drop));
+        }
+        for folder in [".env", "sub/.b", "node_modules", "sub/node_modules/pkg"] {
+            unlisted(f.vault.create_folder(folder));
+            unlisted(f.vault.rename_folder("sub", folder));
+        }
+
+        let made: Vec<_> = fs::read_dir(f.vault.root()).unwrap().map(|entry| entry.unwrap().file_name()).collect();
+        assert_eq!(made.len(), 2, "{made:?}");
+        assert_eq!(f.vault.read("a.md").unwrap(), "body");
+        // Only a folder by that very name is left out.
+        f.vault.rename("a.md", "node_modules.md").unwrap();
+        assert_eq!(f.vault.list().unwrap(), vec!["node_modules.md"]);
+    }
+
+    #[test]
+    fn a_note_that_is_there_is_kept_whatever_it_is_called() {
+        let f = Fixture::new("unlisted-there");
+        fs::create_dir_all(f.vault.root().join(".github")).unwrap();
+        fs::write(f.vault.root().join(".github/README.md"), "before").unwrap();
+
+        let (text, stamp) = f.vault.read_stamped(".github/README.md").unwrap();
+        assert_eq!(text, "before");
+        f.vault.write_if_unchanged(".github/README.md", "after", Some(&stamp)).unwrap();
+        // And can be given a name that is listed.
+        f.vault.rename(".github/README.md", "README.md").unwrap();
+        assert_eq!(f.vault.read("README.md").unwrap(), "after");
     }
 
     #[test]
