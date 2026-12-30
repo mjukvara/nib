@@ -76,7 +76,8 @@ Its notes go with it, and so do their tabs and the links that name them by
 path; a link by title alone still finds them. A name already taken is
 refused. Dragging a folder onto another moves it there, and onto the space
 below the tree to the vault's root, with the same following along; it
-cannot go into itself or a folder inside it.
+cannot go into itself or a folder inside it. The menu also deletes a folder,
+after asking, with everything in it: images and other files too, not only notes.
 
 A note or folder cannot be given a name that starts with a dot, nor a folder
 the name `node_modules`: nib leaves those out of the tree, search and links.

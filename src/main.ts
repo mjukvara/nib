@@ -1724,10 +1724,10 @@ async function removeFolder(path: string) {
   const asked = writtenUnder(path)
   // They can be renamed before the folder's turn.
   const askedNow = asked.map((note) => vault.follow(note))
+  // Images and other files go too, and the index knows only of notes.
+  const notes = asked.length ? `, including ${asked.length} note${asked.length === 1 ? "" : "s"}` : ""
   const ok = await confirmAction(
-    asked.length
-      ? `Delete "${path}" and the ${asked.length} note${asked.length === 1 ? "" : "s"} in it? This cannot be undone.`
-      : `Delete "${path}"? This cannot be undone.`,
+    `Delete "${path}" and everything in it${notes}? This cannot be undone.`,
     "Delete",
   )
   if (!ok) {

@@ -1757,7 +1757,7 @@ async function runOnce({ seed, slow, leave, steps }: Sequence, trace: boolean): 
           return { question, rows: rows.filter((path) => path.startsWith(`${folder}/`)) }
         }, { folder, onlyAsk })
         if (asked === null) return
-        const said = Number(asked.question.match(/the (\d+) notes? in it/)?.[1] ?? 0)
+        const said = Number(asked.question.match(/including (\d+) notes?\?/)?.[1] ?? 0)
         saidToGo.set(folder, said)
         // At rest it is all there is, once nib has heard what other programs did.
         if (rested && asked.rows.sort().join() === there.join() && said !== there.length)

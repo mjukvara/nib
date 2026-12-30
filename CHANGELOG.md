@@ -16,6 +16,8 @@ two releases is under both.
 
 ### Fixes
 
+- The question before a folder is deleted says that everything in it goes, not only
+  its notes. A folder of images was asked about as if it were empty.
 - A name that starts with a dot, such as ".env notes" or "...later", is refused for a
   note or folder, and the status line says why. It was given, and the note was then
   missing from the tree, search and links, as if it had been deleted.

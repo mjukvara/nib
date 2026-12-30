@@ -217,7 +217,7 @@ try {
   await page.locator(".nib-tree-dir", { hasText: SHELF }).first().click({ button: "right" })
   await page.locator(".nib-menu-item", { hasText: "Delete folder" }).click()
   const asked = (await page.locator(".nib-confirm-text").textContent()) ?? ""
-  check(asked.includes("1 note"), "deleting says how much goes with it", asked)
+  check(asked.includes("everything in it, including 1 note?"), "deleting says how much goes with it", asked)
   await page.locator(".nib-confirm-go").click()
   await settled()
   check(!existsSync(shelfDir), "confirming removes the folder and its notes")
@@ -227,6 +227,27 @@ try {
   )
 } finally {
   if (existsSync(shelfDir)) rmSync(shelfDir, { recursive: true })
+}
+
+// A folder with files but no notes is not asked about as if it were empty.
+const PICTURES = "browser-check-pictures"
+try {
+  mkdirSync(`${VAULT}/${PICTURES}`)
+  writeFileSync(`${VAULT}/${PICTURES}/cat.png`, "not a note")
+  const row = page.locator(`.nib-tree-dir[data-path="${PICTURES}"]`)
+  await row.waitFor()
+  await row.click({ button: "right" })
+  await page.locator(".nib-menu-item", { hasText: "Delete folder" }).click()
+  const asked = (await page.locator(".nib-confirm-text").textContent()) ?? ""
+  check(
+    asked === `Delete "${PICTURES}" and everything in it? This cannot be undone.`,
+    "deleting a folder without notes says that what is in it goes too",
+    asked,
+  )
+  await page.locator(".nib-confirm-cancel").click()
+} finally {
+  rmSync(`${VAULT}/${PICTURES}`, { recursive: true, force: true })
+  await until(async () => (await page.locator(`.nib-tree-dir[data-path="${PICTURES}"]`).count()) === 0)
 }
 
 // Renaming a folder from its menu takes its notes along, and what knew
@@ -1570,7 +1591,7 @@ try {
   await settled()
   const counted = { question: await deleteDir(DOOMED), rows: await rowsIn() }
   check(
-    counted.question.includes("the 2 notes in it"),
+    counted.question.includes("everything in it, including 2 notes?"),
     "deleting a folder does not count notes another program removed or renamed",
     JSON.stringify(counted),
   )
