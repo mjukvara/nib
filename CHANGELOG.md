@@ -34,6 +34,11 @@ two releases is under both.
 - Another program making a note with Windows line endings shorter no longer risks its
   change. The old text could stay on screen, and typing then wrote it over the new one
   without asking.
+- An empty cell in a table keeps its place. It was left out, so the cells after it were
+  drawn one column too far left, under the wrong heading. A click in a cell, empty or
+  not, now always puts the cursor in that cell.
+- A table written without a `|` at the ends of its lines has its columns aligned as its
+  row of dashes says.
 
 ## 2026-12-30
 

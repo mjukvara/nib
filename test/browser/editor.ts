@@ -2264,6 +2264,54 @@ const PHONE_DEVICE = {
 }
 
 /**
+ * A click in a table's empty cell puts the cursor in that cell, not in the
+ * text of the one beside it, which is the nearest the browser finds.
+ */
+const clickEmptyCells = async () => {
+  const NAME = "browser-check-empty-cells"
+  const file = `${VAULT}/${NAME}.md`
+  const TABLE = "|  | two | three |\n|---|---|---|\n| one |  | three |\n| one || three |\n| one | two |  |\n|  |  |  |\n"
+  writeFileSync(file, `${TABLE}\n`)
+  const context = await browser.newContext({ viewport: { width: 900, height: 1000 } })
+  try {
+    const p = await context.newPage()
+    const { settled, until } = waitsOn(p)
+    p.on("pageerror", (e) => pageErrors.push(`empty cells: ${e}`))
+    await p.goto(`${APP_URL}#${encodeURIComponent(`${NAME}.md`)}`)
+    await p.waitForSelector(".cm-content")
+    await settled()
+    // [row, column, the row once "x" is typed]
+    const cases: [number, number, string][] = [
+      [0, 0, "| x | two | three |"],
+      [1, 1, "| one | x | three |"],
+      [2, 1, "| one |x| three |"],
+      [3, 2, "| one | two | x |"],
+      [4, 1, "|  | x |  |"],
+    ]
+    for (const [row, column, want] of cases) {
+      await p.evaluate((doc) => {
+        const view = (window as any).__view
+        view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: doc }, selection: { anchor: doc.length } })
+      }, `${TABLE}\n`)
+      await p.locator(".cm-md-table tr").nth(row).locator("td, th").nth(column).click({ timeout: 5000 })
+      await until(async () => (await p.locator(".cm-md-table").count()) === 0)
+      await p.keyboard.type("x")
+      const line = () => p.evaluate(() => {
+        const { state } = (window as any).__view
+        return state.doc.lineAt(state.selection.main.head).text as string
+      })
+      await until(async () => (await line()) === want)
+      const typed = await line()
+      check(typed === want, `a click in an empty table cell goes there (row ${row + 1}, column ${column + 1})`, JSON.stringify(typed))
+    }
+  } finally {
+    await context.close()
+    rmSync(file, { force: true })
+  }
+}
+await clickEmptyCells()
+
+/**
  * Words composed by an input method next to what the editor draws in place
  * of markdown -- a checkbox, an image, a table -- reach the note once and
  * whole, the cursor after them and the line on the screen what the note

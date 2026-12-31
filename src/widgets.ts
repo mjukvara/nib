@@ -190,21 +190,52 @@ export class TableWidget extends WidgetType {
   }
 }
 
-function cellsOf(state: EditorState, row: SyntaxNode, origin: number): Span[][] {
-  const cells: Span[][] = []
+/** One column of a row in the source. */
+interface Column {
+  /** Null where there is nothing between two separators. */
+  cell: SyntaxNode | null
+  /** Where the cursor goes to write in it. */
+  at: number
+}
+
+/**
+ * The columns of a row, empty ones included.
+ *
+ * The parser makes no node for an empty cell, so the separators are what tells
+ * which column a cell is in. The outer ones are optional, and end no column.
+ */
+function columnsOf(row: SyntaxNode): Column[] {
+  const columns: Column[] = []
+  let cell: SyntaxNode | null = null
+  let start = row.from
   for (let child = row.firstChild; child; child = child.nextSibling) {
-    if (child.name !== "TableCell") continue
-    const spans: Span[] = []
-    collectSpans(state, child, origin, [], spans)
-    cells.push(spans)
+    if (child.name === "TableCell") {
+      cell = child
+    } else if (child.name === "TableDelimiter") {
+      const opensRow = !child.prevSibling
+      // Past the space that usually follows a separator, when there is one.
+      if (!opensRow) columns.push({ cell, at: cell?.from ?? Math.min(start + 1, child.from) })
+      cell = null
+      start = child.to
+    }
   }
-  return cells
+  if (cell) columns.push({ cell, at: cell.from })
+  return columns
+}
+
+function cellsOf(state: EditorState, row: SyntaxNode, origin: number): Span[][] {
+  return columnsOf(row).map(({ cell }) => {
+    const spans: Span[] = []
+    if (cell) collectSpans(state, cell, origin, [], spans)
+    return spans
+  })
 }
 
 function parseAligns(delimiterRow: string): Align[] {
   return delimiterRow
+    .replace(/^\|/, "")
+    .replace(/\|$/, "")
     .split("|")
-    .slice(1, -1)
     .map((spec) => {
       const trimmed = spec.trim()
       const left = trimmed.startsWith(":")
@@ -248,13 +279,13 @@ export function parseTable(state: EditorState, node: SyntaxNode): TableModel | n
  */
 const REVEALABLE = ".cm-md-block, .cm-md-image"
 
-/** The source range of the cell at `rowIndex`/`cellIndex` of the table at `pos`. */
+/** Where the cell at `rowIndex`/`cellIndex` of the table at `pos` is in the source. */
 function cellAt(
   state: EditorState,
   pos: number,
   rowIndex: number,
   cellIndex: number,
-): SyntaxNode | null {
+): number | null {
   let table: SyntaxNode | null = syntaxTree(state).resolveInner(pos, 1)
   while (table && table.name !== "Table") table = table.parent
 
@@ -266,15 +297,7 @@ function cellAt(
   }
 
   const row = rows[rowIndex]
-  if (!row) return null
-
-  let seen = 0
-  for (let cell = row.firstChild; cell; cell = cell.nextSibling) {
-    if (cell.name !== "TableCell") continue
-    if (seen === cellIndex) return cell
-    seen++
-  }
-  return null
+  return row ? (columnsOf(row)[cellIndex]?.at ?? null) : null
 }
 
 /** Where the browser says the click landed, if it can say. */
@@ -302,6 +325,7 @@ function tableClickPosition(
   target: Element,
   event: MouseEvent,
 ): number {
+  const cellEl = target.closest<HTMLTableCellElement>("td, th")
   const caret = caretAt(target.ownerDocument, event)
   if (caret) {
     const node =
@@ -309,18 +333,17 @@ function tableClickPosition(
         ? caret.offsetNode.parentElement
         : (caret.offsetNode as Element)
     const run = node?.closest<HTMLElement>("[data-at]")
-    if (run?.dataset.at) {
+    // In an empty cell, the nearest text can be another cell's.
+    if (run?.dataset.at && (!cellEl || cellEl.contains(run))) {
       const at = base + Number(run.dataset.at)
       return at + Math.min(caret.offset, run.textContent?.length ?? 0)
     }
   }
 
   // No caret API, or the click missed the text: settle for the cell.
-  const cellEl = target.closest("td, th") as HTMLTableCellElement | null
   const rowEl = cellEl?.parentElement as HTMLTableRowElement | null
   if (!cellEl || !rowEl) return base
-  const cell = cellAt(view.state, base, rowEl.rowIndex, cellEl.cellIndex)
-  return cell ? cell.from : base
+  return cellAt(view.state, base, rowEl.rowIndex, cellEl.cellIndex) ?? base
 }
 
 /** The end of the range a widget stands in for. */
