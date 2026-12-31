@@ -56,7 +56,7 @@ impl std::fmt::Display for Error {
             }
             Error::Unlisted(name) => write!(f, "nib does not list what is called {name}"),
             Error::Unlinkable(name) => {
-                write!(f, "a link cannot hold the | or brackets in this name: {name}")
+                write!(f, "a link cannot hold the |, \\ or brackets in this name: {name}")
             }
             Error::Io(err) => write!(f, "{err}"),
         }
@@ -607,13 +607,15 @@ fn link_close(chars: &[char], start: usize) -> Option<usize> {
 
 /// Whether a link to `name` leads to it wherever it is written, spaces around
 /// the name aside: in brackets, where `[see [[a [b]]]` is a link to `a [b]`, and
-/// with a label, where `[[a [[b]]|label]]` is one to `a [[b`.
+/// with a label, where `[[a [[b]]|label]]` is one to `a [[b`, and `[[a\|label]]`
+/// one to `a`.
 fn linkable(name: &str) -> bool {
-    !name.contains(['|', '[', ']'])
+    !name.contains(['|', '[', ']', '\\'])
         || wiki_targets(&format!("[see [[{name}]]] [[{name}|label]]")) == [name.trim(); 2]
 }
 
-/// The targets of every `[[…]]` in `text`, taking the part before any `|`.
+/// The targets of every `[[…]]` in `text`, taking the part before any `|`, or
+/// before `\|`, as a table has to have it for the `|` not to end the cell.
 fn wiki_targets(text: &str) -> Vec<String> {
     let bytes: Vec<char> = text.chars().collect();
     let mut targets = Vec::new();
@@ -626,7 +628,11 @@ fn wiki_targets(text: &str) -> Vec<String> {
         let start = index + 2;
         if let Some(end) = link_close(&bytes, start).filter(|&end| end > start) {
             let inner: String = bytes[start..end].iter().collect();
-            let target = inner.split('|').next().unwrap_or("").trim().to_string();
+            let target = match inner.split_once('|') {
+                Some((target, _label)) => target.strip_suffix('\\').unwrap_or(target),
+                None => &inner,
+            };
+            let target = target.trim().to_string();
             if !target.is_empty() {
                 targets.push(target);
             }
@@ -1278,6 +1284,15 @@ mod tests {
             assert_eq!(f.vault.links(&["link.md".into()]).unwrap().links["link.md"], [name, name]);
             from = to;
         }
+    }
+
+    // Windows takes a `\` for a folder's.
+    #[cfg(unix)]
+    #[test]
+    fn a_backslash_at_the_end_of_a_name_is_refused() {
+        let f = Fixture::new("backslash");
+        f.put("a.md", "body");
+        assert!(matches!(f.vault.rename("a.md", "a\\.md"), Err(Error::Unlinkable(_))));
     }
 
     // Windows takes no `|` in a name.

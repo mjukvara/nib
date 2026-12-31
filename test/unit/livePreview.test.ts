@@ -169,6 +169,11 @@ test("a wiki link is marked missing until the note index has its note", () => {
   ])
   // The brackets, and an alias's target and pipe, hide; the shown text stays.
   expect(hidden(known.atomic)).toEqual(["[[", "]]", "[[", "Other", "|", "]]"])
+
+  // As a table has to have the pipe.
+  const escaped = preview("Go to [[Other\\|there]].", ["notes/Other.md"])
+  expect(classed(escaped.all, "mark")).toEqual([["[[Other\\|there]]", "cm-md-wikilink"]])
+  expect(hidden(escaped.atomic)).toEqual(["[[", "Other", "\\|", "]]"])
 })
 
 test("tags and list marks are styled and never hidden", () => {

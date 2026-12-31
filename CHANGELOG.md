@@ -43,6 +43,8 @@ two releases is under both.
   looked empty until the cursor was in the table.
 - A link whose text is an address, such as `[https://a.org](https://b.org)`, shows that
   text and opens the address it leads to. It was not shown at all.
+- A link with a label in a table, written `[[Note\|label]]` as Obsidian does, leads to
+  the note and follows it when it is renamed. It was read as one to "Note\".
 
 ## 2026-12-30
 

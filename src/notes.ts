@@ -30,7 +30,7 @@ export function notesOf(state: EditorState): string[] {
 
 /**
  * The note a wiki link names: the text between `[[` and either the alias
- * pipe or `]]`.
+ * pipe, which a table has as `\|`, or `]]`.
  *
  * With a well formed alias the pipe is its own mark, so the slice is already
  * just the target. Splitting again catches the half-typed shapes -- `[[x|]]`
@@ -39,7 +39,7 @@ export function notesOf(state: EditorState): string[] {
 export function wikiTarget(state: EditorState, node: SyntaxNode): string {
   const marks = node.getChildren("WikiLinkMark")
   if (marks.length < 2) return ""
-  return state.doc.sliceString(marks[0].to, marks[1].from).split("|")[0].trim()
+  return state.doc.sliceString(marks[0].to, marks[1].from).replace(/\\?\|.*/, "").trim()
 }
 
 const stripExtension = (path: string) => path.replace(/\.md$/, "")

@@ -90,8 +90,11 @@ the name `node_modules`: nib leaves those out of the tree, search and links.
 One that is there already can be opened by a link, edited, and given another name.
 
 Nor can a note or folder be given a name that a `[[link]]` cannot hold, such as
-`a|b`, `a]] b` or `a [b`. Brackets in pairs, as in `a [b]`, are fine, unless the
-name ends in two of them, as in `a [[b]]`.
+`a|b`, `a]] b` or `a [b`, or one that ends in a `\`. Brackets in pairs, as in
+`a [b]`, are fine, unless the name ends in two of them, as in `a [[b]]`.
+
+A link with a label in a table is written `[[Note\|label]]`, as a plain `|` would
+end the cell. It leads to `Note`, and keeps the `\` when that is renamed.
 
 A tab is dragged along the strip to move it: press and it lifts, a line
 shows where it would land, and letting go puts it there. On a touch screen

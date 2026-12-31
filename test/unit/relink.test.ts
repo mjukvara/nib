@@ -47,6 +47,11 @@ test("undoing the typing of a link takes its new name too, and redoing brings th
   expect(note.all(redo)).toEqual(["a [[a new name]] ", "a [[a new name]] b"])
 })
 
+test("a link in a table, with a backslash before its label, takes the new name through undo", () => {
+  const note = new Note("| [[old\\|x]] |").edit(" a").edit(" b").rename("old", "new")
+  expect(note.all(undo)).toEqual(["| [[new\\|x]] | a", "| [[new\\|x]] |"])
+})
+
 test("a link that was there before what is undone keeps its new name", () => {
   const note = new Note("[[old]] ").edit("a").edit("b", "a").rename("old", "new")
   expect(note.all(undo)).toEqual(["[[new]] a", "[[new]] "])

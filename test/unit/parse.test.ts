@@ -71,6 +71,9 @@ test("a mark goes on where the parser has not reached yet", () => {
 test("a link is followed where the parser has not reached yet", () => {
   for (const [end, opened] of [
     ["see [[No|te]]", "Note.md"],
+    // `runUnparsed` takes the first `|` for the cursor.
+    ["see [[No|te\\|label]]", "Note.md"],
+    ["see [[No|te\\|]]", "Note.md"],
     ["see [this](https://exam|ple.com)", "https://example.com"],
     ["see <https://exam|ple.com>", "https://example.com"],
     ["see https://exam|ple.com", "https://example.com"],

@@ -160,7 +160,7 @@ function follow(links: Edits, changes: ChangeSet, doc: Text, find: FindLinks): E
     // Text put right beside the target is part of it, unless it is a label.
     const line = doc.lineAt(start)
     const closes = () => line.from + linkClose((at) => line.text.charCodeAt(at), start - line.from, line.length) === end
-    const linked = doc.sliceString(start - 2, start) === "[[" && (doc.sliceString(end, end + 1) === "|" || closes())
+    const linked = doc.sliceString(start - 2, start) === "[[" && (/^\\?\|/.test(doc.sliceString(end, end + 2)) || closes())
     return linked ? [{ from: start, to: end, insert }] : []
   })
   return bringsBack(left, changes, doc, find) ? find(doc.toString()) : left

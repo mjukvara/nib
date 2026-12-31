@@ -4,6 +4,7 @@ import type { MarkdownConfig } from "@lezer/markdown"
 const OPEN = 91 /* [ */
 const CLOSE = 93 /* ] */
 const PIPE = 124 /* | */
+const BACKSLASH = 92
 const NEWLINE = 10
 
 /**
@@ -56,7 +57,8 @@ export const wikiLink: MarkdownConfig = {
 
         // `[[target|alias]]` splits into a target that hides and an alias
         // that shows. A pipe with nothing usable on either side is left
-        // as ordinary text of the target.
+        // as ordinary text of the target. In a table the pipe is written
+        // `\|`, or it would end the cell, and the backslash goes with it.
         let pipe = -1
         for (let j = pos + 2; j < close; j++) {
           if (cx.char(j) == PIPE) {
@@ -64,9 +66,10 @@ export const wikiLink: MarkdownConfig = {
             break
           }
         }
-        if (pipe > pos + 2 && pipe + 1 < close) {
-          children.push(cx.elt("WikiLinkTarget", pos + 2, pipe))
-          children.push(cx.elt("WikiLinkMark", pipe, pipe + 1))
+        const targetEnd = cx.char(pipe - 1) == BACKSLASH ? pipe - 1 : pipe
+        if (targetEnd > pos + 2 && pipe + 1 < close) {
+          children.push(cx.elt("WikiLinkTarget", pos + 2, targetEnd))
+          children.push(cx.elt("WikiLinkMark", targetEnd, pipe + 1))
         }
 
         children.push(cx.elt("WikiLinkMark", close, close + 2))

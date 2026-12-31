@@ -25,6 +25,12 @@ test("a label is kept, and only the target changes", () => {
   expect(rewriteWikiLinks("[[other|old]]", is("old"), "new").changed).toBe(0)
 })
 
+test("a link in a table keeps the backslash before its label", () => {
+  const table = (link: string) => `| a | b |\n|---|---|\n| ${link} | x |`
+  const renamed = rewriteWikiLinks(table("[[old\\|the old one]]"), is("old"), "new")
+  expect(renamed).toMatchObject({ text: table("[[new\\|the old one]]"), changed: 1 })
+})
+
 test("spaces inside the brackets do not stop a match", () => {
   expect(rewriteWikiLinks("[[ old ]]", is("old"), "new").text).toBe("[[new]]")
 })

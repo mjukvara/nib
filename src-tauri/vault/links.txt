@@ -16,4 +16,7 @@ see [[Other]] and [[Note|some alias]] => Other; Note
 [see [[a [b]]]] => a [b]
 [[Note|see [1]]] and [[Next]] => Note; Next
 [[a]]] [[b]] => a; b
+| [[Note\|alias]] | [[Next \|b]] | => Note; Next
+[[a\b\|label]] and [[a\\|label]] => a\b; a\
+[[Note\]] => Note\
 [[]] and [[]]] and [[unclosed =>
