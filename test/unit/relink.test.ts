@@ -95,6 +95,16 @@ test("typing a link that was undone before the rename is done again with the new
   expect(note.rename("old", "new").all(redo)).toEqual(["a [[new]]"])
 })
 
+test("a bracket that makes a link lead to another note is told apart", () => {
+  // The last `]` made it a link to `a [b]`, which is not the one renamed.
+  const closed = new Note("[[a [b]]").edit("]").rename("a [b]", "new")
+  expect(closed.text).toBe("[[new]]")
+  expect(closed.all(undo)).toEqual(["[[a [b]]"])
+  const opened = new Note("[[a [b]]]").change({ changes: { from: 8, to: 9 } }).rename("a [b", "new")
+  expect(opened.text).toBe("[[new]]")
+  expect(opened.all(undo)).toEqual(["[[a [b]]]"])
+})
+
 test("a link in code that was taken out comes back as it was", () => {
   const note = new Note("```\n[[old]]\n```\n").edit("", "[[old]]").rename("old", "new")
   expect(note.all(undo)).toEqual(["```\n[[old]]\n```\n"])

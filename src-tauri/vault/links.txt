@@ -1,0 +1,19 @@
+// What the vault and the editor read as `[[links]]`. Each case is a line of a
+// note, ` => `, and the targets of its links, separated by `;`.
+// `wiki_targets` in `src/lib.rs` and `test/unit/rewrite.test.ts` are checked
+// against these.
+see [[Other]] and [[Note|some alias]] => Other; Note
+[[a [b]]] => a [b]
+[[a [b]|label]] => a [b]
+[[[b] a]] => [b] a
+[[[b]]] => [b]
+[[a [[b]]]] => a [[b]]
+[[a [[b]]|label]] => a [[b
+[[a [b]] => a [b
+[see [[a [b]]] => a [b]
+[[a] b]] => a] b
+[see [[Note]]] => Note
+[see [[a [b]]]] => a [b]
+[[Note|see [1]]] and [[Next]] => Note; Next
+[[a]]] [[b]] => a; b
+[[]] and [[]]] and [[unclosed =>

@@ -38,6 +38,8 @@ pub enum Error {
     Conflict(String),
     /// A note or folder would be made by a name that `listed` leaves out.
     Unlisted(String),
+    /// A note or folder would be given a name that no `[[link]]` can hold.
+    Unlinkable(String),
     Io(io::Error),
 }
 
@@ -52,6 +54,9 @@ impl std::fmt::Display for Error {
                 write!(f, "nib does not list names that start with a dot, such as {name}")
             }
             Error::Unlisted(name) => write!(f, "nib does not list what is called {name}"),
+            Error::Unlinkable(name) => {
+                write!(f, "a link cannot hold the | or brackets in this name: {name}")
+            }
             Error::Io(err) => write!(f, "{err}"),
         }
     }
@@ -149,6 +154,7 @@ impl Vault {
     pub fn create_folder(&self, relative: &str) -> Result<()> {
         let path = self.resolve_folder(relative)?;
         check_listed(relative)?;
+        self.check_linkable(relative, None)?;
         if path.exists() {
             return Err(Error::Exists(relative.to_string()));
         }
@@ -182,6 +188,7 @@ impl Vault {
             return Ok(());
         }
         check_listed(to)?;
+        self.check_linkable(to, Some(from))?;
         if !source.is_dir() {
             return Err(Error::NotFound(from.to_string()));
         }
@@ -201,16 +208,40 @@ impl Vault {
         Ok(())
     }
 
+    /// Refuse a path that gives a note or folder a name no link can hold, as
+    /// `[[a|b]]` leads to `a`.
+    ///
+    /// Only for names that are new: a folder already there can be used whatever
+    /// it is called, and what is moved can keep the name it has in `from`.
+    fn check_linkable(&self, relative: &str, from: Option<&str>) -> Result<()> {
+        let path = Path::new(relative);
+        let kept = from.and_then(|from| Path::new(from).file_name());
+        let mut at = self.root.clone();
+        for part in path.components() {
+            at.push(part);
+            let name = part.as_os_str().to_string_lossy();
+            if linkable(name.strip_suffix(".md").unwrap_or(&name)) || at.exists() {
+                continue;
+            }
+            if at == self.root.join(path) && kept == Some(part.as_os_str()) {
+                continue;
+            }
+            return Err(Error::Unlinkable(name.into_owned()));
+        }
+        Ok(())
+    }
+
     /// A note's text.
     ///
     /// One that is not there is `NotFound`, which is how a note to be made is
-    /// opened, or `Unlisted` when its name is one that none can be made by.
+    /// opened, or `Unlisted` or `Unlinkable` when none can be made by its name.
     pub fn read(&self, relative: &str) -> Result<String> {
         let path = self.resolve(relative)?;
         match fs::read_to_string(&path) {
             Ok(text) => Ok(text),
             Err(err) if err.kind() == io::ErrorKind::NotFound => {
                 check_listed(relative)?;
+                self.check_linkable(relative, None)?;
                 Err(Error::NotFound(relative.to_string()))
             }
             Err(err) => Err(Error::Io(err)),
@@ -268,6 +299,7 @@ impl Vault {
         // One already there is saved whatever it is called.
         if current.is_none() {
             check_listed(relative)?;
+            self.check_linkable(relative, None)?;
         }
         self.write(relative, text)
     }
@@ -304,6 +336,7 @@ impl Vault {
             return Ok(());
         }
         check_listed(to)?;
+        self.check_linkable(to, Some(from))?;
         if !source.exists() {
             return Err(Error::NotFound(from.to_string()));
         }
@@ -502,8 +535,7 @@ fn tags_in(text: &str) -> Vec<String> {
             }
             if chars[index] == '[' && chars.get(index + 1) == Some(&'[') {
                 // A wiki link takes its text, as in the editor: `[[Note #x]]` is a link.
-                let close = (index + 2..chars.len().saturating_sub(1)).find(|&i| chars[i] == ']' && chars[i + 1] == ']');
-                if let Some(close) = close.filter(|&close| close > index + 2) {
+                if let Some(close) = link_close(&chars, index + 2).filter(|&close| close > index + 2) {
                     index = close + 2;
                     continue;
                 }
@@ -527,6 +559,43 @@ fn tags_in(text: &str) -> Vec<String> {
     tags
 }
 
+/// Where the `]]` is that ends a wiki link whose text starts at `start`, if one
+/// does on that line.
+///
+/// The first one, unless the text has a `[` still open and another `]` follows:
+/// `[[a [b]]]` is a link to `a [b]`, while in `[see [[a]]]` the last `]` is not
+/// the link's. As the editor reads them (`linkClose` in `src/wikilink.ts`), and
+/// checked against the cases in `links.txt` there too.
+fn link_close(chars: &[char], start: usize) -> Option<usize> {
+    let mut open = 0;
+    let mut index = start;
+    while index + 1 < chars.len() {
+        match chars[index] {
+            '\n' => return None,
+            '[' => open += 1,
+            ']' if chars[index + 1] == ']' => {
+                while open > 0 && chars.get(index + 2) == Some(&']') {
+                    index += 1;
+                    open -= 1;
+                }
+                return Some(index);
+            }
+            ']' if open > 0 => open -= 1,
+            _ => {}
+        }
+        index += 1;
+    }
+    None
+}
+
+/// Whether a link to `name` leads to it wherever it is written, spaces around
+/// the name aside: in brackets, where `[see [[a [b]]]` is a link to `a [b]`, and
+/// with a label, where `[[a [[b]]|label]]` is one to `a [[b`.
+fn linkable(name: &str) -> bool {
+    !name.contains(['|', '[', ']'])
+        || wiki_targets(&format!("[see [[{name}]]] [[{name}|label]]")) == [name.trim(); 2]
+}
+
 /// The targets of every `[[…]]` in `text`, taking the part before any `|`.
 fn wiki_targets(text: &str) -> Vec<String> {
     let bytes: Vec<char> = text.chars().collect();
@@ -538,14 +607,7 @@ fn wiki_targets(text: &str) -> Vec<String> {
             continue;
         }
         let start = index + 2;
-        let mut end = start;
-        while end + 1 < bytes.len() && !(bytes[end] == ']' && bytes[end + 1] == ']') {
-            if bytes[end] == '\n' {
-                break;
-            }
-            end += 1;
-        }
-        if end + 1 < bytes.len() && bytes[end] == ']' && bytes[end + 1] == ']' && end > start {
+        if let Some(end) = link_close(&bytes, start).filter(|&end| end > start) {
             let inner: String = bytes[start..end].iter().collect();
             let target = inner.split('|').next().unwrap_or("").trim().to_string();
             if !target.is_empty() {
@@ -1140,6 +1202,60 @@ mod tests {
         // Only a folder by that very name is left out.
         f.vault.rename("a.md", "node_modules.md").unwrap();
         assert_eq!(f.vault.list().unwrap(), vec!["node_modules.md"]);
+    }
+
+    #[test]
+    fn nothing_is_given_a_name_that_no_link_can_hold() {
+        let f = Fixture::new("unlinkable");
+        f.put("a.md", "body");
+        f.vault.create_folder("sub").unwrap();
+        let unlinkable = |made: Result<()>| assert!(matches!(made, Err(Error::Unlinkable(_))), "{made:?}");
+
+        for name in ["a|b", "|", "x]] y", "a]", "a [b", "a [[b]]", "a [b [c]]", "a [[b]] c", "sub/a|b", "a|b/c"] {
+            let note = format!("{name}.md");
+            unlinkable(f.vault.rename("a.md", &note));
+            unlinkable(f.vault.write_if_unchanged(&note, "", None).map(drop));
+            unlinkable(f.vault.read(&note).map(drop));
+            unlinkable(f.vault.create_folder(name));
+            unlinkable(f.vault.rename_folder("sub", name));
+        }
+        assert_eq!(f.vault.list().unwrap(), vec!["a.md"]);
+        assert_eq!(f.vault.folders().unwrap(), vec!["sub"]);
+
+        // Brackets that a link can hold are no reason to refuse.
+        let mut from = "a.md".to_string();
+        for name in ["a [b]", "[b] a", "a] b", "a [b] [c]"] {
+            let to = format!("{name}.md");
+            f.vault.rename(&from, &to).unwrap();
+            f.put("link.md", &format!("[see [[{name}]]] and [[{name}|label]]"));
+            assert_eq!(f.vault.links(&["link.md".into()]).unwrap().links["link.md"], [name, name]);
+            from = to;
+        }
+    }
+
+    // Windows takes no `|` in a name.
+    #[cfg(unix)]
+    #[test]
+    fn a_name_no_link_can_hold_can_stay() {
+        let f = Fixture::new("unlinkable-there");
+        fs::create_dir(f.vault.root().join("x|y")).unwrap();
+        fs::write(f.vault.root().join("x|y/a|b.md"), "body").unwrap();
+
+        f.vault.write_if_unchanged("x|y/new.md", "", None).unwrap();
+        f.vault.rename("x|y/new.md", "x|y/newer.md").unwrap();
+        f.vault.rename("x|y/a|b.md", "a|b.md").unwrap();
+        f.vault.rename_folder("x|y", "sub/x|y").unwrap();
+        f.vault.rename("a|b.md", "a.md").unwrap();
+        assert_eq!(f.vault.list().unwrap(), vec!["a.md", "sub/x|y/newer.md"]);
+    }
+
+    #[test]
+    fn links_are_read_as_the_shared_cases_say() {
+        for case in include_str!("../links.txt").lines().filter(|line| !line.starts_with("//")) {
+            let (text, expected) = case.split_once(" =>").expect("a case is `text => targets`");
+            let expected: Vec<&str> = expected.split(';').map(str::trim).filter(|target| !target.is_empty()).collect();
+            assert_eq!(wiki_targets(text), expected, "in {text:?}");
+        }
     }
 
     #[test]

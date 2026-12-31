@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
 import { rewriteWikiLinks } from "../../src/rewrite.ts"
 
 const is = (name: string) => (target: string) => target === name
@@ -54,4 +55,20 @@ test("a replacement of another length keeps later links in place", () => {
   expect(rewriteWikiLinks("[[old]] - [[old|o]]\n\n- [[old]]", is("old"), "a much longer name").text).toBe(
     "[[a much longer name]] - [[a much longer name|o]]\n\n- [[a much longer name]]",
   )
+})
+
+test("links are read as the cases shared with the vault say", () => {
+  const cases = readFileSync(new URL("../../src-tauri/vault/links.txt", import.meta.url), "utf8")
+  for (const line of cases.split("\n").filter((line) => line && !line.startsWith("//"))) {
+    const [text, expected] = line.split(" =>") as [string, string]
+    const targets: string[] = []
+    rewriteWikiLinks(text, (target) => targets.push(target) < 0, "")
+    expect([text, targets]).toEqual([text, expected.split(";").map((target) => target.trim()).filter(Boolean)])
+  }
+})
+
+test("a link follows its note to a name with brackets and back", () => {
+  const there = rewriteWikiLinks("[see [[old]]] and [[old|why]]", is("old"), "a [b]").text
+  expect(there).toBe("[see [[a [b]]]] and [[a [b]|why]]")
+  expect(rewriteWikiLinks(there, is("a [b]"), "old").text).toBe("[see [[old]]] and [[old|why]]")
 })

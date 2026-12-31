@@ -26,6 +26,7 @@ class VaultError extends Error {
     const statuses: Record<string, number> = {
       rejected: 400,
       unlisted: 400,
+      unlinkable: 400,
       "bad-request": 400,
       "not-found": 404,
       exists: 409,

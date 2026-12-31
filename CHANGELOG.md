@@ -20,6 +20,10 @@ two releases is under both.
   other editors do. It was looked for at the top of the vault, so an empty note opened
   instead. `/Pantry.md` is the one at the top. Links with `%20`, `<…>` or a `#heading`
   work too.
+- A name that a `[[link]]` cannot hold, such as "a|b" or "a]] b", is refused for a note
+  or folder, and the status line says why. Renaming a note to one broke every link to it.
+- A link to a note with brackets at the end of its name, such as `[[a [b]]]`, leads to
+  that note. It was read as one to "a [b".
 
 ## 2026-12-30
 

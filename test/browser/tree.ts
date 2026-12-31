@@ -3267,4 +3267,44 @@ try {
   rmSync(hiddenDir, { recursive: true, force: true })
 }
 
+// Nor is a name that no link can hold given, as the links to the note would be
+// rewritten to lead elsewhere. One with brackets in pairs is.
+const HELD = "browser-check-held"
+const heldFile = `${VAULT}/${HELD}.md`
+const heldLinks = `${VAULT}/${HELD} links.md`
+const bracketed = `${HELD} [b]`
+try {
+  writeFileSync(heldFile, "held")
+  writeFileSync(heldLinks, `[see [[${HELD}]]]`)
+  await indexed(`${HELD}.md`)
+  await indexed(`${HELD} links.md`)
+  await pick(HELD)
+  await noteOpen(`${HELD}.md`)
+  const said = async () => (await page.textContent("#status")) ?? ""
+
+  for (const name of [`${HELD}|b`, `${HELD}]] b`]) {
+    await page.fill("#note-title", name)
+    await page.keyboard.press("Enter")
+    const refused = await until(async () => (await said()).endsWith(`in this name: ${name}.md`))
+    check(refused, `the title "${name}" is refused, and the status line says why`, await said())
+    check(
+      existsSync(heldFile) && readFileSync(heldLinks, "utf8") === `[see [[${HELD}]]]`,
+      "and the note and the link to it are as they were",
+      readFileSync(heldLinks, "utf8"),
+    )
+  }
+
+  await page.fill("#note-title", bracketed)
+  await page.keyboard.press("Enter")
+  const followed = await until(() => readFileSync(heldLinks, "utf8") === `[see [[${bracketed}]]]`)
+  check(followed, "a link follows its note to a name with brackets", readFileSync(heldLinks, "utf8"))
+  await noteOpen(`${bracketed}.md`)
+  await pick(`${HELD} links`)
+  await noteOpen(`${HELD} links.md`)
+  await page.locator(".cm-md-wikilink", { hasText: bracketed }).click({ modifiers: ["Control"] })
+  check(await until(async () => (await page.inputValue("#note-title")) === bracketed), "and leads to it")
+} finally {
+  for (const file of [heldFile, heldLinks, `${VAULT}/${bracketed}.md`]) rmSync(file, { force: true })
+}
+
 await finish()

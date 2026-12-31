@@ -10,6 +10,7 @@ import {
   Transaction,
 } from "@codemirror/state"
 import type { Rewrite } from "./rewrite"
+import { linkClose } from "./wikilink"
 
 type Edits = Rewrite["edits"]
 /** What to change in a text, for the links in it that lead to the renamed note. */
@@ -157,7 +158,9 @@ function follow(links: Edits, changes: ChangeSet, doc: Text, find: FindLinks): E
     if (changed) return []
     const [start, end] = [changes.mapPos(from, 1), changes.mapPos(to, -1)]
     // Text put right beside the target is part of it, unless it is a label.
-    const linked = doc.sliceString(start - 2, start) === "[[" && /^(\]\]|\|)/.test(doc.sliceString(end, end + 2))
+    const line = doc.lineAt(start)
+    const closes = () => line.from + linkClose((at) => line.text.charCodeAt(at), start - line.from, line.length) === end
+    const linked = doc.sliceString(start - 2, start) === "[[" && (doc.sliceString(end, end + 1) === "|" || closes())
     return linked ? [{ from: start, to: end, insert }] : []
   })
   return bringsBack(left, changes, doc, find) ? find(doc.toString()) : left
@@ -169,7 +172,7 @@ function bringsBack(left: Edits, changes: ChangeSet, doc: Text, find: FindLinks)
   changes.iterChangedRanges((_fromA, _toA, fromB, toB) => {
     if (found) return
     const start = doc.lineAt(fromB).from
-    for (const { 0: link, index } of doc.sliceString(start, doc.lineAt(toB).to).matchAll(/\[\[.+?\]\]/g)) {
+    for (const { 0: link, index } of doc.sliceString(start, doc.lineAt(toB).to).matchAll(/\[\[.+?\]\]+/g)) {
       const [from, to] = [start + index, start + index + link.length]
       if (to < fromB || from > toB || left.some((edit) => edit.from > from && edit.to < to)) continue
       if (find(link).length) found = true

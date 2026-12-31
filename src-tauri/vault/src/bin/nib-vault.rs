@@ -28,7 +28,7 @@
 //!
 //! The answer is `{"ok":<value>}`, or `{"error":"<kind>","message":"..."}`
 //! with the kind one of `rejected`, `not-found`, `exists`, `conflict`,
-//! `unlisted`, `io` and `bad-request`.
+//! `unlisted`, `unlinkable`, `io` and `bad-request`.
 
 use std::collections::BTreeMap;
 use std::io::{self, BufRead, Write};
@@ -127,6 +127,7 @@ fn kind(err: &Error) -> &'static str {
         Error::Exists(_) => "exists",
         Error::Conflict(_) => "conflict",
         Error::Unlisted(_) => "unlisted",
+        Error::Unlinkable(_) => "unlinkable",
         Error::Io(_) => "io",
     }
 }
