@@ -230,8 +230,9 @@ mod tests {
         let text = "a\tb\nc\\n \"quoted\"\r\n\u{1}";
         assert!(ask(&v, &["write", "x/note.md", text]).starts_with("{\"ok\":\""));
         assert_eq!(fs::read_to_string(v.root().join("x/note.md")).unwrap(), text);
+        // But for its line breaks, which are read as the editor counts them.
         let read = ask(&v, &["read", "x/note.md"]);
-        assert!(read.starts_with(r#"{"ok":{"text":"a\tb\nc\\n \"quoted\"\r\n\u0001","stamp":""#), "{read}");
+        assert!(read.starts_with(r#"{"ok":{"text":"a\tb\nc\\n \"quoted\"\n\u0001","stamp":""#), "{read}");
         let _ = fs::remove_dir_all(v.root());
     }
 

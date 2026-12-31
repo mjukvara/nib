@@ -29,6 +29,11 @@ two releases is under both.
   of tabs and spaces before it, and Shift-Tab could take it out two levels.
 - Moving an item of a bullet list in or out leaves the numbers of a numbered list right
   below it as they are. They were counted on from the bullets, so "1." could become "3.".
+- A note with Windows line endings keeps them when it is edited. The first letter typed
+  changed every line of the file, as Git or a sync sees it.
+- Another program making a note with Windows line endings shorter no longer risks its
+  change. The old text could stay on screen, and typing then wrote it over the new one
+  without asking.
 
 ## 2026-12-30
 

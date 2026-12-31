@@ -58,8 +58,11 @@ type Step =
   | { do: "deleteFolder"; folder: number }
   /** By the key, which waits for what is typed to be saved. With `typing`, that goes on until the page is gone. */
   | { do: "reload"; typing?: boolean }
-  /** Another program writes to notes, over each or, as a sync does, by putting a new file in its place. */
-  | { do: "outside"; notes: number[]; replace?: boolean }
+  /**
+   * Another program writes to notes, over each or, as a sync does, by putting a
+   * new file in its place. With `shorter`, what they had before is gone.
+   */
+  | { do: "outside"; notes: number[]; replace?: boolean; shorter?: boolean }
   | { do: "outsideNew" }
   /**
    * Another program removes a note, the one showing if none is given, or gives
@@ -84,6 +87,8 @@ interface Sequence {
    * gone back to, as soon as nib is told to load another program's text.
    */
   leave?: number | "back"
+  /** The notes there are at the start, and those other programs make, have Windows line breaks. */
+  windows?: boolean
   steps: Step[]
 }
 
@@ -656,6 +661,15 @@ const KEPT: { label: string; sequence: Sequence }[] = [
       ],
     },
   },
+  {
+    label: "a note with Windows line breaks takes a shorter text from another program",
+    sequence: {
+      seed: 1,
+      slow: 0,
+      windows: true,
+      steps: [{ do: "type" }, { do: "settle" }, { do: "outside", notes: [0], shorter: true }, { do: "settle" }, { do: "type" }],
+    },
+  },
 ]
 /**
  * The seeds the check runs. The same ones each time, so that a change is what
@@ -694,6 +708,8 @@ interface Note {
   clash: boolean
   /** Every word that was ever the note's. */
   words: Set<string>
+  /** Whether its file has Windows line breaks, which it is to keep. */
+  windows: boolean
   /** Whether it should be on disk: a note a link led to is not until it is typed in. */
   made: boolean
   deleted: boolean
@@ -784,11 +800,17 @@ function sequenceFrom(seed: number): Sequence {
     return kinds.find(([weight]) => (at -= weight) < 0)![1]()
   }
   const leave = often(0.5) && (often(0.3) ? "back" : some(10))
-  return { seed, slow: [0, 150, 600, 1500][some(4)]!, leave, steps: Array.from({ length: STEPS }, step) }
+  // Not drawn, so that a seed goes on giving the steps it did.
+  const windows = seed % 3 === 0
+  return { seed, windows, slow: [0, 150, 600, 1500][some(4)]!, leave, steps: Array.from({ length: STEPS }, step) }
 }
 
 /** Links are followed by a rename, sooner or later, so where they lead is left out of what is compared. */
 const plain = (text: string) => text.replace(/\[\[[^\]]*\]\]/g, "[[]]")
+/** The note's text in this file as the editor has it, whichever line breaks are there. */
+const textIn = (file: string) => readFileSync(file, "utf8").replaceAll("\r\n", "\n")
+/** What other programs end a text with that has Windows line breaks. */
+const WINDOWS_END = "\n\n\n"
 const wordsOf = (text: string) => plain(text).split(/\s+/).filter(Boolean)
 /** Whether nib could call a copy of the note with these names this. */
 const namesCopyOf = (names: Set<string>, name: string) => names.has(name.replace(/ \d+$/, "")) && !names.has(name)
@@ -894,7 +916,7 @@ async function run(sequence: Sequence, trace = false): Promise<string | null> {
 }
 
 /** In a window of its own. `trace` prints each step, and what is on screen before it. */
-async function runOnce({ seed, slow, leave, steps }: Sequence, trace: boolean): Promise<string | null> {
+async function runOnce({ seed, slow, leave, windows = false, steps }: Sequence, trace: boolean): Promise<string | null> {
   for (const file of filesOnDisk()) if (!OTHERS.has(nameOf(file))) rmSync(file)
   for (const folder of foldersOnDisk()) rmSync(`${VAULT}/${folder}`, { recursive: true, force: true })
   for (let n = 0; n < FIRST_FOLDERS; n++) mkdirSync(`${VAULT}/${newFolder()}`)
@@ -907,9 +929,19 @@ async function runOnce({ seed, slow, leave, steps }: Sequence, trace: boolean): 
   const former = new Map<string, Note>()
   const newName = (reuse?: boolean) => (reuse && free.length ? free.shift()! : `note${++named}`)
   const add = (name: string, text: string, made = true) => {
-    const note: Note = { name, names: new Set([name]), text, theirs: null, earlier: [], clash: false, words: new Set(wordsOf(text)), made, deleted: false, filed: false, out: false, removed: null }
+    const note: Note = { name, names: new Set([name]), text, theirs: null, earlier: [], clash: false, words: new Set(wordsOf(text)), windows: false, made, deleted: false, filed: false, out: false, removed: null }
     notes.push(note)
     return note
+  }
+  /** The text of another program with only this word. */
+  const textOf = (mark: string) => `${mark} ${windows ? WINDOWS_END : ""}`
+  const writeAs = (note: Note, file: string, text: string) =>
+    writeFileSync(file, note.windows ? text.replaceAll("\n", "\r\n") : text)
+  /** Another program makes a note. */
+  const writeNote = (text: string) => {
+    const note = add(newName(), text)
+    note.windows = windows
+    writeAs(note, fileOf(note.name), text)
   }
   /** The name of the note deleted while it showed, until something is opened or named, which can lead to it. */
   let deletedShowing: string | null = null
@@ -929,10 +961,7 @@ async function runOnce({ seed, slow, leave, steps }: Sequence, trace: boolean): 
   const canHave = (note: Note, text: string) => {
     for (const copy of copies) if (copy.of === note) copy.texts.push(text)
   }
-  for (let n = 0; n < FIRST_NOTES; n++) {
-    const text = `${word()} `
-    writeFileSync(fileOf(add(newName(), text).name), text)
-  }
+  for (let n = 0; n < FIRST_NOTES; n++) writeNote(textOf(word()))
 
   const context = await browser.newContext({ viewport: { width: 1000, height: 900 } })
   const page = await context.newPage()
@@ -985,7 +1014,7 @@ async function runOnce({ seed, slow, leave, steps }: Sequence, trace: boolean): 
       readAsGone.delete(name)
       try {
         // A copy may not have been seen before it goes.
-        const note = called(name) ?? copied(name, readFileSync(fileOf(name), "utf8"))
+        const note = called(name) ?? copied(name, textIn(fileOf(name)))
         if (note?.out) wrongCall ??= `${name} was moved out of ${folder}, and is deleted with it`
         if (note) note.deleted = true
       } catch (err) {
@@ -1189,7 +1218,7 @@ async function runOnce({ seed, slow, leave, steps }: Sequence, trace: boolean): 
     const there = new Set(names)
     const twice = names.find((name, at) => names.indexOf(name) !== at)
     if (twice) return `${twice} is on disk in two folders`
-    for (const name of there) if (!called(name)) copied(name, readFileSync(fileOf(name), "utf8"))
+    for (const name of there) if (!called(name)) copied(name, textIn(fileOf(name)))
     const missing = copies.find(({ unsure }) => !unsure)
     if (missing) return `the copy of ${show(missing.of)} is not on disk`
     for (const note of notes) {
@@ -1204,7 +1233,9 @@ async function runOnce({ seed, slow, leave, steps }: Sequence, trace: boolean): 
       }
       if (files.length !== 1) return `${show(note)} is on disk as ${files.length ? files.join(" and ") : "nothing"}`
       if (files[0] !== note.name && !unnamable.has(note)) return `${files[0]} is on disk, and the last name it was given is ${note.name}`
-      const text = readFileSync(fileOf(files[0]!), "utf8")
+      const file = fileOf(files[0]!)
+      if (note.windows && /(?<!\r)\n/.test(readFileSync(file, "utf8"))) return `${files[0]} lost its Windows line breaks`
+      const text = textIn(file)
       if (note.clash) return `another program wrote ${JSON.stringify(note.theirs)} to ${show(note)}, and nib did not ask`
       if (plain(text) !== plain(note.theirs ?? note.text))
         return `${files[0]} is ${JSON.stringify(text)} on disk, not ${JSON.stringify(note.theirs ?? note.text)}`
@@ -1290,23 +1321,23 @@ async function runOnce({ seed, slow, leave, steps }: Sequence, trace: boolean): 
     done()
   }
 
-  const outside = (which: Note[], replace?: boolean) =>
-    write([...new Set(which)].map((note) => () => writeTo(note, replace)))
-  const writeTo = (note: Note, replace?: boolean) => {
+  const outside = (which: Note[], replace?: boolean, shorter?: boolean) =>
+    write([...new Set(which)].map((note) => () => writeTo(note, replace, shorter)))
+  const writeTo = (note: Note, replace?: boolean, shorter?: boolean) => {
     wentThrough()
     const name = [...note.names].find((name) => existsSync(fileOf(name)))
     if (!name || note.deleted || unheard(fileOf(name))) return
-    const was = readFileSync(fileOf(name), "utf8")
+    const was = textIn(fileOf(name))
     if (note.theirs === null) note.clash = plain(was) !== plain(note.text)
     else note.earlier.push(note.theirs)
     const mark = word()
     note.words.add(mark)
-    note.theirs = `${was}${mark} `
+    note.theirs = shorter ? textOf(mark) : `${was}${mark} `
     canHave(note, note.theirs)
     // A name the vault does not list, as sync programs use.
     const file = fileOf(name)
     const target = replace ? `${dirname(file)}/.sync-${name}.tmp` : file
-    writeFileSync(target, note.theirs)
+    writeAs(note, target, note.theirs)
     if (replace) renameSync(target, file)
   }
 
@@ -1321,10 +1352,15 @@ async function runOnce({ seed, slow, leave, steps }: Sequence, trace: boolean): 
         if (!existsSync(file) || unheard(file)) return
         there = true
         unnamable.add(note)
-        const text = readFileSync(file, "utf8")
+        const text = textIn(file)
         note.removed = { name: note.name, typed: plain(text) !== plain(note.text), showing }
-        if (rename) renameSync(file, fileOf(add(newName(), text).name))
-        else rmSync(file)
+        if (rename) {
+          const renamed = add(newName(), text)
+          renamed.windows = note.windows
+          renameSync(file, fileOf(renamed.name))
+        } else rmSync(file)
+        // One that nib makes anew has its own.
+        note.windows = false
       },
     ])
     return there
@@ -1840,11 +1876,10 @@ async function runOnce({ seed, slow, leave, steps }: Sequence, trace: boolean): 
         return
       }
       case "outside":
-        return outside(step.notes.flatMap((nth) => pick(nth) ?? []), step.replace)
+        return outside(step.notes.flatMap((nth) => pick(nth) ?? []), step.replace, step.shorter)
       case "outsideNew": {
-        const text = `${word()} `
-        const { name } = add(newName(), text)
-        return write([() => writeFileSync(fileOf(name), text)])
+        const text = textOf(word())
+        return write([() => writeNote(text)])
       }
       case "outsideRemove": {
         const { title } = await screen()
@@ -1910,7 +1945,7 @@ async function runOnce({ seed, slow, leave, steps }: Sequence, trace: boolean): 
       throw new Unanswered(`${step}: no answer to ${unanswered}, and then: ${then}`, { cause: err })
     }
     if (err instanceof Failure) return `${step}: ${err.message}`
-    throw new Error(`${step} of ${JSON.stringify({ seed, slow, leave, steps })}`, { cause: err })
+    throw new Error(`${step} of ${JSON.stringify({ seed, slow, leave, windows, steps })}`, { cause: err })
   } finally {
     // Closed with what it has under way, which is no part of the next.
     await page.close()

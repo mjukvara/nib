@@ -189,6 +189,9 @@ is replaced where it stands, keeping the cursor; a note holding text that has
 not been saved yet is left alone and asks which side to keep, as it always
 has.
 
+A note with Windows line endings keeps them when nib saves it. One with both
+kinds gets the kind it has more of. New notes, copies included, get plain ones.
+
 A note is saved on its own half a second after typing stops. `Mod-R` or
 `F5` reloads once that save is written, and asks about a clash first if
 there is one. A name being typed in the title is given to the note first. The

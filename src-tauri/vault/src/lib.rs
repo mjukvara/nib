@@ -3,6 +3,7 @@
 //! Knows nothing about Tauri or about HTTP: the same operations sit behind
 //! the dev server and behind the desktop app, and this is where they live.
 
+use std::borrow::Cow;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, HashSet};
 use std::ffi::OsStr;
@@ -231,11 +232,16 @@ impl Vault {
         Ok(())
     }
 
-    /// A note's text.
+    /// A note's text, with every line break as `\n`, the one kind the editor
+    /// counts in and gives back. `write` puts Windows' own back.
     ///
     /// One that is not there is `NotFound`, which is how a note to be made is
     /// opened, or `Unlisted` or `Unlinkable` when none can be made by its name.
     pub fn read(&self, relative: &str) -> Result<String> {
+        Ok(with_newlines(self.read_as_is(relative)?))
+    }
+
+    fn read_as_is(&self, relative: &str) -> Result<String> {
         let path = self.resolve(relative)?;
         match fs::read_to_string(&path) {
             Ok(text) => Ok(text),
@@ -251,20 +257,21 @@ impl Vault {
     /// What the note looked like when it was last written to, as an opaque
     /// token. `None` when there is no such note.
     ///
-    /// The modification time, the length and a hash of the text. Only the
+    /// The modification time, the length and a hash of the file. Only the
     /// last two decide whether a note changed (see `same_text`): the time is
     /// there to be shown, since on a phone's FUSE `/sdcard` it can settle
     /// after the write that set it, and a time that moved on its own is not
     /// a change anyone made.
     pub fn stamp(&self, relative: &str) -> Result<Option<String>> {
+        Ok(self.on_disk(relative)?.map(|there| there.stamp()))
+    }
+
+    fn on_disk(&self, relative: &str) -> Result<Option<OnDisk>> {
         let path = self.resolve(relative)?;
-        let modified = match modified_millis(&path) {
-            Ok(modified) => modified,
-            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(err) => return Err(Error::Io(err)),
-        };
-        match fs::read(&path) {
-            Ok(bytes) => Ok(Some(stamp_of(modified, &bytes))),
+        let read = modified_millis(&path)
+            .and_then(|modified| Ok(OnDisk { modified, bytes: fs::read(&path)? }));
+        match read {
+            Ok(there) => Ok(Some(there)),
             Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(None),
             Err(err) => Err(Error::Io(err)),
         }
@@ -275,9 +282,9 @@ impl Vault {
     pub fn read_stamped(&self, relative: &str) -> Result<(String, String)> {
         let path = self.resolve(relative)?;
         let modified = modified_millis(&path).unwrap_or(0);
-        let text = self.read(relative)?;
+        let text = self.read_as_is(relative)?;
         let stamp = stamp_of(modified, text.as_bytes());
-        Ok((text, stamp))
+        Ok((with_newlines(text), stamp))
     }
 
     /// Write a note, refusing if it changed since `expected` was taken.
@@ -292,20 +299,30 @@ impl Vault {
         text: &str,
         expected: Option<&str>,
     ) -> Result<String> {
-        let current = self.stamp(relative)?;
-        if !same_text(current.as_deref(), expected) {
+        let there = self.on_disk(relative)?;
+        if !same_text(there.as_ref().map(OnDisk::stamp).as_deref(), expected) {
             return Err(Error::Conflict(relative.to_string()));
         }
         // One already there is saved whatever it is called.
-        if current.is_none() {
+        if there.is_none() {
             check_listed(relative)?;
             self.check_linkable(relative, None)?;
         }
-        self.write(relative, text)
+        self.write_over(there, relative, text)
     }
 
     /// Write a note whatever state it is in.
     pub fn write(&self, relative: &str, text: &str) -> Result<String> {
+        self.write_over(self.on_disk(relative)?, relative, text)
+    }
+
+    /// Write a note with the line breaks of the one `there`, so that a change
+    /// to one line of a note from Windows is not one to every line.
+    fn write_over(&self, there: Option<OnDisk>, relative: &str, text: &str) -> Result<String> {
+        let text = match there {
+            Some(there) if there.has_windows_breaks() => Cow::Owned(text.replace('\n', "\r\n")),
+            _ => Cow::Borrowed(text),
+        };
         let path = self.resolve(relative)?;
         // A note in a folder that does not exist yet is how a folder gets made.
         if let Some(parent) = path.parent() {
@@ -1064,6 +1081,36 @@ fn modified_millis(path: &Path) -> io::Result<u128> {
         .unwrap_or(0))
 }
 
+/// A note's file as it was read.
+struct OnDisk {
+    modified: u128,
+    bytes: Vec<u8>,
+}
+
+impl OnDisk {
+    fn stamp(&self) -> String {
+        stamp_of(self.modified, &self.bytes)
+    }
+
+    /// Whether most of its line breaks are `\r\n`. A file with both kinds gets
+    /// the one it has more of, which changes the fewest lines.
+    fn has_windows_breaks(&self) -> bool {
+        let breaks = self.bytes.iter().filter(|&&byte| byte == b'\n').count();
+        let windows = self.bytes.windows(2).filter(|pair| pair == b"\r\n").count();
+        windows * 2 > breaks
+    }
+}
+
+/// `text` with `\r\n`, and a `\r` alone, as `\n`: all that the editor takes
+/// for a line break.
+fn with_newlines(text: String) -> String {
+    if text.contains('\r') {
+        text.replace("\r\n", "\n").replace('\r', "\n")
+    } else {
+        text
+    }
+}
+
 /// `<modified>-<length>-<hash>`. The hash need not be stable across builds:
 /// stamps live only as long as the window that holds them.
 fn stamp_of(modified: u128, text: &[u8]) -> String {
@@ -1571,6 +1618,41 @@ mod tests {
         assert_eq!(Some(stamp.clone()), f.vault.stamp("a.md").unwrap());
         f.vault.write_if_unchanged("a.md", "mine", Some(&stamp)).unwrap();
         assert!(matches!(f.vault.read_stamped("absent.md"), Err(Error::NotFound(_))));
+    }
+
+    #[test]
+    fn a_note_keeps_its_windows_line_breaks() {
+        let f = Fixture::new("windows-breaks");
+        let file = f.vault.root().join("a.md");
+        let raw = || fs::read_to_string(&file).unwrap();
+        fs::write(&file, "one\r\ntwo\r\n").unwrap();
+
+        let (text, stamp) = f.vault.read_stamped("a.md").unwrap();
+        assert_eq!(text, "one\ntwo\n");
+        let stamp = f.vault.write_if_unchanged("a.md", "one\ntwo\nthree\n", Some(&stamp)).unwrap();
+        assert_eq!(raw(), "one\r\ntwo\r\nthree\r\n");
+        // The stamp is of the file, not of the text as it was handed over.
+        f.vault.write_if_unchanged("a.md", "one\n", Some(&stamp)).unwrap();
+        assert_eq!(raw(), "one\r\n");
+        f.vault.write("a.md", "whatever\nis there\n").unwrap();
+        assert_eq!(raw(), "whatever\r\nis there\r\n");
+    }
+
+    #[test]
+    fn a_note_with_both_kinds_of_line_break_gets_the_one_it_has_more_of() {
+        let f = Fixture::new("mixed-breaks");
+        let file = f.vault.root().join("a.md");
+        for (before, after) in [
+            ("a\r\nb\r\nc\n", "x\r\ny\r\n"),
+            ("a\r\nb\nc\n", "x\ny\n"),
+            ("a\rb", "x\ny\n"),
+            ("no break", "x\ny\n"),
+        ] {
+            fs::write(&file, before).unwrap();
+            assert!(!f.vault.read("a.md").unwrap().contains('\r'));
+            f.vault.write("a.md", "x\ny\n").unwrap();
+            assert_eq!(fs::read_to_string(&file).unwrap(), after, "over {before:?}");
+        }
     }
 
     #[test]
