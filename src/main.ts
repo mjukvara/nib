@@ -1909,6 +1909,9 @@ async function pasteImage(image: PastedImage) {
   try {
     await changing(async () => {
       const bytes = await image.bytes
+      // Android gives an empty file for an image it can no longer read, such as
+      // one since deleted by the app it was copied in.
+      if (!bytes.size) throw new Error("there is nothing in what was copied")
       // In turn with saves and moves, so that it goes beside the note where that is by then.
       await saves.change(async () => {
         const folder = folderOf(now())
@@ -2667,8 +2670,11 @@ async function main() {
   holdText()
   clickPlacesCursor(view, page)
   pasteOnlyWhereClicked()
-  // Not on a phone yet, where it has not been tried.
-  if (!android) onImagePaste(view.contentDOM, { paste: (image) => void pasteImage(image), refocus: () => view.focus() })
+  onImagePaste(view.contentDOM, {
+    hasSilentImages: !android,
+    paste: (image) => void pasteImage(image),
+    refocus: () => view.focus(),
+  })
   // After it: the press that ends a scroll refuses its paste once that has reset.
   autoscrollFromMargins(page)
   keepScrollInSync()

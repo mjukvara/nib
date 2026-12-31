@@ -766,6 +766,75 @@ export const movedByTouch = async (page: Page, check: Check, name: string, folde
   check(!moved && offered.includes("Move to…"), label, moved || `offered: ${offered}`)
 }
 
+/** The size of the picture `pastedImageIsSaved` pastes, which no other in a note has. */
+const PASTED_SIDE = 7
+
+/**
+ * An image pasted into the note showing is saved beside it, linked, and drawn
+ * from its file; one with nothing in it leaves no link. `saved` waits for the
+ * file of that name beside the note, and says how many bytes it has.
+ *
+ * The paste is the page's own, as Chromium makes one of a screenshot, since
+ * Waydroid answers every app that reads the clipboard with the text on the
+ * host's. So this does not show that Android makes such an event.
+ */
+export const pastedImageIsSaved = async (
+  page: Page,
+  check: Check,
+  saved: (name: string) => Promise<number>,
+  where: string,
+) => {
+  /** Pastes a square of `side`, or a file with nothing in it, and says how many bytes that was. */
+  const paste = (side: number) =>
+    page.evaluate(async (side) => {
+      const canvas = document.createElement("canvas")
+      canvas.width = canvas.height = side
+      const png = side ? await new Promise<Blob>((done) => canvas.toBlob((blob) => done(blob!), "image/png")) : new Blob()
+      const data = new DataTransfer()
+      data.items.add(new File([png], "image.png", { type: "image/png" }))
+      document
+        .querySelector(".cm-content")!
+        .dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }))
+      return png.size
+    }, side)
+  const links = async () => [...(await noteText(page)).matchAll(/!\[\]\(([\d-]+\.png)\)/g)].map(([, name]) => name!)
+
+  await page.locator(".cm-content").click()
+  await page.keyboard.press("Control+End")
+  await page.keyboard.press("Enter")
+  // On Android CodeMirror acts on Enter a frame later, which would be after the paste.
+  await frames(page, COMPOSED)
+  const bytes = await paste(PASTED_SIDE)
+  // Drawn only once the cursor is on another line.
+  const [name = ""] = await links()
+  await page.keyboard.press("Enter")
+  const drawn = await page
+    .waitForFunction(
+      (side) => [...document.querySelectorAll<HTMLImageElement>(".cm-md-image")].some((img) => img.naturalWidth === side),
+      PASTED_SIDE,
+      { timeout: SAVE_LIMIT },
+    )
+    .then(() => true, () => false)
+  const size = name ? await saved(name) : 0
+  check(
+    drawn && size === bytes,
+    `${where}, a pasted image is saved beside the note and drawn`,
+    `${name || "no link"}: ${size} of ${bytes} bytes, ${drawn ? "drawn" : "not drawn"}`,
+  )
+
+  await frames(page, COMPOSED)
+  const before = await noteText(page)
+  await paste(0)
+  const said = page.locator("#status", { hasText: "the image was not saved: " })
+  const refused = await said.waitFor({ timeout: SAVE_LIMIT }).then(() => true, () => false)
+  const after = await noteText(page)
+  check(
+    refused && after === before,
+    `${where}, one with nothing in it leaves no link, and the status line says so`,
+    JSON.stringify([await page.locator("#status").textContent(), after]),
+  )
+}
+
 /**
  * A note made in the palette is opened to be written, so the cursor goes into
  * it and the keyboard comes up. `name` is not in the vault, and no note in it

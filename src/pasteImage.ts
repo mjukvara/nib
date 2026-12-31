@@ -41,12 +41,19 @@ export const imageMarkdown = (url: string) => `![](${/[\s()]/.test(url) ? `<${ur
  * image into an editable element by itself. So when a paste has nothing the
  * editor could use, it is let through into one out of sight, and what lands
  * there is read back. The content policy allows `blob:` images for this.
+ * Not on Android, where the event had the file for each image tried, and the
+ * keyboard would go and come back with the focus: `hasSilentImages` says which
+ * it is.
  *
  * To be called after `pasteOnlyWhereClicked`, whose refusals come first.
  */
 export function onImagePaste(
   content: HTMLElement,
-  { paste, refocus }: { paste: (image: PastedImage) => void; refocus: () => void },
+  { hasSilentImages, paste, refocus }: {
+    hasSilentImages: boolean
+    paste: (image: PastedImage) => void
+    refocus: () => void
+  },
 ) {
   window.addEventListener(
     "paste",
@@ -66,7 +73,7 @@ export function onImagePaste(
 
       // Only a real paste goes on to put something in the element, and a middle
       // click pastes what is selected, which is never an image.
-      if (!event.isTrusted || byMiddleClick()) return
+      if (!hasSilentImages || !event.isTrusted || byMiddleClick()) return
       event.stopImmediatePropagation()
       const catcher = document.createElement("div")
       catcher.contentEditable = "true"

@@ -48,6 +48,7 @@ import {
   newInChosenFolder,
   pageStill,
   pickedInPaletteIsRead,
+  pastedImageIsSaved,
   panelsCloseByTouch,
   panelsCloseOnBack,
   SAVE_LIMIT,
@@ -641,6 +642,15 @@ const notesComeAlong = async () => {
   adb("shell", "am", "start", "-W", "-n", ACTIVITY)
   check(await arrives(REFUSED_FILE, "written while refused"), "and a start with the access brings them too", REFUSED_FILE)
 }
+/** Waits for a pasted image to be on /sdcard, in the folder the checks make notes in, and says how large it is. */
+const pastedBytes = async (name: string) => {
+  const path = `/sdcard/nib/notes/Daily/${name}`
+  testNotes.add(path)
+  const size = () =>
+    Number(Bun.spawnSync([ADB, "-s", DEVICE, "shell", "stat", "-c", "%s", path], { timeout: 20_000 }).stdout.toString()) || 0
+  await waitFor(path, SAVE_LIMIT / 1000, () => size() > 0).catch(() => {})
+  return size()
+}
 /** Whether Android's own keyboard is up. */
 const keyboardShown = () => /mInputShown=true/.test(adb("shell", "dumpsys", "input_method"))
 /**
@@ -1068,6 +1078,8 @@ try {
         await madeInPaletteIsWritten(again.page, check, MADE, "in the app")
         // The note the palette made is at the root; Daily is there already.
         await newInChosenFolder(again.page, check, PLACED, "Daily", "in the app")
+        // Into the note just made in Daily.
+        await pastedImageIsSaved(again.page, check, pastedBytes, "in the app")
         // The palette's note, at the root, into the folder made above.
         await movedByTouch(again.page, check, MADE, "Daily", "in the app")
       }

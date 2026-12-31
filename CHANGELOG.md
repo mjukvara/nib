@@ -18,6 +18,8 @@ two releases is under both.
   the date and time, such as `2026-12-31-155305.png`, and drawn once the cursor leaves its
   line. On Linux, an image copied in a web browser can come as its address alone, and is
   then linked to there and not saved.
+- An image can be pasted into a note on the phone too, with *Paste* in the menu of a long
+  press. It is saved beside the note as a PNG.
 
 ### Fixes
 

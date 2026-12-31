@@ -4,7 +4,7 @@
  * home screen's shortcuts and tapped tags. The checks `check:android` runs in
  * the app too are in `test/phone.ts`.
  */
-import { existsSync, mkdirSync, unlinkSync, writeFileSync } from "node:fs"
+import { existsSync, mkdirSync, statSync, unlinkSync, writeFileSync } from "node:fs"
 import {
   composedKeyBar,
   composedLinkLists,
@@ -19,6 +19,7 @@ import {
   movedByTouch,
   newFromTreeIsWritten,
   newInChosenFolder,
+  pastedImageIsSaved,
   pathBarAwayOnScroll,
   pickedInPaletteIsRead,
   panelsCloseByTouch,
@@ -1306,6 +1307,14 @@ try {
   check(
     existsSync(`${dailyDir}/${NEW_TWO}.md`) && !existsSync(readFiles[3]),
     "and the note is on disk in that folder, and no longer at the root",
+  )
+
+  // As `check:android` pastes one in the app too, into the note made in Daily.
+  await pastedImageIsSaved(
+    app,
+    check,
+    async (name) => statSync(`${dailyDir}/${name}`, { throwIfNoEntry: false })?.size ?? 0,
+    "on a phone",
   )
 
   // As `check:android` opens it in the app too.
