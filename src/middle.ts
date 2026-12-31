@@ -26,6 +26,11 @@ const EDITABLE = '.cm-editor, input, textarea, [contenteditable]:not([contentedi
 // leave every later paste refused, so the next press or a lost focus ends
 // it too.
 let refusing = false
+// The same span, for any middle click.
+let clicking = false
+
+/** Whether a paste now comes of a middle click, and so brings the primary selection. */
+export const byMiddleClick = () => clicking
 
 /** Refuse the paste of the middle click being pressed, which is taken for something else. */
 export function refuseThisPaste() {
@@ -37,7 +42,8 @@ export function pasteOnlyWhereClicked() {
     "mousedown",
     (event) => {
       refusing = false
-      if (event.button !== MIDDLE) return
+      clicking = event.button === MIDDLE
+      if (!clicking) return
       if (event.target instanceof Element && event.target.closest(EDITABLE)) return
       // Also stops the engine's own autoscroll, where there is one;
       // `autoscroll.ts` has nib's.
@@ -49,13 +55,13 @@ export function pasteOnlyWhereClicked() {
   window.addEventListener(
     "mouseup",
     (event) => {
-      if (event.button !== MIDDLE || !refusing) return
+      if (event.button !== MIDDLE) return
       // The paste after a release comes in this same task, after `auxclick`.
-      setTimeout(() => (refusing = false))
+      setTimeout(() => (refusing = clicking = false))
     },
     true,
   )
-  window.addEventListener("blur", () => (refusing = false))
+  window.addEventListener("blur", () => (refusing = clicking = false))
   window.addEventListener(
     "paste",
     (event) => {

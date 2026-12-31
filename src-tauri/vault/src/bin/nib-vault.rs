@@ -24,6 +24,7 @@
 //! search <query> <limit>         [{"path":"...","line":1,"text":"..."}]
 //! links <note>...                {"links":{...},"tags":{...}}
 //! image <path>                   {"type":"image/png","data":"<base64>"}
+//! add-image <path> <base64>      null
 //! ```
 //!
 //! The answer is `{"ok":<value>}`, or `{"error":"<kind>","message":"..."}`
@@ -116,6 +117,10 @@ fn run(vault: &Vault, fields: &[String]) -> Option<nib_vault::Result<String>> {
         ["image", path] => vault
             .image(path)
             .map(|(bytes, kind)| format!("{{\"type\":{},\"data\":\"{}\"}}", string(kind), base64(&bytes))),
+        ["add-image", path, data] => {
+            let bytes = nib_vault::from_base64(data)?;
+            vault.add_image(path, &bytes).map(|()| "null".into())
+        }
         _ => return None,
     })
 }

@@ -74,6 +74,14 @@ from the folder of the note it is written in, as an image's path does, or from
 the top of the vault with a leading `/`. Moving or renaming either note leaves
 such a link as it was.
 
+An image pasted into a note is saved as a file beside it, named by the date and
+time, such as `2026-12-31-155305.png`, and the note gets the `![](…)` that shows
+it. Where what was copied has text too, as a spreadsheet's cells do, the text is
+pasted. On Linux, an image copied in a web browser can come as its address alone:
+the note then links to it on the web, and the status line says so. Undoing the
+paste, or deleting or moving the note, leaves the file where it is. On the phone,
+images cannot be pasted yet.
+
 The `[[links]]` to a note that is renamed or moved follow it. They name it by its
 title, or by its path when another note has the same title.
 

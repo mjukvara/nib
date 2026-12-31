@@ -72,6 +72,7 @@ import { tagSyntax, taggedWith } from "./tags"
 import { OpenNotes } from "./openNotes"
 import { mountOverview, PREVIEW_CHARS } from "./overview"
 import { mountTabs, openTabs, pinnedTabs, showTabs, tabDeleted, tabRenamed } from "./tabs"
+import { imageMarkdown, imageName, onImagePaste, type PastedImage } from "./pasteImage"
 import { mountPath, pathMargin, showModified, showPath } from "./path"
 import { cycleHeading, toggleList, toggleTask } from "./prefix"
 import { keyBarMargin, keyBarSpace, mountKeyBar, showHistory, showKeyBar } from "./keybar"
@@ -97,6 +98,7 @@ import {
   Conflict,
   currentVault,
   desktop,
+  addImage,
   imageUrl,
   loadNote,
   openExternal,
@@ -1879,6 +1881,63 @@ async function duplicateNote(path: string) {
 }
 
 /**
+ * Put a pasted image in the note showing: the link to it at once, as anything
+ * pasted, and the image in a file beside the note.
+ *
+ * Not the other way round, as a slow disk would then have the link land wherever
+ * the cursor had got to, or in no note at all once another is open. A link whose
+ * image could not be saved is taken out again, or said to be left when another
+ * note is open by then.
+ */
+async function pasteImage(image: PastedImage) {
+  const note = openNotes.loaded
+  if (note === null || held) return
+  const insert = (text: string) =>
+    view.dispatch(view.state.replaceSelection(text), { userEvent: "input.paste", scrollIntoView: true })
+  if ("address" in image) {
+    insert(imageMarkdown(image.address))
+    status("the image is linked to where it is on the web, not saved")
+    return
+  }
+
+  const root = vaultRoot
+  const name = imageName(new Date(), image.extension)
+  const link = imageMarkdown(name)
+  insert(link)
+  // From here on, as its turn can come long after a rename that was under way.
+  const now = vault.follow(note)
+  try {
+    await changing(async () => {
+      const bytes = await image.bytes
+      // In turn with saves and moves, so that it goes beside the note where that is by then.
+      await saves.change(async () => {
+        const folder = folderOf(now())
+        const path = folder ? `${folder}/${name}` : name
+        await addImage(path, bytes)
+        // Drawn before its file was there, it stays broken until asked for again,
+        // and WebKit does not ask again for the address that just failed unless
+        // it was taken away in between.
+        const url = imageUrl(path)
+        for (const drawn of document.querySelectorAll<HTMLImageElement>(".cm-md-image")) {
+          if (drawn.getAttribute("src") !== url) continue
+          drawn.removeAttribute("src")
+          drawn.src = url
+        }
+      })
+    })
+  } catch (err) {
+    if (vaultRoot !== root) return
+    const at = openNotes.loaded === now() ? view.state.doc.toString().indexOf(link) : -1
+    if (at !== -1) view.dispatch({ changes: { from: at, to: at + link.length } })
+    // After the save of that, which would be said over it.
+    await saves.flush()
+    const text = await startOf(now(), Infinity).catch(() => null)
+    const left = text?.includes(link) ? `the image linked to in ${now()}` : "the image"
+    if (vaultRoot === root) status(`${left} was not saved: ${err instanceof Error ? err.message : err}`, "error")
+  }
+}
+
+/**
  * Renaming happens in the title field, which is the only place a note's
  * name is edited. A note that is not open has to be opened to reach it.
  */
@@ -2608,6 +2667,8 @@ async function main() {
   holdText()
   clickPlacesCursor(view, page)
   pasteOnlyWhereClicked()
+  // Not on a phone yet, where it has not been tried.
+  if (!android) onImagePaste(view.contentDOM, { paste: (image) => void pasteImage(image), refocus: () => view.focus() })
   // After it: the press that ends a scroll refuses its paste once that has reset.
   autoscrollFromMargins(page)
   keepScrollInSync()

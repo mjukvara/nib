@@ -134,6 +134,34 @@ impl Vault {
         }
     }
 
+    /// Put a new image in the vault, for a note to show.
+    ///
+    /// Only by a name `image` would read back, and never over a file that is
+    /// there: the name is taken first, in one step, and then given its bytes.
+    pub fn add_image(&self, relative: &str, bytes: &[u8]) -> Result<()> {
+        let path = self.inside(relative)?;
+        let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        if image_type(extension).is_none() {
+            return Err(Error::Rejected(relative.to_string()));
+        }
+        check_listed(relative)?;
+        if let Some(parent) = path.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        match fs::File::create_new(&path) {
+            Ok(_) => {}
+            Err(err) if err.kind() == io::ErrorKind::AlreadyExists => {
+                return Err(Error::Exists(relative.to_string()));
+            }
+            Err(err) => return Err(Error::Io(err)),
+        }
+        if let Err(err) = replace_atomically(&path, bytes) {
+            let _ = fs::remove_file(&path);
+            return Err(Error::Io(err));
+        }
+        Ok(())
+    }
+
     /// Resolve a folder inside the vault.
     ///
     /// Like `resolve` without the extension, and the vault's own root is
@@ -706,6 +734,38 @@ pub fn image_type(extension: &str) -> Option<&'static str> {
     })
 }
 
+/// The bytes that standard, padded base64 stands for, or None when it is not
+/// that. How the page hands over an image, as its calls carry only text.
+pub fn from_base64(text: &str) -> Option<Vec<u8>> {
+    let text = text.as_bytes();
+    if text.len() % 4 != 0 {
+        return None;
+    }
+    let padding = text.iter().rev().take_while(|&&c| c == b'=').count();
+    if padding > 2 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(text.len() / 4 * 3);
+    let (mut held, mut bits) = (0u32, 0);
+    for &c in &text[..text.len() - padding] {
+        let value = match c {
+            b'A'..=b'Z' => c - b'A',
+            b'a'..=b'z' => c - b'a' + 26,
+            b'0'..=b'9' => c - b'0' + 52,
+            b'+' => 62,
+            b'/' => 63,
+            _ => return None,
+        };
+        held = held << 6 | u32::from(value);
+        bits += 6;
+        if bits >= 8 {
+            bits -= 8;
+            out.push((held >> bits) as u8);
+        }
+    }
+    Some(out)
+}
+
 /// Walk the vault from its root into `found`.
 ///
 /// A folder that is a symlink is walked into, as a folder of the vault,
@@ -1184,6 +1244,35 @@ mod tests {
         assert!(matches!(f.vault.image("pics/gone.jpg"), Err(Error::NotFound(_))));
         for bad in ["pics/notes.txt", "note.md", "../escape.png", "pics/../../escape.png", "/etc/x.png", ""] {
             assert!(matches!(f.vault.image(bad), Err(Error::Rejected(_))), "should have refused {bad:?}");
+        }
+    }
+
+    #[test]
+    fn an_image_is_added_beside_the_notes_and_replaces_nothing() {
+        let f = Fixture::new("add-image");
+        f.vault.add_image("trip/a.png", b"\x89PNG").unwrap();
+        assert_eq!(f.vault.image("trip/a.png").unwrap(), (b"\x89PNG".to_vec(), "image/png"));
+
+        assert!(matches!(f.vault.add_image("trip/a.png", b"other"), Err(Error::Exists(_))));
+        assert_eq!(fs::read(f.vault.root().join("trip/a.png")).unwrap(), b"\x89PNG");
+        // Nothing is left beside it, such as the file a save writes first.
+        assert_eq!(fs::read_dir(f.vault.root().join("trip")).unwrap().count(), 1);
+
+        for bad in ["note.md", "run.sh", "../out.png", "/tmp/out.png", ""] {
+            assert!(matches!(f.vault.add_image(bad, b"x"), Err(Error::Rejected(_))), "should have refused {bad:?}");
+        }
+        assert!(matches!(f.vault.add_image(".git/a.png", b"x"), Err(Error::Unlisted(_))));
+    }
+
+    #[test]
+    fn base64_is_read_back_as_the_bytes_it_was_made_of() {
+        for (text, bytes) in
+            [("", &b""[..]), ("Zg==", b"f"), ("Zm8=", b"fo"), ("Zm9v", b"foo"), ("iVBOR/8=", b"\x89PNG\xff")]
+        {
+            assert_eq!(from_base64(text).as_deref(), Some(bytes), "{text}");
+        }
+        for bad in ["Zg", "Zg=", "Z===", "Zm9v\n", "Zm-v", "Z=9v"] {
+            assert_eq!(from_base64(bad), None, "{bad}");
         }
     }
 

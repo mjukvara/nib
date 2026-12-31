@@ -4260,4 +4260,167 @@ try {
   }
 }
 
+// Pasting an image saves it beside the note and writes the link that shows it.
+{
+  const FOLDER = "Pasted here"
+  const NOTE = `${FOLDER}/Pictures`
+  mkdirSync(`${VAULT}/${FOLDER}`)
+  writeFileSync(`${VAULT}/${NOTE}.md`, "before\n\nafter\n")
+  writeFileSync(`${VAULT}/${FOLDER}/Other.md`, "another\n")
+  const context = await browser.newContext({ permissions: ["clipboard-read", "clipboard-write"] })
+  const app = await context.newPage()
+  const waits = waitsOn(app)
+  const images = () => readdirSync(`${VAULT}/${FOLDER}`).filter((name) => !name.endsWith(".md") && !name.startsWith("."))
+  const text = (): Promise<string> => app.evaluate(() => (window as any).__view.state.doc.toString())
+  const cursorAt = (at: number) =>
+    app.evaluate((at) => {
+      const view = (window as any).__view
+      view.focus()
+      view.dispatch({ selection: { anchor: at } })
+    }, at)
+  /** A dot of a PNG, pasted as Chromium has a screenshot, with text beside it if given, or several of it. */
+  const pasteFile = (text = "", copies = 1) =>
+    app.evaluate(async ([text, copies]) => {
+      const canvas = document.createElement("canvas")
+      canvas.width = canvas.height = 8
+      const png = await new Promise<Blob>((resolve) => canvas.toBlob((blob) => resolve(blob!)))
+      const data = new DataTransfer()
+      for (let i = 0; i < copies; i++) data.items.add(new File([png], "image.png", { type: "image/png" }))
+      if (text) data.setData("text/plain", text)
+      const content = (window as any).__view.contentDOM
+      content.dispatchEvent(new ClipboardEvent("paste", { clipboardData: data, bubbles: true, cancelable: true }))
+      return [...new Uint8Array(await png.arrayBuffer())]
+    }, [text, copies] as const)
+  let release = () => {}
+  const held = new Promise<void>((resolve) => (release = resolve))
+  const slow = async (route: Route) => {
+    if (route.request().method() === "PUT") await held
+    await route.continue()
+  }
+  const refuse = (route: Route) =>
+    route.request().method() === "PUT" ? route.fulfill({ status: 500, body: "disk full" }) : route.continue()
+  const API = "**/api/image?*"
+  try {
+    await app.goto(`${APP_URL}#${encodeURIComponent(`${NOTE}.md`)}`)
+    await waits.until(async () => (await text()).startsWith("before"))
+
+    await app.route(API, slow)
+    await cursorAt("before\n".length)
+    const bytes = await pasteFile()
+    const link = (await text()).split("\n")[1]!
+    check(/^!\[\]\(\d{4}-\d\d-\d\d-\d{6}\.png\)$/.test(link), "a pasted image is linked by the date and time", link)
+    const name = link.slice(4, -1)
+    // Typed on, and drawn, while its file is still being written.
+    await app.keyboard.press("ArrowDown")
+    await app.keyboard.press("Home")
+    await app.keyboard.type("on ")
+    const broken = await waits.until(() =>
+      app.evaluate(() => {
+        const img = document.querySelector<HTMLImageElement>(".cm-md-image")
+        return !!img?.complete && img.naturalWidth === 0
+      }),
+    )
+    release()
+    const drawn = await waits.until(() =>
+      app.evaluate(() => document.querySelector<HTMLImageElement>(".cm-md-image")?.naturalWidth === 8),
+    )
+    check(broken && drawn, "and is drawn once its file is there", JSON.stringify({ broken, drawn }))
+    check(
+      images().join() === name && readFileSync(`${VAULT}/${FOLDER}/${name}`).equals(Buffer.from(bytes)),
+      "in a file beside the note, as it was copied",
+      images().join(),
+    )
+    check(
+      await diskHolds(`${VAULT}/${NOTE}.md`, `before\n${link}\non after\n`),
+      "with the link and what was typed meanwhile in the note",
+      await text(),
+    )
+    await app.unroute(API, slow)
+
+    await cursorAt(0)
+    await pasteFile("cells ")
+    check(
+      (await text()).startsWith("cells before") && images().length === 1,
+      "where there is text too, the text is pasted",
+      (await text()).slice(0, 40),
+    )
+
+    await app.route(API, refuse)
+    const was = await text()
+    await cursorAt(0)
+    await pasteFile()
+    const said = await waits.until(() =>
+      app.evaluate(() => document.querySelector("#status")!.textContent!.includes("the image was not saved: ")),
+    )
+    check(
+      said && (await text()) === was && images().length === 1,
+      "an image that cannot be saved leaves no link, and the status line says why",
+      `${await app.locator("#status").textContent()}; ${(await text()).slice(0, 60)}`,
+    )
+    await app.unroute(API, refuse)
+
+    // WebKitGTK tells the page nothing of the image it is about to paste.
+    // Chromium does so of one that comes as HTML, which takes the same way.
+    await app.evaluate(async () => {
+      const canvas = document.createElement("canvas")
+      canvas.width = canvas.height = 9
+      const html = new Blob([`<img src="${canvas.toDataURL()}">`], { type: "text/html" })
+      await navigator.clipboard.write([new ClipboardItem({ "text/html": html })])
+    })
+    await cursorAt(0)
+    await app.keyboard.press("Control+v")
+    const second = await waits.until(async () => images().length === 2)
+    await app.keyboard.type("!")
+    check(
+      second && /^!\[\]\([\d-]+\.png\)!cells/.test(await text()),
+      "an image only the browser itself can paste is saved too, and the note keeps the keyboard",
+      `${(await text()).slice(0, 60)}; ${images().join()}`,
+    )
+
+    await cursorAt(0)
+    await pasteFile("", 2)
+    const both = await waits.until(async () => images().length === 4)
+    const links = [...(await text()).split("!cells")[0]!.matchAll(/!\[\]\(([\d-]+\.png)\)/g)].map(([, name]) => name!)
+    check(
+      both && links.length === 3 && new Set(links).size === 3 && links.every((name) => images().includes(name)),
+      "several images pasted at once are each saved and linked",
+      `${links.join()}; ${images().join()}`,
+    )
+
+    // Not saved, but only known once another note is open.
+    let fail = () => {}
+    const failing = new Promise<void>((resolve) => (fail = resolve))
+    const refuseLate = async (route: Route) => {
+      if (route.request().method() === "PUT") await failing
+      await refuse(route)
+    }
+    await app.route(API, refuseLate)
+    try {
+      await cursorAt(0)
+      await pasteFile()
+      await app.evaluate((hash) => (location.hash = hash), encodeURIComponent(`${FOLDER}/Other.md`))
+      await waits.until(async () => (await text()).startsWith("another"))
+      fail()
+      const named = await waits.until(() =>
+        app.evaluate(
+          (note) => document.querySelector("#status")!.textContent!.includes(`the image linked to in ${note} was not saved: `),
+          `${NOTE}.md`,
+        ),
+      )
+      check(
+        named && (await text()) === "another\n",
+        "and one that fails with another note open names the note its link is left in",
+        `${await app.locator("#status").textContent()}; ${(await text()).slice(0, 60)}`,
+      )
+    } finally {
+      fail()
+      await app.unroute(API, refuseLate)
+    }
+  } finally {
+    release()
+    await context.close()
+    rmSync(`${VAULT}/${FOLDER}`, { recursive: true, force: true })
+  }
+}
+
 await finish()

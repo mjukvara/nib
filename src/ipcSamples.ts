@@ -51,6 +51,11 @@ export const samples = {
         "throws": "changed on disk since it was opened: new.md"
       }
     ],
+    "add_image": [
+      { "args": { "path": "folder/a.png", "data": "iVBORw==" }, "returns": null },
+      { "args": { "path": "a.png", "data": "not base64" }, "throws": "the image did not arrive whole" },
+      { "args": { "path": "a.sh", "data": "iVBORw==" }, "throws": "not a note in this vault: a.sh" }
+    ],
     "rename_note": [{ "args": { "from": "note.md", "to": "new.md" }, "returns": null }],
     "rename_folder": [{ "args": { "from": "folder", "to": "new" }, "returns": null }],
     "delete_note": [{ "args": { "path": "note.md" }, "returns": null }],

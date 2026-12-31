@@ -14,6 +14,11 @@ two releases is under both.
 
 ## 2026-12-31
 
+- An image can be pasted into a note on the desktop. It is saved beside the note, named by
+  the date and time, such as `2026-12-31-155305.png`, and drawn once the cursor leaves its
+  line. On Linux, an image copied in a web browser can come as its address alone, and is
+  then linked to there and not saved.
+
 ### Fixes
 
 - A markdown link such as `[x](Pantry.md)` opens the note beside the one it is in, as

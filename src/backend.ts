@@ -71,6 +71,7 @@ export interface Commands {
   list_index(): Index
   read_note(args: { path: string }): Note
   write_note(args: { path: string; text: string; expected: string | null; check: boolean }): string
+  add_image(args: { path: string; data: string }): void
   rename_note(args: { from: string; to: string }): void
   rename_folder(args: { from: string; to: string }): void
   delete_note(args: { path: string }): void
@@ -208,6 +209,27 @@ export async function saveNote(
     if (res.status === 409) throw new Conflict(path)
     if (!res.ok) throw new Error(`save ${path}: ${res.status} ${await res.text()}`)
     return res.headers.get("X-Stamp") || ""
+  })
+}
+
+/** Save an image as a new file. Rejects if `path` is taken, rather than replacing it. */
+export async function addImage(path: string, image: Blob): Promise<void> {
+  if (desktop) return invoke("add_image", { path, data: await base64Of(image) })
+
+  await timed("add_image", async () => {
+    const res = await fetch(`/api/image?path=${encodeURIComponent(path)}`, { method: "PUT", body: image })
+    if (!res.ok) throw new Error(await res.text())
+  })
+}
+
+/** Read by the browser rather than letter by letter here, which a large screenshot would be felt in. */
+function base64Of(blob: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    // After the comma of `data:image/png;base64,`.
+    reader.onload = () => resolve((reader.result as string).replace(/^[^,]*,?/, ""))
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(blob)
   })
 }
 

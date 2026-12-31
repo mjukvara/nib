@@ -37,6 +37,11 @@ function dayOf(when: Date): string {
   return `${when.getFullYear()}-${pad(when.getMonth() + 1)}-${pad(when.getDate())}`
 }
 
+/** `YYYY-MM-DD-HHMMSS` on the local clock, for the name of a file that needs no more than when it was made. */
+export function dayAndSecond(when: Date): string {
+  return `${dayOf(when)}-${pad(when.getHours())}${pad(when.getMinutes())}${pad(when.getSeconds())}`
+}
+
 /**
  * `YYYY-MM-DD HH:MM` on the local clock, for writing down when something
  * happened: the day as the daily note names it, so the two read alike and

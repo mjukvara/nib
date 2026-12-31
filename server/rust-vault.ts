@@ -103,11 +103,13 @@ function helper(root: string) {
   }
 }
 
-async function body(req: IncomingMessage): Promise<string> {
+async function bytes(req: IncomingMessage): Promise<Buffer> {
   const chunks: Buffer[] = []
   for await (const chunk of req) chunks.push(chunk as Buffer)
-  return Buffer.concat(chunks).toString("utf8")
+  return Buffer.concat(chunks)
 }
+
+const body = async (req: IncomingMessage): Promise<string> => (await bytes(req)).toString("utf8")
 
 /** Answer a failure with its status and its message. */
 function failed(res: ServerResponse, err: unknown, json = false) {
@@ -221,6 +223,12 @@ export function rustRoutes(server: ViteDevServer, root: string) {
   server.middlewares.use("/api/image", async (req, res) => {
     const path = new URL(req.url ?? "/", "http://localhost").searchParams.get("path") ?? ""
     try {
+      if (req.method === "PUT") {
+        await vault.call("add-image", path, (await bytes(req)).toString("base64"))
+        res.statusCode = 204
+        res.end()
+        return
+      }
       const image = await vault.call<{ type: string; data: string }>("image", path)
       res.setHeader("Content-Type", image.type)
       res.setHeader("Cache-Control", "no-cache")
