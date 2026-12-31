@@ -27,6 +27,8 @@ two releases is under both.
 - Tab and Shift-Tab in a list indented with tabs, as Obsidian and others write them,
   move an item one level and keep the tabs. Tab left the item at its level, with a mix
   of tabs and spaces before it, and Shift-Tab could take it out two levels.
+- Moving an item of a bullet list in or out leaves the numbers of a numbered list right
+  below it as they are. They were counted on from the bullets, so "1." could become "3.".
 
 ## 2026-12-30
 

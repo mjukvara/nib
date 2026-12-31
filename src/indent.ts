@@ -121,16 +121,36 @@ function listBlock(state: EditorState, at: number): { first: number; last: numbe
 }
 
 /**
+ * What sets one list's items apart from another's at the same level, as far as
+ * numbering goes: the `.` or `)` after a number, and nothing for a bullet.
+ */
+const delimiterOf = (item: RegExpExecArray): string | undefined => item[4]
+
+/** Whether `item`, on line `at`, would go on a list above it if it started at `column`. */
+function continuesList(state: EditorState, at: number, item: RegExpExecArray, column: number): boolean {
+  for (let number = at - 1; number >= 1; number--) {
+    const line = state.doc.line(number)
+    if (!isListLine(line)) return false
+    const above = LIST_ITEM.exec(line.text)
+    if (!above) continue
+    const indent = columnAfter(above[1])
+    if (indent <= column) return indent === column && delimiterOf(above) === delimiterOf(item)
+  }
+  return false
+}
+
+/**
  * Renumber the ordered items in a block.
  *
- * The first item at each level keeps its number, since a list is allowed to
+ * The first item of each list keeps its number, since a list is allowed to
  * start at something other than one and that is the number a renderer uses.
- * Everything after it follows on from there.
+ * Everything after it follows on from there. As in markdown, another kind of
+ * marker at the same level starts another list.
  */
 function renumber(state: EditorState, at: number): ChangeSpec[] {
   const { first, last } = listBlock(state, at)
   const changes: ChangeSpec[] = []
-  const levels: { indent: number; last: number }[] = []
+  const levels: { indent: number; delimiter: string | undefined; last: number }[] = []
 
   for (let number = first; number <= last; number++) {
     const line = state.doc.line(number)
@@ -141,18 +161,20 @@ function renumber(state: EditorState, at: number): ChangeSpec[] {
     while (levels.length && indent < levels[levels.length - 1]!.indent) levels.pop()
 
     const top = levels[levels.length - 1]
-    const ordered = item[3] !== undefined
+    const delimiter = delimiterOf(item)
+    const ordered = delimiter !== undefined
     const value = ordered ? Number(item[3]) : 0
 
-    if (!top || indent > top.indent) {
-      levels.push({ indent, last: value })
-      continue // first at this level: its number is the list's start
+    if (!top || indent > top.indent || delimiter !== top.delimiter) {
+      if (top?.indent === indent) levels.pop()
+      levels.push({ indent, delimiter, last: value })
+      continue // first of its list: its number is the list's start
     }
 
     top.last += 1
     if (!ordered || value === top.last) continue
     const from = line.from + item[1].length
-    changes.push({ from, to: from + item[2]!.length, insert: `${top.last}${item[4]}` })
+    changes.push({ from, to: from + item[2]!.length, insert: `${top.last}${delimiter}` })
   }
 
   return changes
@@ -246,12 +268,14 @@ function reindent(view: EditorView, forward: boolean): boolean {
       const target = (forward ? indentTarget(state, line) : outdentTarget(state, line))!
       const tabs = space ? space.includes("\t") : (listTabs ??= listUsesTabs(state, number))
 
-      // An ordered item that becomes the first of a new nested list starts
-      // that list, so it starts at one rather than carrying its old number in.
-      const above = number > 1 ? state.doc.line(number - 1) : null
-      const startsNested =
-        forward && item[3] !== undefined && (!above || columnAfter(leadingSpace(above.text)) < target)
-      const marker = startsNested ? `1${item[4]}` : item[2]!
+      // An ordered item that becomes the first of a list starts it at one
+      // rather than carrying its old number in. Moved out, one that was the
+      // first of its list already keeps the number that list starts at.
+      const startsList =
+        item[3] !== undefined &&
+        !continuesList(state, number, item, target) &&
+        (forward || continuesList(state, number, item, current))
+      const marker = startsList ? `1${item[4]}` : item[2]!
 
       const insert = indentTo(target, tabs) + marker + item[5]
       if (insert !== item[0]) {

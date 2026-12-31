@@ -165,6 +165,28 @@ test("a plain line indented with tabs moves a level at a time and keeps them", (
   expect(tab("<\tx\n\ty>").doc).toBe("\t\tx\n\t\ty")
 })
 
+test("a numbered list next to a bullet list keeps its numbers", () => {
+  expect(tab("- a\n- b|\n- c\n1. x\n2. y").doc).toBe("- a\n    - b|\n- c\n1. x\n2. y")
+  expect(shiftTab("- a\n    - b|\n5. x\n6. y").doc).toBe("- a\n- b|\n5. x\n6. y")
+  // Also one level down, and with a bullet that parts two numbered lists.
+  expect(tab("- p\n    - a\n    - b|\n    1. x\n    2. y").doc).toBe("- p\n    - a\n        - b|\n    1. x\n    2. y")
+  expect(shiftTab("1. a\n    - b|\n2. c\n3. d").doc).toBe("1. a\n- b|\n2. c\n3. d")
+  expect(enter("1. a\n    - |\n2. c").doc).toBe("1. a\n- |\n2. c")
+})
+
+test("numbers with a dot and numbers with a parenthesis are two lists", () => {
+  expect(tab("1. a\n2. b|\n3. c\n1) x\n2) y").doc).toBe("1. a\n    1. b|\n2. c\n1) x\n2) y")
+})
+
+test("a numbered item moved next to bullets starts a list at one", () => {
+  expect(tab("- a\n    - x\n1. b\n2. c|").doc).toBe("- a\n    - x\n1. b\n    1. c|")
+  expect(tab("- a\n    - x\n5. b|").doc).toBe("- a\n    - x\n    1. b|")
+  expect(shiftTab("- p\n    1. a\n    2. b|").doc).toBe("- p\n    1. a\n1. b|")
+  expect(shiftTab("- p\n<    1. a\n    2. b>").doc).toBe("- p\n1. a\n2. b")
+  // Moved out from its first item on, a list keeps the number it starts at.
+  expect(shiftTab("- p\n<    5. a\n    6. b>").doc).toBe("- p\n5. a\n6. b")
+})
+
 test("every Tab is taken, even with nothing to do", () => {
   const atMargin = shiftTab("x|")
   expect(atMargin.handled).toBe(true)
