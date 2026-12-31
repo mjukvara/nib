@@ -3,6 +3,7 @@ import type { EditorState } from "@codemirror/state"
 import { EditorView, WidgetType } from "@codemirror/view"
 import type { SyntaxNode } from "@lezer/common"
 import { grewLate } from "./inSight"
+import { isLinkTarget } from "./linkTarget"
 
 /**
  * Wrap a widget so its spacing can be padding.
@@ -88,6 +89,7 @@ const CELL_TAG: Record<string, string> = {
   Strikethrough: "del",
   Link: "cell-link",
   WikiLink: "cell-link",
+  URL: "cell-link",
 }
 
 /** Syntax that is dropped when a cell is drawn. */
@@ -98,9 +100,13 @@ const CELL_MARKS = new Set([
   "LinkMark",
   "WikiLinkMark",
   "WikiLinkTarget",
-  "URL",
   "LinkTitle",
 ])
+
+/** Whether `node` is left out of a drawn cell. An address is, unless it is the text. */
+function hiddenInCell(node: SyntaxNode): boolean {
+  return node.name === "URL" ? isLinkTarget(node) : CELL_MARKS.has(node.name)
+}
 
 function collectSpans(
   state: EditorState,
@@ -116,7 +122,7 @@ function collectSpans(
   let pos = node.from
   for (let child = node.firstChild; child; child = child.nextSibling) {
     push(pos, child.from)
-    if (!CELL_MARKS.has(child.name)) {
+    if (!hiddenInCell(child)) {
       const tag = CELL_TAG[child.name]
       collectSpans(state, child, origin, tag ? [...tags, tag] : tags, out)
     }

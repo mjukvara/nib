@@ -11,6 +11,7 @@ import type { SyntaxNodeRef } from "@lezer/common"
 import { blockPreview, blockRendered } from "./blocks"
 import { CheckboxWidget, toggleTaskOnClick } from "./checkbox"
 import { imageSource } from "./image"
+import { isLinkTarget, linkTarget } from "./linkTarget"
 import { enterBlockOnArrow } from "./motion"
 import { notesOf, resolveTarget, wikiTarget } from "./notes"
 import { touchesSelection } from "./reveal"
@@ -112,9 +113,9 @@ export function buildPreview(
         if (name === "Image") {
           if (touchesSelection(state, node.from, node.to)) return false
           const marks = node.node.getChildren("LinkMark")
-          const url = node.node.getChild("URL")
+          const url = linkTarget(node.node)
           // `![` and `]` bracket the alt text, which is not a node of its own.
-          if (!url || marks.length < 2) return false
+          if (!url) return false
           atomic.push(
             Decoration.replace({
               widget: new ImageWidget(
@@ -212,16 +213,14 @@ export function buildPreview(
 
         if (!MARKS.has(name)) return
 
-        const parent = node.node.parent
-        if ((name === "URL" || name === "LinkTitle") && parent?.name !== "Link") {
-          // Outside a `[…](…)` a URL is an autolink: it is the visible text
-          // rather than syntax to hide, and it should look like the link it
-          // already behaves as.
-          if (name === "URL") {
-            deco.push(Decoration.mark({ class: "cm-md-link" }).range(node.from, node.to))
-          }
+        if (name === "URL" && !isLinkTarget(node.node)) {
+          // Anywhere but in the `(…)` of a link a URL is an autolink: it is
+          // the visible text rather than syntax to hide, and it should look
+          // like the link it already behaves as.
+          deco.push(Decoration.mark({ class: "cm-md-link" }).range(node.from, node.to))
           return
         }
+        if (name === "LinkTitle" && node.node.parent?.name !== "Link") return
 
         const scope = revealScope(node, state)
         if (touchesSelection(state, scope.from, scope.to)) return

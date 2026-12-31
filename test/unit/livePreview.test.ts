@@ -146,6 +146,15 @@ test("a link shows its text, and an autolink its URL", () => {
   expect(hidden(bare.atomic)).toEqual(["<", ">"])
 })
 
+test("a link whose text is an address shows that address", () => {
+  const link = preview("See [https://x.org](https://y.org) here.")
+  expect(hidden(link.atomic)).toEqual(["[", "]", "(", "https://y.org", ")"])
+
+  const [image] = preview("Look: ![https://x.org](cat.png) there.").atomic
+  expect((image.widget as ImageWidget).url).toBe("/files/cat.png")
+  expect((image.widget as ImageWidget).alt).toBe("https://x.org")
+})
+
 test("a wiki link is marked missing until the note index has its note", () => {
   const doc = "Go to [[Plan]] and [[Other|there]]."
   expect(classed(preview(doc).all, "mark")).toEqual([

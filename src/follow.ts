@@ -3,6 +3,7 @@ import { Facet, type EditorState, type Extension } from "@codemirror/state"
 import { EditorView, keymap } from "@codemirror/view"
 import type { SyntaxNode } from "@lezer/common"
 import { resolveTarget, notesOf, targetPath, wikiTarget } from "./notes"
+import { linkTarget } from "./linkTarget"
 import { refuseThisPaste } from "./middle"
 import { parseFor } from "./parse"
 import { touchesSelection } from "./reveal"
@@ -48,17 +49,25 @@ const LINK_NODES = new Set(["Tag", "WikiLink", "Link", "Autolink", "URL"])
 /** What every one of them is written with: a bracket, a tag's `#`, or an address's `://`, `www.` or `@`. */
 const LINK_WRITTEN = /[[<#@]|:\/\/|www\./i
 
+/** The `[text](target)` that an address in its text belongs to, which leads elsewhere. */
+function linkAround(address: SyntaxNode): SyntaxNode | null {
+  if (address.name !== "URL" && address.name !== "Autolink") return null
+  let node = address.parent
+  while (node && !(node.name === "Link" && linkTarget(node))) node = node.parent
+  return node
+}
+
 function linkAt(state: EditorState, pos: number): SyntaxNode | null {
   for (const side of [1, -1] as const) {
     let node: SyntaxNode | null = syntaxTree(state).resolveInner(pos, side)
     while (node && !LINK_NODES.has(node.name)) node = node.parent
-    if (node) return node
+    if (node) return linkAround(node) ?? node
   }
   return null
 }
 
 function urlOf(state: EditorState, link: SyntaxNode): string {
-  const url = link.name === "URL" ? link : link.getChild("URL")
+  const url = link.name === "URL" ? link : (linkTarget(link) ?? link.getChild("URL"))
   const text = url ? state.doc.sliceString(url.from, url.to).trim() : ""
   // GFM autolinks a bare `www.`, which is not a scheme the browser accepts.
   return /^www\./i.test(text) ? `https://${text}` : text

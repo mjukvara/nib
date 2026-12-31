@@ -39,6 +39,10 @@ two releases is under both.
   not, now always puts the cursor in that cell.
 - A table written without a `|` at the ends of its lines has its columns aligned as its
   row of dashes says.
+- An address in a table, such as `https://example.org`, is shown, as a link. The cell
+  looked empty until the cursor was in the table.
+- A link whose text is an address, such as `[https://a.org](https://b.org)`, shows that
+  text and opens the address it leads to. It was not shown at all.
 
 ## 2026-12-30
 

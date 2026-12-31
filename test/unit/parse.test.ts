@@ -91,6 +91,17 @@ test("a markdown link to a note counts from the folder of the note it is in", ()
     expect(runUnparsed(modEnter, `see [th|is](${url})`)).toMatchObject({ handled: true, opened: [opened] })
 })
 
+test("a link whose text has an address in it opens where it leads", () => {
+  for (const end of [
+    "[https://exam|ple.com](https://nib.example)",
+    "[see https://example.com th|ere](https://nib.example)",
+    "[**https://exam|ple.com**](https://nib.example)",
+    "[<https://exam|ple.com>](https://nib.example)",
+    "[![a cat](https://exam|ple.com/cat.png)](https://nib.example)",
+  ])
+    expect(runUnparsed(modEnter, end)).toMatchObject({ handled: true, opened: ["https://nib.example"] })
+})
+
 test("a markdown link to no note, or to a file outside the vault, opens nothing", () => {
   for (const url of ["#shelf", "dot.png", "file:///etc/notes.md", "//example.com/notes.md"])
     expect(runUnparsed(modEnter, `see [th|is](${url})`)).toMatchObject({ handled: false, opened: [] })
