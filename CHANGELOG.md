@@ -24,6 +24,9 @@ two releases is under both.
   or folder, and the status line says why. Renaming a note to one broke every link to it.
 - A link to a note with brackets at the end of its name, such as `[[a [b]]]`, leads to
   that note. It was read as one to "a [b".
+- Tab and Shift-Tab in a list indented with tabs, as Obsidian and others write them,
+  move an item one level and keep the tabs. Tab left the item at its level, with a mix
+  of tabs and spaces before it, and Shift-Tab could take it out two levels.
 
 ## 2026-12-30
 

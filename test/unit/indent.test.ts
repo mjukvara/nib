@@ -130,6 +130,41 @@ test("Shift-Tab takes away the indent of a plain line", () => {
   expect(shiftTab("a\n  |  x").doc).toBe("a\n|x")
 })
 
+test("Tab and Shift-Tab in a list indented with tabs go by its levels and keep the tabs", () => {
+  expect(tab("- p\n\t- a\n\t- b|").doc).toBe("- p\n\t- a\n\t\t- b|")
+  expect(shiftTab("- p\n\t- a\n\t\t- b|").doc).toBe("- p\n\t- a\n\t- b|")
+  expect(shiftTab("- p\n\t- a\n\t- b|").doc).toBe("- p\n\t- a\n- b|")
+  // With no indent of its own, an item takes after the lines around it, across blank ones too.
+  expect(tab("- p\n\t- a\n- b|").doc).toBe("- p\n\t- a\n\t- b|")
+  expect(tab("- a\n- b|\n\n- c\n\t- d").doc).toBe("- a\n\t- b|\n\n- c\n\t- d")
+  expect(tab("- p\n\t- a\n<- b\n- c>").doc).toBe("- p\n\t- a\n\t- b\n\t- c")
+  // The tabs of another list say nothing about this one.
+  expect(tab("- p\n\t- a\n\ntext\n\n- b\n- c|").doc).toBe("- p\n\t- a\n\ntext\n\n- b\n    - c|")
+  // Nor when one selection takes in both.
+  expect(tab("<- p\n\t- a\n- b\n\ntext\n\n- c\n- d>").doc).toBe(
+    "\t- p\n\t\t- a\n\t- b\n\n\ttext\n\n    - c\n    - d",
+  )
+})
+
+test("tabs and spaces that reach the same column are the same level", () => {
+  expect(tab("- p\n\t- a\n    - b|").doc).toBe("- p\n\t- a\n        - b|")
+  expect(shiftTab("- p\n    - a\n\t\t- b|").doc).toBe("- p\n    - a\n\t- b|")
+  expect(tab("1. p\n\t1. a\n    2. b\n2. c|").doc).toBe("1. p\n\t1. a\n    2. b\n    3. c|")
+  // A tab after the marker reaches the next stop too.
+  expect(tab("100.\ta\n101.\tb|").doc).toBe("100.\ta\n        1.\tb|")
+})
+
+test("a numbered list indented with tabs is numbered again by its levels", () => {
+  expect(tab("1. a\n\t1. b\n\t2. c|\n\t3. d").doc).toBe("1. a\n\t1. b\n\t\t1. c|\n\t2. d")
+  expect(tab("100. a\n\t- x\n101. b|").doc).toBe("100. a\n\t- x\n\t 1. b|")
+})
+
+test("a plain line indented with tabs moves a level at a time and keeps them", () => {
+  expect(shiftTab("\t\tx|y").doc).toBe("\tx|y")
+  expect(shiftTab("\t|\tx").doc).toBe("\t|x")
+  expect(tab("<\tx\n\ty>").doc).toBe("\t\tx\n\t\ty")
+})
+
 test("every Tab is taken, even with nothing to do", () => {
   const atMargin = shiftTab("x|")
   expect(atMargin.handled).toBe(true)
@@ -161,6 +196,11 @@ test("Enter on an empty item at the top level ends the list", () => {
 test("Enter on an empty nested item steps out a level and numbers it there", () => {
   expect(enter("1. one\n    1. two\n    2. |\n2. three").doc).toBe("1. one\n    1. two\n2. |\n3. three")
   expect(enter("- a\n    - |").doc).toBe("- a\n- |")
+})
+
+test("Enter on an empty item nested with tabs steps out one level", () => {
+  expect(enter("- p\n\t- a\n\t\t- |").doc).toBe("- p\n\t- a\n\t- |")
+  expect(enter("1. p\n\t1. a\n\t2. |\n2. b").doc).toBe("1. p\n\t1. a\n2. |\n3. b")
 })
 
 test("Enter on an empty second checklist item ends the list", () => {

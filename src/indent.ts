@@ -1,6 +1,6 @@
 import { deleteMarkupBackward, insertNewlineContinueMarkupCommand } from "@codemirror/lang-markdown"
 import { forceParsing, syntaxTree } from "@codemirror/language"
-import { ChangeSet, type ChangeSpec, type EditorState, type Line, type Transaction } from "@codemirror/state"
+import { ChangeSet, type ChangeSpec, countColumn, type EditorState, type Line, type Transaction } from "@codemirror/state"
 import { EditorView } from "@codemirror/view"
 import { parsedTo } from "./parse"
 
@@ -34,22 +34,56 @@ const EMPTY_ITEM = /^([ \t]*)([-*+]|(\d+)([.)]))([ \t]*)$/
  */
 const LIST_INDENT = 4
 
-const leadingSpace = (text: string) => /^[ \t]*/.exec(text)![0].length
+/** Where markdown puts tab stops, whatever width the editor draws a tab at. */
+const TAB_STOP = 4
+
+const leadingSpace = (text: string) => /^[ \t]*/.exec(text)![0]
+
+/** The column `text` ends at when it starts a line. Levels of a list are told apart by column, not by characters. */
+const columnAfter = (text: string) => countColumn(text, TAB_STOP)
+
+/** Whitespace that reaches `column`, with as many tabs as fit if `tabs`. */
+function indentTo(column: number, tabs: boolean): string {
+  const tabCount = tabs ? Math.floor(column / TAB_STOP) : 0
+  return "\t".repeat(tabCount) + " ".repeat(column - tabCount * TAB_STOP)
+}
+
+/** Whether a line belongs to a list as far as its text tells: an item, or text indented under one. */
+const isListLine = (line: Line) => LIST_ITEM.test(line.text) || (!!line.text.trim() && !!leadingSpace(line.text))
+
+/**
+ * Whether the list around line `at` is indented with tabs.
+ *
+ * The nearest indented line says, first upwards and then downwards, across
+ * blank lines. A list with nothing indented yet gets spaces.
+ */
+function listUsesTabs(state: EditorState, at: number): boolean {
+  for (const step of [-1, 1]) {
+    for (let number = at; number >= 1 && number <= state.doc.lines; number += step) {
+      const line = state.doc.line(number)
+      if (!line.text.trim()) continue
+      const space = leadingSpace(line.text)
+      if (space) return space.includes("\t")
+      if (number !== at && !isListLine(line)) break
+    }
+  }
+  return false
+}
 
 /** The column this list item should start at once indented, or null if it is not one. */
 function indentTarget(state: EditorState, line: Line): number | null {
   const match = LIST_ITEM.exec(line.text)
   if (!match) return null
-  const indent = match[1].length
+  const indent = columnAfter(match[1])
 
   for (let number = line.number - 1; number >= 1; number--) {
     const above = state.doc.line(number)
     if (!above.text.trim()) continue
     const item = LIST_ITEM.exec(above.text)
     if (!item) break
-    const aboveIndent = item[1].length
+    const aboveIndent = columnAfter(item[1])
     if (aboveIndent < indent) break
-    if (aboveIndent === indent) return Math.max(aboveIndent + LIST_INDENT, item[0].length)
+    if (aboveIndent === indent) return Math.max(aboveIndent + LIST_INDENT, columnAfter(item[0]))
   }
 
   // Nothing to nest under -- the first item of its list. Indent anyway
@@ -61,7 +95,7 @@ function indentTarget(state: EditorState, line: Line): number | null {
 function outdentTarget(state: EditorState, line: Line): number | null {
   const match = LIST_ITEM.exec(line.text) ?? EMPTY_ITEM.exec(line.text)
   if (!match) return null
-  const indent = match[1].length
+  const indent = columnAfter(match[1])
   if (indent === 0) return 0
 
   for (let number = line.number - 1; number >= 1; number--) {
@@ -69,7 +103,8 @@ function outdentTarget(state: EditorState, line: Line): number | null {
     if (!above.text.trim()) continue
     const item = LIST_ITEM.exec(above.text)
     if (!item) break
-    if (item[1].length < indent) return item[1].length
+    const aboveIndent = columnAfter(item[1])
+    if (aboveIndent < indent) return aboveIndent
   }
   return Math.max(0, indent - LIST_INDENT)
 }
@@ -78,11 +113,10 @@ function outdentTarget(state: EditorState, line: Line): number | null {
 
 /** The run of list lines around `at`, which is as far as renumbering reaches. */
 function listBlock(state: EditorState, at: number): { first: number; last: number } {
-  const isPart = (line: Line) => LIST_ITEM.test(line.text) || (!!line.text.trim() && leadingSpace(line.text) > 0)
   let first = at
-  while (first > 1 && isPart(state.doc.line(first - 1))) first--
+  while (first > 1 && isListLine(state.doc.line(first - 1))) first--
   let last = at
-  while (last < state.doc.lines && isPart(state.doc.line(last + 1))) last++
+  while (last < state.doc.lines && isListLine(state.doc.line(last + 1))) last++
   return { first, last }
 }
 
@@ -103,7 +137,7 @@ function renumber(state: EditorState, at: number): ChangeSpec[] {
     const item = LIST_ITEM.exec(line.text)
     if (!item) continue
 
-    const indent = item[1].length
+    const indent = columnAfter(item[1])
     while (levels.length && indent < levels[levels.length - 1]!.indent) levels.pop()
 
     const top = levels[levels.length - 1]
@@ -166,6 +200,9 @@ function reindent(view: EditorView, forward: boolean): boolean {
     const first = state.doc.lineAt(range.from).number
     let last = state.doc.lineAt(range.to).number
     if (selecting && last > first && state.doc.line(last).from === range.to) last--
+    // Looked up once for each list in the block, as it takes going through the
+    // list. A line with an indent of its own keeps to that.
+    let listTabs: boolean | null = null
 
     for (let number = first; number <= last; number++) {
       const line = state.doc.line(number)
@@ -176,7 +213,8 @@ function reindent(view: EditorView, forward: boolean): boolean {
       if (!item && selecting && !line.text.trim()) continue
 
       touched = number
-      const current = leadingSpace(line.text)
+      const space = leadingSpace(line.text)
+      const current = columnAfter(space)
 
       if (!item) {
         // Nothing selected: an indent typed at the cursor, wherever in the
@@ -190,27 +228,32 @@ function reindent(view: EditorView, forward: boolean): boolean {
         // Backwards there is nothing at the cursor to take away again, so it
         // is the line's own indent that goes.
         const target = forward ? current + LIST_INDENT : Math.max(0, current - LIST_INDENT)
+        const tabs = space ? space.includes("\t") : (listTabs ??= listUsesTabs(state, number))
+        // Text at the margin ends a list, and the next one may be indented differently.
+        if (!space) listTabs = null
         if (target !== current) {
-          changes.push({ from: line.from, to: line.from + current, insert: " ".repeat(target) })
+          const insert = indentTo(target, tabs)
+          changes.push({ from: line.from, to: line.from + space.length, insert })
           // The cursor keeps its place in the text, so it moves by as much as
           // the indent did -- and never back past the indent it now sits
           // behind, which is where outdenting from inside the whitespace
           // would otherwise put it.
-          if (lone) caret = Math.max(line.from + target, range.head + target - current)
+          if (lone) caret = Math.max(line.from + insert.length, range.head + insert.length - space.length)
         }
         continue
       }
 
       const target = (forward ? indentTarget(state, line) : outdentTarget(state, line))!
+      const tabs = space ? space.includes("\t") : (listTabs ??= listUsesTabs(state, number))
 
       // An ordered item that becomes the first of a new nested list starts
       // that list, so it starts at one rather than carrying its old number in.
       const above = number > 1 ? state.doc.line(number - 1) : null
       const startsNested =
-        forward && item[3] !== undefined && (!above || leadingSpace(above.text) < target)
+        forward && item[3] !== undefined && (!above || columnAfter(leadingSpace(above.text)) < target)
       const marker = startsNested ? `1${item[4]}` : item[2]!
 
-      const insert = " ".repeat(target) + marker + item[5]
+      const insert = indentTo(target, tabs) + marker + item[5]
       if (insert !== item[0]) {
         changes.push({ from: line.from, to: line.from + item[0].length, insert })
       }
@@ -251,7 +294,7 @@ function newlineOutdent(view: EditorView): boolean {
 
   const target = outdentTarget(state, line) ?? 0
   const marker = item[3] !== undefined ? `1${item[4]}` : item[2]!
-  const insert = " ".repeat(target) + marker + " "
+  const insert = indentTo(target, item[1].includes("\t")) + marker + " "
   dispatchWithNumbering(
     view,
     [{ from: line.from, to: line.to, insert }],
