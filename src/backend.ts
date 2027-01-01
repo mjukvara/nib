@@ -71,6 +71,7 @@ export interface Commands {
   list_index(): Index
   read_note(args: { path: string }): Note
   write_note(args: { path: string; text: string; expected: string | null; check: boolean }): string
+  free_image_path(args: { path: string }): string
   add_image(args: { path: string; data: string }): void
   rename_note(args: { from: string; to: string }): void
   rename_folder(args: { from: string; to: string }): void
@@ -209,6 +210,17 @@ export async function saveNote(
     if (res.status === 409) throw new Conflict(path)
     if (!res.ok) throw new Error(`save ${path}: ${res.status} ${await res.text()}`)
     return res.headers.get("X-Stamp") || ""
+  })
+}
+
+/** The path to give `addImage` for an image that would be at `path`: that, or with a number when it is taken. */
+export async function freeImagePath(path: string): Promise<string> {
+  if (desktop) return invoke("free_image_path", { path })
+
+  return timed("free_image_path", async () => {
+    const res = await fetch(`/api/free-image-path?path=${encodeURIComponent(path)}`)
+    if (!res.ok) throw new Error(await res.text())
+    return res.text()
   })
 }
 

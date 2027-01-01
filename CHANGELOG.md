@@ -12,6 +12,12 @@ it brought. `release.yml` adds it on `next` once the release is published, so
 what is above the newest one is in no release yet. A day whose changes went into
 two releases is under both.
 
+## 2027-01-02
+
+- A photo or another image on the phone can be put into a note, with the new button for it
+  over the keyboard. Android's own picker opens, and the image is copied beside the note
+  under its own name, such as `IMG_20270101_120000.jpg`, with a number when that is taken.
+
 ## 2026-12-31
 
 - An image can be pasted into a note on the desktop. It is saved beside the note, named by

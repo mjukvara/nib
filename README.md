@@ -50,9 +50,9 @@ In the app, nothing else is loaded from the network.
 The same editor and the same vault run on Android. A bar on top of the
 keyboard holds the keys a phone lacks: the marks, a link, indent and
 outdent, a heading, a list item and a checkbox, a link to an address,
-the date and time, undo and redo. Open notes are tiles, as a phone's
-browser shows its tabs, and the bar along the top slides away while a
-note is scrolled down.
+an image, the date and time, undo and redo. Open notes are tiles, as a
+phone's browser shows its tabs, and the bar along the top slides away
+while a note is scrolled down.
 
 The vault is a real directory, `/sdcard/nib/notes`. nib asks once for
 all-files access to reach it, and keeps the notes in its own storage if

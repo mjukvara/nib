@@ -27,7 +27,44 @@ export function imageName(when: Date, extension: string): string {
 }
 
 /** The markdown that shows the image at `url`, which goes in `<…>` where it would otherwise end early. */
-export const imageMarkdown = (url: string) => `![](${/[\s()]/.test(url) ? `<${url}>` : url})`
+export const imageMarkdown = (url: string, text = "") => `![${text}](${/[\s()]/.test(url) ? `<${url}>` : url})`
+
+/**
+ * What a picked file is called in the vault: its own name, without what the
+ * link to it, or a file system it may be synced to, cannot hold.
+ */
+export function pickedName({ name: given, type, size }: { name: string; type: string; size: number }): string {
+  // Android's photo picker gives a photo's number for its name.
+  const number = /^(\d+)\.\w+$/.exec(given)?.[1]
+  const name = (number && window.nibAndroid?.photoName?.(Number(number), size)) || given
+  const safe = name
+    .replace(/[\x00-\x1f\x7f"*/:<>?\\|[\]#%]/g, "-")
+    // The vault lists no name that starts with a dot.
+    .replace(/^[.\s]+/, "")
+    .trim()
+  if (/[^.]\.\w+$/.test(safe)) return safe
+  const extension = EXTENSIONS[type]
+  return extension ? `${safe || "image"}.${extension}` : safe
+}
+
+/**
+ * Ask for an image with the system's own picker, or null when none is picked.
+ * To be called as a button is pressed, or the browser refuses.
+ *
+ * The page's file field rather than a command of the shell: Android hands the
+ * app a `content://` address and no path, and its WebView reads that and the
+ * file's name by itself.
+ */
+export function pickImage(): Promise<File | null> {
+  return new Promise((resolve) => {
+    const field = document.createElement("input")
+    field.type = "file"
+    field.accept = "image/*"
+    field.addEventListener("change", () => resolve(field.files?.[0] ?? null))
+    field.addEventListener("cancel", () => resolve(null))
+    field.click()
+  })
+}
 
 /**
  * Hand the images pasted into `content` to `paste`, and leave every other

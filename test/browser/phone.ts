@@ -20,6 +20,9 @@ import {
   newFromTreeIsWritten,
   newInChosenFolder,
   pastedImageIsSaved,
+  pickedImageIsSaved,
+  PICKED_SIDE,
+  squarePng,
   pathBarAwayOnScroll,
   pickedInPaletteIsRead,
   panelsCloseByTouch,
@@ -87,7 +90,7 @@ try {
   )
   check(
     (await labels("#keybar .nib-path-button")) ===
-      "Bold, Italic, Strikethrough, Code, Link to a note, Outdent, Indent, Heading, List, Checkbox, Link to an address, Date and time, Undo, Redo",
+      "Bold, Italic, Strikethrough, Code, Link to a note, Outdent, Indent, Heading, List, Checkbox, Link to an address, Insert image, Date and time, Undo, Redo",
     "and the bar for the keyboard the keys for typing",
     await labels("#keybar .nib-path-button"),
   )
@@ -970,10 +973,10 @@ try {
   // are sure to be on the screen.
   const keyButtons = await sizes("#keybar .nib-path-button")
   check(
-    keyButtons.length === 14 &&
+    keyButtons.length === 15 &&
       thumbSized(keyButtons) &&
       keyButtons.filter((box) => box.label === "Undo" || box.label === "Redo").every((box) => box.right <= 390),
-    "and so are the keyboard bar's fourteen, with undo and redo on the screen",
+    "and so are the keyboard bar's fifteen, with undo and redo on the screen",
     show(keyButtons),
   )
   for (const bar of ["#note-path", "#keybar"]) {
@@ -986,7 +989,7 @@ try {
     els.map((el) => el.getBoundingClientRect().width),
   )
   check(
-    icons.length === 13 && icons.every((w) => w >= 20),
+    icons.length === 14 && icons.every((w) => w >= 20),
     "with icons drawn larger than for a pointer",
     icons.join(", "),
   )
@@ -1315,6 +1318,30 @@ try {
     check,
     async (name) => statSync(`${dailyDir}/${name}`, { throwIfNoEntry: false })?.size ?? 0,
     "on a phone",
+  )
+
+  // As `check:android` picks one in Android's own picker.
+  const buffer = await squarePng(app, PICKED_SIDE)
+  const pickFile = (name: string, mimeType: string) => async (press: () => Promise<unknown>) => {
+    const [chooser] = await Promise.all([app.waitForEvent("filechooser"), press()])
+    await chooser.setFiles({ name, mimeType, buffer })
+  }
+  await pickedImageIsSaved(
+    app,
+    check,
+    { name: "IMG_20270101_120000.png", size: buffer.length },
+    pickFile("IMG_20270101_120000.png", "image/png"),
+    async (name) => statSync(`${dailyDir}/${name}`, { throwIfNoEntry: false })?.size ?? 0,
+    "on a phone",
+  )
+  const beforeRefused = await app.evaluate(() => (window as any).__view.state.doc.toString())
+  await pickFile("IMG_1.heic", "image/heic")(() => app.locator('#keybar [aria-label="Insert image"]').tap())
+  const refusal = app.locator("#status", { hasText: "the image was not saved: nib cannot show this kind of image" })
+  check(
+    (await refusal.waitFor({ timeout: 5000 }).then(() => true, () => false)) &&
+      (await app.evaluate(() => (window as any).__view.state.doc.toString())) === beforeRefused,
+    "a picked image of a kind nib cannot show is refused, with no link left",
+    (await app.locator("#status").textContent()) ?? "",
   )
 
   // As `check:android` opens it in the app too.

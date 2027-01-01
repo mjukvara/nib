@@ -51,10 +51,14 @@ export const samples = {
         "throws": "changed on disk since it was opened: new.md"
       }
     ],
+    "free_image_path": [
+      { "args": { "path": "folder/a.png" }, "returns": "folder/a.png" },
+      { "args": { "path": "a.heic" }, "throws": "nib cannot show this kind of image: a.heic" }
+    ],
     "add_image": [
       { "args": { "path": "folder/a.png", "data": "iVBORw==" }, "returns": null },
       { "args": { "path": "a.png", "data": "not base64" }, "throws": "the image did not arrive whole" },
-      { "args": { "path": "a.sh", "data": "iVBORw==" }, "throws": "not a note in this vault: a.sh" }
+      { "args": { "path": "a.sh", "data": "iVBORw==" }, "throws": "nib cannot show this kind of image: a.sh" }
     ],
     "rename_note": [{ "args": { "from": "note.md", "to": "new.md" }, "returns": null }],
     "rename_folder": [{ "args": { "from": "folder", "to": "new" }, "returns": null }],

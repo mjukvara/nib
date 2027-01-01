@@ -72,7 +72,7 @@ import { tagSyntax, taggedWith } from "./tags"
 import { OpenNotes } from "./openNotes"
 import { mountOverview, PREVIEW_CHARS } from "./overview"
 import { mountTabs, openTabs, pinnedTabs, showTabs, tabDeleted, tabRenamed } from "./tabs"
-import { imageMarkdown, imageName, onImagePaste, type PastedImage } from "./pasteImage"
+import { imageMarkdown, imageName, onImagePaste, pickedName, pickImage, type PastedImage } from "./pasteImage"
 import { mountPath, pathMargin, showModified, showPath } from "./path"
 import { cycleHeading, toggleList, toggleTask } from "./prefix"
 import { keyBarMargin, keyBarSpace, mountKeyBar, showHistory, showKeyBar } from "./keybar"
@@ -99,6 +99,7 @@ import {
   currentVault,
   desktop,
   addImage,
+  freeImagePath,
   imageUrl,
   loadNote,
   openExternal,
@@ -1880,38 +1881,64 @@ async function duplicateNote(path: string) {
   }
 }
 
+/** Put text at the cursor as a paste does. */
+const insertPasted = (text: string) =>
+  view.dispatch(view.state.replaceSelection(text), { userEvent: "input.paste", scrollIntoView: true })
+
+/** Put a pasted image in the note showing, named by the time. */
+async function pasteImage(image: PastedImage) {
+  const note = openNotes.loaded
+  if (note === null || held) return
+  if ("address" in image) {
+    insertPasted(imageMarkdown(image.address))
+    status("the image is linked to where it is on the web, not saved")
+    return
+  }
+  const name = imageName(new Date(), image.extension)
+  await putImage(note, name, imageMarkdown(name), image.bytes)
+}
+
+/** Ask for an image of the system's, and put a copy of it in the note showing, under its own name. */
+async function insertPickedImage() {
+  const note = openNotes.loaded
+  if (note === null || held) return
+  const root = vaultRoot
+  const now = vault.follow(note)
+  try {
+    const file = await pickImage()
+    if (!file) return
+    const picked = pickedName(file)
+    const folder = folderOf(now())
+    const free = await freeImagePath(folder ? `${folder}/${picked}` : picked)
+    // A shortcut on the home screen can open another note over the picker.
+    if (vaultRoot !== root || openNotes.loaded !== now() || held) throw new Error("its note is not showing any more")
+    const name = free.slice(free.lastIndexOf("/") + 1)
+    await putImage(now(), name, imageMarkdown(name, name), Promise.resolve(file))
+  } catch (err) {
+    status(`the image was not saved: ${err instanceof Error ? err.message : err}`, "error")
+  }
+}
+
 /**
- * Put a pasted image in the note showing: the link to it at once, as anything
- * pasted, and the image in a file beside the note.
+ * Put `link` in `note`, the one showing, at once, as anything pasted, and the
+ * image it shows in a file called `name` beside the note.
  *
  * Not the other way round, as a slow disk would then have the link land wherever
  * the cursor had got to, or in no note at all once another is open. A link whose
  * image could not be saved is taken out again, or said to be left when another
  * note is open by then.
  */
-async function pasteImage(image: PastedImage) {
-  const note = openNotes.loaded
-  if (note === null || held) return
-  const insert = (text: string) =>
-    view.dispatch(view.state.replaceSelection(text), { userEvent: "input.paste", scrollIntoView: true })
-  if ("address" in image) {
-    insert(imageMarkdown(image.address))
-    status("the image is linked to where it is on the web, not saved")
-    return
-  }
-
+async function putImage(note: string, name: string, link: string, image: Promise<Blob>) {
   const root = vaultRoot
-  const name = imageName(new Date(), image.extension)
-  const link = imageMarkdown(name)
-  insert(link)
+  insertPasted(link)
   // From here on, as its turn can come long after a rename that was under way.
   const now = vault.follow(note)
   try {
     await changing(async () => {
-      const bytes = await image.bytes
+      const bytes = await image
       // Android gives an empty file for an image it can no longer read, such as
       // one since deleted by the app it was copied in.
-      if (!bytes.size) throw new Error("there is nothing in what was copied")
+      if (!bytes.size) throw new Error("there is nothing in it")
       // In turn with saves and moves, so that it goes beside the note where that is by then.
       await saves.change(async () => {
         const folder = folderOf(now())
@@ -2843,6 +2870,7 @@ async function main() {
     onList: () => void toggleList(view),
     onTask: () => void toggleTask(view),
     onWebLink: () => void startLink(view),
+    onImage: () => void insertPickedImage(),
     onDate: () => void insertText(dateAndTime())(view),
     onUndo: () => void undo(view),
     onRedo: () => void redo(view),

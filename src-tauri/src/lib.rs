@@ -197,7 +197,13 @@ fn write_note(
     .map_err(fail)
 }
 
-/// Save an image pasted into a note, from base64, as a new file.
+/// Where a new image can go without meeting a file, as near `path` as can be.
+#[tauri::command(async)]
+fn free_image_path(path: String, notes: State<'_, Notes>) -> Result<String, String> {
+    timed("free_image_path", || vault(&notes).free_image_path(&path)).map_err(fail)
+}
+
+/// Save an image put into a note, from base64, as a new file.
 #[tauri::command(async)]
 fn add_image(path: String, data: String, notes: State<'_, Notes>) -> Result<(), String> {
     let bytes = nib_vault::from_base64(&data).ok_or("the image did not arrive whole")?;
@@ -837,6 +843,7 @@ commands![
     list_index,
     read_note,
     write_note,
+    free_image_path,
     add_image,
     rename_note,
     rename_folder,

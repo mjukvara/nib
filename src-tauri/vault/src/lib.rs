@@ -41,6 +41,8 @@ pub enum Error {
     Unlisted(String),
     /// A note or folder would be given a name that no `[[link]]` can hold.
     Unlinkable(String),
+    /// A file to be added is not of a kind that `image_type` knows.
+    NotAnImage(String),
     Io(io::Error),
 }
 
@@ -58,6 +60,7 @@ impl std::fmt::Display for Error {
             Error::Unlinkable(name) => {
                 write!(f, "a link cannot hold the |, \\ or brackets in this name: {name}")
             }
+            Error::NotAnImage(path) => write!(f, "nib cannot show this kind of image: {path}"),
             Error::Io(err) => write!(f, "{err}"),
         }
     }
@@ -134,17 +137,41 @@ impl Vault {
         }
     }
 
+    /// Where an image to be added goes, refused unless `image` would read it
+    /// back by that name.
+    fn new_image(&self, relative: &str) -> Result<PathBuf> {
+        let path = self.inside(relative)?;
+        let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+        if image_type(extension).is_none() {
+            return Err(Error::NotAnImage(relative.to_string()));
+        }
+        check_listed(relative)?;
+        Ok(path)
+    }
+
+    /// The path an image can be added at without meeting a file: `relative`,
+    /// or the first of `a 2.png`, `a 3.png` and so on that is free.
+    pub fn free_image_path(&self, relative: &str) -> Result<String> {
+        self.new_image(relative)?;
+        let (stem, extension) = relative.rsplit_once('.').expect("an image has an extension");
+        let mut free = relative.to_string();
+        for copy in 2.. {
+            // Not `exists`, which says no to a link that leads nowhere.
+            match self.root.join(&free).symlink_metadata() {
+                Ok(_) => free = format!("{stem} {copy}.{extension}"),
+                Err(err) if err.kind() == io::ErrorKind::NotFound => break,
+                Err(err) => return Err(Error::Io(err)),
+            }
+        }
+        Ok(free)
+    }
+
     /// Put a new image in the vault, for a note to show.
     ///
     /// Only by a name `image` would read back, and never over a file that is
     /// there: the name is taken first, in one step, and then given its bytes.
     pub fn add_image(&self, relative: &str, bytes: &[u8]) -> Result<()> {
-        let path = self.inside(relative)?;
-        let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
-        if image_type(extension).is_none() {
-            return Err(Error::Rejected(relative.to_string()));
-        }
-        check_listed(relative)?;
+        let path = self.new_image(relative)?;
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
@@ -1258,10 +1285,29 @@ mod tests {
         // Nothing is left beside it, such as the file a save writes first.
         assert_eq!(fs::read_dir(f.vault.root().join("trip")).unwrap().count(), 1);
 
-        for bad in ["note.md", "run.sh", "../out.png", "/tmp/out.png", ""] {
+        for bad in ["../out.png", "/tmp/out.png"] {
             assert!(matches!(f.vault.add_image(bad, b"x"), Err(Error::Rejected(_))), "should have refused {bad:?}");
         }
+        for bad in ["note.md", "run.sh", "photo.heic", ""] {
+            assert!(matches!(f.vault.add_image(bad, b"x"), Err(Error::NotAnImage(_))), "should have refused {bad:?}");
+        }
         assert!(matches!(f.vault.add_image(".git/a.png", b"x"), Err(Error::Unlisted(_))));
+    }
+
+    #[test]
+    fn an_image_whose_name_is_taken_gets_the_next_free_one() {
+        let f = Fixture::new("free-image");
+        assert_eq!(f.vault.free_image_path("trip/a.b.jpg").unwrap(), "trip/a.b.jpg");
+        for expected in ["trip/a.b.jpg", "trip/a.b 2.jpg", "trip/a.b 3.jpg"] {
+            let free = f.vault.free_image_path("trip/a.b.jpg").unwrap();
+            assert_eq!(free, expected);
+            f.vault.add_image(&free, b"x").unwrap();
+        }
+        assert_eq!(f.vault.free_image_path("a.b.jpg").unwrap(), "a.b.jpg");
+
+        assert!(matches!(f.vault.free_image_path("../a.png"), Err(Error::Rejected(_))));
+        assert!(matches!(f.vault.free_image_path("trip/a.heic"), Err(Error::NotAnImage(_))));
+        assert!(matches!(f.vault.free_image_path(".a.png"), Err(Error::Unlisted(_))));
     }
 
     #[test]

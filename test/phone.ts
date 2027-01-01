@@ -835,6 +835,79 @@ export const pastedImageIsSaved = async (
   )
 }
 
+/** A PNG, `side` pixels square, made by the page. */
+export const squarePng = async (page: Page, side: number) =>
+  Buffer.from(
+    await page.evaluate((side) => {
+      const canvas = document.createElement("canvas")
+      canvas.width = canvas.height = side
+      return canvas.toDataURL("image/png").split(",")[1]!
+    }, side),
+    "base64",
+  )
+
+/** The side of the picture picked in `pickedImageIsSaved`, which no other in a note has. */
+export const PICKED_SIDE = 11
+
+/**
+ * An image picked with the button over the keyboard is saved beside the note
+ * under its own name, whole, linked and drawn; picked again, it gets a number
+ * and the first stays. `picture` is what it is called and how many bytes it
+ * has. `pick` presses the button with what it is given, and picks the image in
+ * whatever comes up. `saved` is as for `pastedImageIsSaved`.
+ */
+export const pickedImageIsSaved = async (
+  page: Page,
+  check: Check,
+  picture: { name: string; size: number },
+  pick: (press: () => Promise<unknown>) => Promise<void>,
+  saved: (name: string) => Promise<number>,
+  where: string,
+) => {
+  const { name, size } = picture
+  const second = name.replace(/(\.\w+)$/, " 2$1")
+  const button = page.locator('#keybar [aria-label="Insert image"]')
+  const pickOne = async (link: string) => {
+    // Android's picker takes the keyboard down, and the bar with it, until the
+    // note is gone into again.
+    await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+    await page.locator(".cm-content").click()
+    await page.keyboard.press("Control+End")
+    await page.keyboard.press("Enter")
+    await frames(page, COMPOSED)
+    await button.scrollIntoViewIfNeeded()
+    await pick(() => tap(page, button))
+    await comesTo(page, `the link ${link}`, async () => (await noteText(page)).includes(link), COMPOSED)
+    // Drawn only once the cursor is on another line.
+    await page.keyboard.press("Enter")
+  }
+  const drawn = (count: number) =>
+    page
+      .waitForFunction(
+        ([side, count]) =>
+          [...document.querySelectorAll<HTMLImageElement>(".cm-md-image")].filter((img) => img.naturalWidth === side)
+            .length === count,
+        [PICKED_SIDE, count] as const,
+        { timeout: SAVE_LIMIT },
+      )
+      .then(() => true, () => false)
+
+  await pickOne(`![${name}](${name})`)
+  const first = { drawn: await drawn(1), bytes: await saved(name) }
+  check(
+    first.drawn && first.bytes === size,
+    `${where}, an image picked with the button over the keyboard is saved by its own name and drawn`,
+    `${JSON.stringify(first)} ${await page.locator("#status").textContent()}`,
+  )
+  await pickOne(`![${second}](<${second}>)`)
+  const again = { drawn: await drawn(2), bytes: await saved(second), first: await saved(name) }
+  check(
+    again.drawn && again.bytes === size && again.first === size,
+    `${where}, picked again it gets a number, and the first stays`,
+    `${JSON.stringify(again)} ${await page.locator("#status").textContent()}`,
+  )
+}
+
 /**
  * A note made in the palette is opened to be written, so the cursor goes into
  * it and the keyboard comes up. `name` is not in the vault, and no note in it

@@ -27,6 +27,7 @@ class VaultError extends Error {
       rejected: 400,
       unlisted: 400,
       unlinkable: 400,
+      "not-an-image": 400,
       "bad-request": 400,
       "not-found": 404,
       exists: 409,
@@ -217,6 +218,15 @@ export function rustRoutes(server: ViteDevServer, root: string) {
       res.end(JSON.stringify(await vault.call("index")))
     } catch (err) {
       failed(res, err, true)
+    }
+  })
+
+  server.middlewares.use("/api/free-image-path", async (req, res) => {
+    const path = new URL(req.url ?? "/", "http://localhost").searchParams.get("path") ?? ""
+    try {
+      res.end(await vault.call<string>("free-image-path", path))
+    } catch (err) {
+      failed(res, err)
     }
   })
 

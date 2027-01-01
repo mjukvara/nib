@@ -2,6 +2,7 @@ package org.dlon.nib
 
 import android.app.Activity
 import android.content.ActivityNotFoundException
+import android.content.ContentUris
 import android.content.Intent
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
@@ -10,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Environment
+import android.provider.MediaStore
 import android.provider.Settings
 import android.webkit.JavascriptInterface
 import android.webkit.WebView
@@ -23,7 +25,8 @@ import java.util.concurrent.atomic.AtomicReference
 
 /**
  * What the page asks of the app: the home-screen shortcut waiting for it,
- * a note pinned to the home screen, and how much of it the keyboard covers.
+ * a note pinned to the home screen, how much of it the keyboard covers, and
+ * what a picked photo is called.
  *
  * The page asks rather than being told, so that a shortcut which started the
  * app waits until the editor is there to act on it. Taking it clears it: the
@@ -33,6 +36,7 @@ class ShortcutBridge(
   private val waiting: AtomicReference<String?>,
   private val pins: NotePins,
   private val keyboard: KeyboardWatch,
+  private val photos: PhotoNames,
 ) {
   @JavascriptInterface
   fun takeShortcut(): String? = waiting.getAndSet(null)
@@ -45,6 +49,31 @@ class ShortcutBridge(
 
   @JavascriptInterface
   fun keyboard(): Int = keyboard.covered
+
+  @JavascriptInterface
+  fun photoName(id: Long, size: Long): String? = photos.find(id, size)
+}
+
+/**
+ * The file name of a photo that Android's photo picker gave.
+ *
+ * The picker keeps it from the app: it says `1000012345.jpg`, the photo's
+ * number among the phone's media, for `IMG_20270101_120000.jpg`. With
+ * all-files access the app can ask for the name by that number. The size has
+ * to match too, as a file can be called a number without being that photo.
+ */
+class PhotoNames(private val activity: Activity) {
+  fun find(id: Long, size: Long): String? {
+    val photo = ContentUris.withAppendedId(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id)
+    val columns = arrayOf(MediaStore.Images.Media.DISPLAY_NAME, MediaStore.Images.Media.SIZE)
+    return try {
+      activity.contentResolver.query(photo, columns, null, null, null)?.use {
+        if (it.moveToFirst() && it.getLong(1) == size) it.getString(0) else null
+      }
+    } catch (refused: SecurityException) {
+      null
+    }
+  }
 }
 
 /**
@@ -182,7 +211,7 @@ class MainActivity : TauriActivity() {
   override fun onWebViewCreate(webView: WebView) {
     page = webView
     val keyboard = KeyboardWatch(webView)
-    webView.addJavascriptInterface(ShortcutBridge(waitingShortcut, NotePins(this), keyboard), "nibAndroid")
+    webView.addJavascriptInterface(ShortcutBridge(waitingShortcut, NotePins(this), keyboard, PhotoNames(this)), "nibAndroid")
     keyboard.start()
     onBackPressedDispatcher.addCallback(this, BackToPage(this, webView))
   }

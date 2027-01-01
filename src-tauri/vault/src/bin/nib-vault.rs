@@ -25,6 +25,7 @@
 //! links <note>...                {"links":{...},"tags":{...}}
 //! image <path>                   {"type":"image/png","data":"<base64>"}
 //! add-image <path> <base64>      null
+//! free-image-path <path>         "<path>"
 //! ```
 //!
 //! The answer is `{"ok":<value>}`, or `{"error":"<kind>","message":"..."}`
@@ -121,6 +122,7 @@ fn run(vault: &Vault, fields: &[String]) -> Option<nib_vault::Result<String>> {
             let bytes = nib_vault::from_base64(data)?;
             vault.add_image(path, &bytes).map(|()| "null".into())
         }
+        ["free-image-path", path] => vault.free_image_path(path).map(|free| string(&free)),
         _ => return None,
     })
 }
@@ -133,6 +135,7 @@ fn kind(err: &Error) -> &'static str {
         Error::Conflict(_) => "conflict",
         Error::Unlisted(_) => "unlisted",
         Error::Unlinkable(_) => "unlinkable",
+        Error::NotAnImage(_) => "not-an-image",
         Error::Io(_) => "io",
     }
 }

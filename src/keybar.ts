@@ -11,8 +11,8 @@ import { iconButton } from "./path"
  * the note, where the thumbs already are, instead of up in the path bar.
  * It holds what is a key everywhere else and is only worth having while
  * typing: the inline marks, the start of a link, indent and outdent, a
- * line's heading, list item and task box, a link to an address, the date
- * and time, and undo and redo. All but undo
+ * line's heading, list item and task box, a link to an address, an image,
+ * the date and time, and undo and redo. All but undo
  * and redo scroll sideways when the screen is too narrow for them, and
  * those two stay at the right end, where they always are.
  *
@@ -64,6 +64,8 @@ interface Options {
   onTask: () => void
   /** Start a `[text](address)` link, which is four brackets of two kinds to type. */
   onWebLink: () => void
+  /** Put in an image, picked from those on the phone. */
+  onImage: () => void
   /** Write down the date and time now. */
   onDate: () => void
   /** Undo the last change, which is `Mod-Z` where there are keys. */
@@ -151,6 +153,7 @@ export function mountKeyBar(options: Options) {
     iconButton("list", "List", options.onList),
     iconButton("task", "Checkbox", options.onTask),
     iconButton("weblink", "Link to an address", options.onWebLink),
+    iconButton("image", "Insert image", options.onImage),
     iconButton("clock", "Date and time", options.onDate),
   )
 

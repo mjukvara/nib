@@ -84,6 +84,13 @@ paste, or deleting or moving the note, leaves the file where it is. On the phone
 keyboards cannot put one in themselves, such as from their own list of what was
 copied.
 
+On the phone, the picture button over the keyboard puts in an image that is there
+already, such as a photo. Android's own picker opens, and the image picked is copied
+beside the note as it is, under its own name without what a link or a file name
+cannot hold. When a file there has the name, the new one gets a number, as in
+`IMG_1 2.jpg`. The link goes in at the cursor, with the name as its text. A kind of
+image that nib cannot show, such as HEIC, is refused.
+
 The `[[links]]` to a note that is renamed or moved follow it. They name it by its
 title, or by its path when another note has the same title.
 

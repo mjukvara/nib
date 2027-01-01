@@ -23,7 +23,7 @@
  * front, and clears its crash log.
  * The screenshot it leaves is named at the end of the run.
  */
-import { createHash } from "node:crypto"
+import { createHash, randomBytes } from "node:crypto"
 import {
   copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, statSync,
   utimesSync, writeFileSync,
@@ -49,6 +49,9 @@ import {
   pageStill,
   pickedInPaletteIsRead,
   pastedImageIsSaved,
+  pickedImageIsSaved,
+  PICKED_SIDE,
+  squarePng,
   panelsCloseByTouch,
   panelsCloseOnBack,
   SAVE_LIMIT,
@@ -647,9 +650,45 @@ const pastedBytes = async (name: string) => {
   const path = `/sdcard/nib/notes/Daily/${name}`
   testNotes.add(path)
   const size = () =>
-    Number(Bun.spawnSync([ADB, "-s", DEVICE, "shell", "stat", "-c", "%s", path], { timeout: 20_000 }).stdout.toString()) || 0
+    Number(Bun.spawnSync([ADB, "-s", DEVICE, "shell", "stat", "-c", "%s", `"${path}"`], { timeout: 20_000 }).stdout.toString()) || 0
   await waitFor(path, SAVE_LIMIT / 1000, () => size() > 0).catch(() => {})
   return size()
+}
+/** A picture in the phone's own pictures, for `pickedInAndroid`. */
+const PICTURE = "IMG_nib_check.png"
+const PICTURE_FILE = `/sdcard/Pictures/${PICTURE}`
+testNotes.add(PICTURE_FILE)
+/** As many bytes as a large photo has, after the end of the PNG, where nothing reads them. */
+const PICTURE_PADDING = 12_000_000
+/** Puts it there, and says its number among the phone's media and its size. */
+const putPicture = async (page: Page) => {
+  const png = Buffer.concat([await squarePng(page, PICKED_SIDE), randomBytes(PICTURE_PADDING)])
+  const local = `${process.env.TMPDIR ?? "/tmp"}/${PICTURE}`
+  writeFileSync(local, png)
+  adb("push", local, PICTURE_FILE)
+  rmSync(local)
+  adb("shell", "content", "call", "--uri", "content://media", "--method", "scan_file", "--arg", PICTURE_FILE)
+  const row = () =>
+    adb("shell", "content", "query", "--uri", "content://media/external/images/media", "--projection", "_id:_display_name")
+      .split("\n")
+      .find((line) => line.includes(PICTURE))
+  await waitFor("the picture among the phone's media", 20, () => !!row())
+  return { id: Number(row()!.match(/_id=(\d+)/)![1]), size: png.length }
+}
+/** Presses the button that `press` does, and taps the picture in the picker Android brings up. */
+const pickedInAndroid = async (press: () => Promise<unknown>) => {
+  await press()
+  await waitFor("Android's picker", 20, () => !inFront())
+  let at: RegExpMatchArray | null = null
+  await waitFor(`${PICTURE} in Android's picker`, 30, () => {
+    const screen = Bun.spawnSync([ADB, "-s", DEVICE, "exec-out", "uiautomator", "dump", "/dev/tty"], { timeout: 20_000 })
+    const node = screen.stdout.toString().match(/<node [^>]*>/g)?.find((node) => node.includes(PICTURE))
+    at = node?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/) ?? null
+    return !!at
+  })
+  const [left, top, right, bottom] = at!.slice(1).map(Number) as [number, number, number, number]
+  adb("shell", "input", "tap", `${Math.round((left + right) / 2)}`, `${Math.round((top + bottom) / 2)}`)
+  await waitFor("nib in front again", 20, inFront)
 }
 /** Whether Android's own keyboard is up. */
 const keyboardShown = () => /mInputShown=true/.test(adb("shell", "dumpsys", "input_method"))
@@ -1080,6 +1119,14 @@ try {
         await newInChosenFolder(again.page, check, PLACED, "Daily", "in the app")
         // Into the note just made in Daily.
         await pastedImageIsSaved(again.page, check, pastedBytes, "in the app")
+        const picture = await putPicture(again.page)
+        await pickedImageIsSaved(again.page, check, { name: PICTURE, size: picture.size }, pickedInAndroid, pastedBytes, "in the app")
+        // As the photo picker, which Waydroid's Android does not use here, gives a photo.
+        const named = await again.page.evaluate(
+          ({ id, size }) => [window.nibAndroid!.photoName!(id, size), window.nibAndroid!.photoName!(id, size + 1)],
+          picture,
+        )
+        check(named[0] === PICTURE && !named[1], "and a photo's name is found by its number and size", JSON.stringify(named))
         // The palette's note, at the root, into the folder made above.
         await movedByTouch(again.page, check, MADE, "Daily", "in the app")
       }

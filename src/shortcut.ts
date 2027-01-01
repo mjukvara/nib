@@ -19,6 +19,8 @@ declare global {
       pinNote?(path: string, title: string): boolean
       /** How much of the page the keyboard covers now, in CSS pixels. */
       keyboard?(): number
+      /** What the photo of that number among the phone's media is called, if it has that size. */
+      photoName?(id: number, size: number): string | null
     }
   }
 }
