@@ -72,7 +72,7 @@ import { tagSyntax, taggedWith } from "./tags"
 import { OpenNotes } from "./openNotes"
 import { mountOverview, PREVIEW_CHARS } from "./overview"
 import { mountTabs, openTabs, pinnedTabs, showTabs, tabDeleted, tabRenamed } from "./tabs"
-import { imageMarkdown, imageName, onImagePaste, pickedName, pickImage, type PastedImage } from "./pasteImage"
+import { imageMarkdown, imageName, onImagePaste, pickedName, pickImage, safeName, type PastedImage } from "./pasteImage"
 import { mountPath, pathMargin, showModified, showPath } from "./path"
 import { cycleHeading, toggleList, toggleTask } from "./prefix"
 import { keyBarMargin, keyBarSpace, mountKeyBar, showHistory, showKeyBar } from "./keybar"
@@ -94,13 +94,17 @@ import {
   adoptSharedVault,
   android,
   beforeClosing,
+  chooseImage,
   chooseVault,
+  copyImage,
   Conflict,
   currentVault,
   desktop,
   addImage,
   freeImagePath,
+  hasFileDialog,
   imageUrl,
+  pickedImage,
   loadNote,
   openExternal,
   openVaultAt,
@@ -121,7 +125,7 @@ import {
 } from "./backend"
 import { zoomOnKeys } from "./zoom"
 import { steadyClick } from "./click"
-import { vaultPath } from "./vaultPath"
+import { urlTo, vaultPath } from "./vaultPath"
 import { wikiLink } from "./wikilink"
 import { mac, modHeld } from "./keys"
 
@@ -998,6 +1002,9 @@ async function showSwitcher() {
     recent: recentNotes().filter((note) => note !== openNotes.current),
     folders: vault.folders,
     onFolder: revealFolder,
+    // Only with a note showing to put it in.
+    commands:
+      openNotes.loaded === null || held ? [] : [{ name: "Insert image…", run: () => void insertPickedImage() }],
     onPick: (path, newTab) => void createNote(path, newTab),
     onClose: backToNote,
   })
@@ -1898,22 +1905,44 @@ async function pasteImage(image: PastedImage) {
   await putImage(note, name, imageMarkdown(name), image.bytes)
 }
 
-/** Ask for an image of the system's, and put a copy of it in the note showing, under its own name. */
+/** An image to save: what is in it, or the path of a file outside the vault to copy. */
+type ImageToSave = Promise<Blob> | { copyOf: string }
+
+/**
+ * Ask for an image with whatever the system has for it. Returns what to call it
+ * and what to save, or where it is in the vault already; null if none is picked.
+ */
+async function askForImage(): Promise<{ inside: string } | { name: string; image: ImageToSave } | null> {
+  if (!hasFileDialog) {
+    const file = await pickImage()
+    return file && { name: pickedName(file), image: Promise.resolve(file) }
+  }
+  const from = await chooseImage()
+  if (from === null) return null
+  const { name, inside } = await pickedImage(from)
+  return inside === null ? { name: safeName(name), image: { copyOf: from } } : { inside }
+}
+
+/**
+ * Ask for an image, and put it in the note showing: a copy of it, under its own
+ * name, or a link to where it is when that is in the vault.
+ */
 async function insertPickedImage() {
   const note = openNotes.loaded
   if (note === null || held) return
   const root = vaultRoot
   const now = vault.follow(note)
   try {
-    const file = await pickImage()
-    if (!file) return
-    const picked = pickedName(file)
+    const picked = await askForImage()
+    if (!picked) return
     const folder = folderOf(now())
-    const free = await freeImagePath(folder ? `${folder}/${picked}` : picked)
+    const path =
+      "inside" in picked ? picked.inside : await freeImagePath(folder ? `${folder}/${picked.name}` : picked.name)
     // A shortcut on the home screen can open another note over the picker.
     if (vaultRoot !== root || openNotes.loaded !== now() || held) throw new Error("its note is not showing any more")
-    const name = free.slice(free.lastIndexOf("/") + 1)
-    await putImage(now(), name, imageMarkdown(name, name), Promise.resolve(file))
+    const name = path.slice(path.lastIndexOf("/") + 1)
+    if ("inside" in picked) insertPasted(imageMarkdown(urlTo(now(), path), name))
+    else await putImage(now(), name, imageMarkdown(name, name), picked.image)
   } catch (err) {
     status(`the image was not saved: ${err instanceof Error ? err.message : err}`, "error")
   }
@@ -1928,22 +1957,23 @@ async function insertPickedImage() {
  * image could not be saved is taken out again, or said to be left when another
  * note is open by then.
  */
-async function putImage(note: string, name: string, link: string, image: Promise<Blob>) {
+async function putImage(note: string, name: string, link: string, image: ImageToSave) {
   const root = vaultRoot
   insertPasted(link)
   // From here on, as its turn can come long after a rename that was under way.
   const now = vault.follow(note)
   try {
     await changing(async () => {
-      const bytes = await image
+      const bytes = "copyOf" in image ? null : await image
       // Android gives an empty file for an image it can no longer read, such as
       // one since deleted by the app it was copied in.
-      if (!bytes.size) throw new Error("there is nothing in it")
+      if (bytes?.size === 0) throw new Error("there is nothing in it")
       // In turn with saves and moves, so that it goes beside the note where that is by then.
       await saves.change(async () => {
         const folder = folderOf(now())
         const path = folder ? `${folder}/${name}` : name
-        await addImage(path, bytes)
+        if ("copyOf" in image) await copyImage(image.copyOf, path)
+        else await addImage(path, bytes!)
         // Drawn before its file was there, it stays broken until asked for again,
         // and WebKit does not ask again for the address that just failed unless
         // it was taken away in between.

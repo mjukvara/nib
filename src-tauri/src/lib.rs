@@ -210,6 +210,26 @@ fn add_image(path: String, data: String, notes: State<'_, Notes>) -> Result<(), 
     change(&notes, |open| timed("add_image", || open.add_image(&path, &bytes))).map_err(fail)
 }
 
+/// An image picked in the system's file dialog.
+#[derive(Serialize)]
+struct PickedImage {
+    name: String,
+    /// Where it is in the vault, if it is in there.
+    inside: Option<String>,
+}
+
+#[tauri::command(async)]
+fn picked_image(path: PathBuf, notes: State<'_, Notes>) -> Result<PickedImage, String> {
+    let image = timed("picked_image", || vault(&notes).picked_image(&path)).map_err(fail)?;
+    Ok(PickedImage { name: image.name, inside: image.inside })
+}
+
+/// Copy an image picked outside the vault into it, as a new file.
+#[tauri::command(async)]
+fn copy_image(from: PathBuf, path: String, notes: State<'_, Notes>) -> Result<(), String> {
+    change(&notes, |open| timed("copy_image", || open.copy_image(&from, &path))).map_err(fail)
+}
+
 /// Show the note in the system's file manager, selected.
 ///
 /// The path is resolved here rather than passed in, so this cannot be used
@@ -845,6 +865,8 @@ commands![
     write_note,
     free_image_path,
     add_image,
+    picked_image,
+    copy_image,
     rename_note,
     rename_folder,
     delete_note,
@@ -1140,6 +1162,7 @@ mod tests {
         let vault = Vault::new(dir.join("vault"));
         vault.write("note.md", "see [[other]] #tag").unwrap();
         vault.create_folder("folder").unwrap();
+        std::fs::write(dir.join("picked.png"), "an image").unwrap();
         let app = mock_builder()
             .invoke_handler(handler())
             .build(mock_context(noop_assets()))

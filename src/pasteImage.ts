@@ -26,26 +26,36 @@ export function imageName(when: Date, extension: string): string {
   return `${stem}${sameStem > 1 ? `-${sameStem}` : ""}.${extension}`
 }
 
-/** The markdown that shows the image at `url`, which goes in `<…>` where it would otherwise end early. */
-export const imageMarkdown = (url: string, text = "") => `![${text}](${/[\s()]/.test(url) ? `<${url}>` : url})`
+/**
+ * The markdown that shows the image at `url`, which goes in `<…>` where it
+ * would otherwise end early. Backticks in the two would make code of what is
+ * between them.
+ */
+export function imageMarkdown(url: string, text = ""): string {
+  const address = url.replaceAll("`", "%60")
+  return `![${text.replace(/[[\]\\`]/g, "\\$&")}](${/[\s()]/.test(address) ? `<${address}>` : address})`
+}
 
 /**
- * What a picked file is called in the vault: its own name, without what the
- * link to it, or a file system it may be synced to, cannot hold.
+ * What a file picked in the page's file field is called in the vault: its own
+ * name, made safe.
  */
 export function pickedName({ name: given, type, size }: { name: string; type: string; size: number }): string {
   // Android's photo picker gives a photo's number for its name.
   const number = /^(\d+)\.\w+$/.exec(given)?.[1]
-  const name = (number && window.nibAndroid?.photoName?.(Number(number), size)) || given
-  const safe = name
-    .replace(/[\x00-\x1f\x7f"*/:<>?\\|[\]#%]/g, "-")
-    // The vault lists no name that starts with a dot.
-    .replace(/^[.\s]+/, "")
-    .trim()
+  const safe = safeName((number && window.nibAndroid?.photoName?.(Number(number), size)) || given)
   if (/[^.]\.\w+$/.test(safe)) return safe
   const extension = EXTENSIONS[type]
   return extension ? `${safe || "image"}.${extension}` : safe
 }
+
+/** `name` without what a link to the file, or a file system it may be synced to, cannot hold. */
+export const safeName = (name: string): string =>
+  name
+    .replace(/[\x00-\x1f\x7f"*/:<>?\\|[\]#%]/g, "-")
+    // The vault lists no name that starts with a dot.
+    .replace(/^[.\s]+/, "")
+    .trim()
 
 /**
  * Ask for an image with the system's own picker, or null when none is picked.

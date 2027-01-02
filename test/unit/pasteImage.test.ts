@@ -13,6 +13,8 @@ test("an address that would end the link early goes in angle brackets", () => {
   expect(imageMarkdown("a.png")).toBe("![](a.png)")
   expect(imageMarkdown("https://a.org/b_(c).png")).toBe("![](<https://a.org/b_(c).png>)")
   expect(imageMarkdown("a b.png", "a b.png")).toBe("![a b.png](<a b.png>)")
+  expect(imageMarkdown("a[1].png", "a[1].png")).toBe("![a\\[1\\].png](a[1].png)")
+  expect(imageMarkdown("a`b.png", "a`b.png")).toBe("![a\\`b.png](a%60b.png)")
 })
 
 test("a photo that Android's picker gives by its number gets its own name back", () => {

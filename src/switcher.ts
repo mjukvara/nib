@@ -100,6 +100,32 @@ export function rank(query: string, notes: string[], recent: string[] = []): str
     .map((entry) => entry.note)
 }
 
+/** Something the palette can do besides opening a note. */
+export interface Command {
+  name: string
+  run: () => void
+}
+
+/** Whether each word typed starts a word of the command's name. */
+function namesCommand(query: string, name: string): boolean {
+  const words = name.toLowerCase().split(" ")
+  return query.split(/\s+/).every((typed) => words.some((word) => word.startsWith(typed)))
+}
+
+/**
+ * Put the names of the commands that `query` names among `entries`, below each
+ * that has the query in it as it was typed. So a command never takes Enter from
+ * a note that was being typed, but is above those that only have its letters
+ * somewhere. None for an empty query, which is there for the recent notes.
+ */
+export function withCommands(query: string, entries: string[], commands: string[]): string[] {
+  const typed = query.trim().toLowerCase()
+  if (!typed) return entries
+  const named = commands.filter((name) => namesCommand(typed, name))
+  const at = entries.map((entry) => stripExtension(entry).toLowerCase().includes(typed)).lastIndexOf(true) + 1
+  return [...entries.slice(0, at), ...named, ...entries.slice(at)]
+}
+
 /**
  * What the palette lists for `query`: the notes, ranked, and once something
  * is typed, the folders among them, as `folder/`.
@@ -131,6 +157,8 @@ interface Options {
    */
   folders?: string[]
   onFolder?: (folder: string) => void
+  /** Offered once what is typed names them. */
+  commands?: Command[]
   /** Most recently opened first. The open note belongs elsewhere: see main. */
   recent: string[]
   /** What the field says while empty. */
@@ -157,6 +185,7 @@ export function openSwitcher({
   focus = true,
   folders = [],
   onFolder,
+  commands = [],
   onPick,
   onClose,
 }: Options) {
@@ -185,6 +214,8 @@ export function openSwitcher({
   // notes lists the vault's root as `/`, and that is a pick like any other.
   const offeredFolders = new Set(onFolder ? folders.map((folder) => `${folder}/`) : [])
 
+  const offeredCommands = new Map(commands.map(({ name, run }) => [name, run]))
+
   /** The path a bare query would create, when nothing matches it exactly. */
   const newNote = (query: string) =>
     create &&
@@ -194,7 +225,7 @@ export function openSwitcher({
 
   function render() {
     const query = input.value
-    matches = choices(query, notes, onFolder ? folders : [], recent)
+    matches = withCommands(query, choices(query, notes, onFolder ? folders : [], recent), [...offeredCommands.keys()])
     const creating = newNote(query)
     if (creating) matches = [...matches, creating]
     active = Math.min(active, Math.max(matches.length - 1, 0))
@@ -204,10 +235,11 @@ export function openSwitcher({
         const item = document.createElement("li")
         item.className = `nib-switcher-item${index === active ? " is-active" : ""}`
         item.textContent = stripExtension(note)
-        if (creating && note === creating) {
+        const kind = creating && note === creating ? "new" : offeredCommands.has(note) ? "command" : null
+        if (kind) {
           const hint = document.createElement("span")
           hint.className = "nib-switcher-hint"
-          hint.textContent = "new"
+          hint.textContent = kind
           item.appendChild(hint)
         }
         // Moving the pointer onto a row moves the highlight, so the mouse and
@@ -241,7 +273,10 @@ export function openSwitcher({
       return
     }
     dismiss()
-    if (note) onPick(note, newTab)
+    if (!note) return
+    const run = offeredCommands.get(note)
+    if (run) run()
+    else onPick(note, newTab)
   }
 
   function dismiss() {

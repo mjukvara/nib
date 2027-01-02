@@ -28,6 +28,15 @@ pub struct Index {
     pub folders: Vec<String>,
 }
 
+/// An image file picked anywhere on the disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PickedImage {
+    /// What the file is called.
+    pub name: String,
+    /// Where it is in the vault, with `/` separators, if it is in there.
+    pub inside: Option<String>,
+}
+
 #[derive(Debug)]
 pub enum Error {
     /// The path escaped the vault, or is not a note.
@@ -187,6 +196,37 @@ impl Vault {
             return Err(Error::Io(err));
         }
         Ok(())
+    }
+
+    /// What a note needs to know of the image file at `path`, an absolute
+    /// path, to show it: one in the vault is linked to, any other is copied.
+    pub fn picked_image(&self, path: &Path) -> Result<PickedImage> {
+        let name = check_image(path)?;
+        // As it was picked first: a folder in the vault can be a link to one
+        // outside, which the resolved path would be in.
+        let relative = match path.strip_prefix(&self.root) {
+            Ok(relative) => Some(relative.to_path_buf()),
+            Err(_) => {
+                let (path, root) = (fs::canonicalize(path)?, fs::canonicalize(&self.root)?);
+                path.strip_prefix(root).ok().map(Path::to_path_buf)
+            }
+        };
+        let inside = relative.map(|relative| {
+            let parts: Vec<_> = relative.iter().map(|part| part.to_string_lossy()).collect();
+            parts.join("/")
+        });
+        Ok(PickedImage { name, inside })
+    }
+
+    /// Put a copy of the image file at `from`, an absolute path, in the vault,
+    /// as `add_image` does.
+    pub fn copy_image(&self, from: &Path, relative: &str) -> Result<()> {
+        check_image(from)?;
+        let bytes = fs::read(from)?;
+        if bytes.is_empty() {
+            return Err(Error::Io(io::Error::new(io::ErrorKind::InvalidData, "there is nothing in it")));
+        }
+        self.add_image(relative, &bytes)
     }
 
     /// Resolve a folder inside the vault.
@@ -743,6 +783,16 @@ fn check_listed(relative: &str) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// The name of the file at `path`, refused unless it is an image's.
+fn check_image(path: &Path) -> Result<String> {
+    let name = path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+    let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
+    match image_type(extension) {
+        Some(_) => Ok(name),
+        None => Err(Error::NotAnImage(name)),
+    }
 }
 
 /// The media type of an image a note may show, by its extension. The dev
@@ -1308,6 +1358,56 @@ mod tests {
         assert!(matches!(f.vault.free_image_path("../a.png"), Err(Error::Rejected(_))));
         assert!(matches!(f.vault.free_image_path("trip/a.heic"), Err(Error::NotAnImage(_))));
         assert!(matches!(f.vault.free_image_path(".a.png"), Err(Error::Unlisted(_))));
+    }
+
+    #[test]
+    fn a_picked_image_is_told_to_be_in_the_vault_or_not() {
+        let f = Fixture::new("picked-image");
+        let outside = Fixture::new("picked-image-outside");
+        f.vault.add_image("trip/a.PNG", b"x").unwrap();
+        outside.vault.add_image("b.png", b"y").unwrap();
+        let (root, elsewhere) = (f.vault.root(), outside.vault.root());
+        let picked = |path: PathBuf| f.vault.picked_image(&path).unwrap();
+        let image = |name: &str, inside: Option<&str>| PickedImage {
+            name: name.to_string(),
+            inside: inside.map(str::to_string),
+        };
+
+        assert_eq!(picked(root.join("trip/a.PNG")), image("a.PNG", Some("trip/a.PNG")));
+        assert_eq!(picked(elsewhere.join("b.png")), image("b.png", None));
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::symlink;
+            // A folder of the vault that is really elsewhere, and the vault
+            // come to by another way than the one it was opened by.
+            symlink(elsewhere, root.join("linked")).unwrap();
+            assert_eq!(picked(root.join("linked/b.png")), image("b.png", Some("linked/b.png")));
+            symlink(root, elsewhere.join("vault")).unwrap();
+            assert_eq!(picked(elsewhere.join("vault/trip/a.PNG")), image("a.PNG", Some("trip/a.PNG")));
+        }
+        assert!(matches!(f.vault.picked_image(&elsewhere.join("b.heic")), Err(Error::NotAnImage(_))));
+        assert!(matches!(f.vault.picked_image(&elsewhere.join("gone.png")), Err(Error::Io(_))));
+    }
+
+    #[test]
+    fn a_picked_image_is_copied_whole_and_replaces_nothing() {
+        let f = Fixture::new("copy-image");
+        let outside = Fixture::new("copy-image-outside");
+        outside.vault.add_image("b.png", b"\x89PNG").unwrap();
+        outside.put("secret.md", "not an image");
+        let from = outside.vault.root().join("b.png");
+
+        f.vault.copy_image(&from, "trip/b.png").unwrap();
+        assert_eq!(f.vault.image("trip/b.png").unwrap().0, b"\x89PNG");
+        assert_eq!(fs::read(&from).unwrap(), b"\x89PNG");
+
+        assert!(matches!(f.vault.copy_image(&from, "trip/b.png"), Err(Error::Exists(_))));
+        let empty = outside.vault.root().join("empty.png");
+        fs::write(&empty, "").unwrap();
+        assert!(matches!(f.vault.copy_image(&empty, "empty.png"), Err(Error::Io(_))));
+        assert!(!f.vault.root().join("empty.png").exists());
+        let secret = outside.vault.root().join("secret.md");
+        assert!(matches!(f.vault.copy_image(&secret, "secret.png"), Err(Error::NotAnImage(_))));
     }
 
     #[test]

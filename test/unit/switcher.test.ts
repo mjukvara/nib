@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { choices, fuzzyScore, rank } from "../../src/switcher.ts"
+import { choices, fuzzyScore, rank, withCommands } from "../../src/switcher.ts"
 
 test("a query matches when its letters appear in order, in any case", () => {
   expect(fuzzyScore("tod", "TODO")).not.toBeNull()
@@ -95,4 +95,21 @@ test("a note wins the tie with a folder of the same name", () => {
   // A prefix, so neither gets the exact-match bonus and they really tie.
   expect(choices("tod", ["todo.md"], ["todo"])).toEqual(["todo.md", "todo/"])
   expect(choices("todo", ["todo.md"], ["todo"])).toEqual(["todo.md", "todo/"])
+})
+
+test("a command is offered once what is typed names it, below the notes with that in them", () => {
+  const INSERT = "Insert image…"
+  const offered = (query: string, ...entries: string[]) => withCommands(query, entries, [INSERT])
+  expect(offered("", "a.md")).toEqual(["a.md"])
+  expect(offered(" ", "a.md")).toEqual(["a.md"])
+  for (const query of ["ins", "image", "Insert im", "insert image "]) expect(offered(query)).toEqual([INSERT])
+  for (const query of ["nsert", "insert x", "images"]) expect(offered(query)).toEqual([])
+  // The last is not the image typed, only its letters in that order.
+  expect(offered("image", "Images.md", "Trip/image list.md", "Images/", "Italian marriage.md")).toEqual([
+    "Images.md",
+    "Trip/image list.md",
+    "Images/",
+    INSERT,
+    "Italian marriage.md",
+  ])
 })

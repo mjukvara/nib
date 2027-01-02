@@ -1343,6 +1343,20 @@ try {
     "a picked image of a kind nib cannot show is refused, with no link left",
     (await app.locator("#status").textContent()) ?? "",
   )
+  // The palette's command opens the same picker, which a browser allows only from a tap.
+  await app.locator('.nib-path-button[aria-label="Open a note"]').tap()
+  await app.locator(".nib-switcher-input").fill("image")
+  await pickFile("From the palette.png", "image/png")(() =>
+    app.locator(".nib-switcher-item", { hasText: "Insert image…" }).tap(),
+  )
+  const fromPalette = "![From the palette.png](<From the palette.png>)"
+  check(
+    await waitsOn(app).until(async () =>
+      (await app.evaluate(() => (window as any).__view.state.doc.toString() as string)).includes(fromPalette),
+    ),
+    "an image can be inserted from the palette by touch",
+    (await app.locator("#status").textContent()) ?? "",
+  )
 
   // As `check:android` opens it in the app too.
   await todaysNoteIsWritten(app, check, "on a phone")

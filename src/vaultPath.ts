@@ -2,6 +2,22 @@
 const ELSEWHERE = /^([a-z][a-z0-9+.-]*:|\/\/)/i
 
 /**
+ * The URL that leads from `note` to the file at `path` in the vault, relative
+ * as `vaultPath` reads it back.
+ */
+export function urlTo(note: string, path: string): string {
+  const from = note.split("/").slice(0, -1)
+  const to = path.split("/")
+  let shared = 0
+  while (shared < from.length && shared < to.length - 1 && from[shared] === to[shared]) shared++
+  const url = [...from.slice(shared).map(() => ".."), ...to.slice(shared)]
+    .join("/")
+    // What would end the path early or not be read as it is written.
+    .replace(/[%?#<>\\\x00-\x1f]/g, encodeURIComponent)
+  return ELSEWHERE.test(url) ? `./${url}` : url
+}
+
+/**
  * The vault path the URL of an image or a link names, from the note it is
  * written in, or null for one that leads elsewhere -- `https:`, `data:` and
  * the like.

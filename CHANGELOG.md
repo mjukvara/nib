@@ -17,6 +17,10 @@ two releases is under both.
 - A photo or another image on the phone can be put into a note, with the new button for it
   over the keyboard. Android's own picker opens, and the image is copied beside the note
   under its own name, such as `IMG_20270101_120000.jpg`, with a number when that is taken.
+- An image file can be put into a note on the desktop, with *Insert image…* in the `Mod-O`
+  palette: type "image" to find it. The image is copied beside the note under its own name,
+  or linked to where it is when it is in the vault already. The palette on the phone has it
+  too.
 
 ## 2026-12-31
 
