@@ -91,6 +91,11 @@ cannot hold. When a file there has the name, the new one gets a number, as in
 `IMG_1 2.jpg`. The link goes in at the cursor, with the name as its text. A kind of
 image that nib cannot show, such as HEIC, is refused.
 
+*Insert image…* in the `Mod-O` palette does the same on every platform, once a part
+of its name is typed, such as "image". Notes and folders with that in their names
+come first. On the desktop it opens the system's file dialog, and an image picked
+from inside the vault is linked to where it is rather than copied.
+
 The `[[links]]` to a note that is renamed or moved follow it. They name it by its
 title, or by its path when another note has the same title.
 

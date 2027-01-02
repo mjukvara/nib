@@ -4423,4 +4423,154 @@ try {
   }
 }
 
+// "Insert image…" in the palette asks for an image as the system does: with the
+// page's file field in a browser.
+{
+  const FOLDER = "Inserted here"
+  mkdirSync(`${VAULT}/${FOLDER}`)
+  writeFileSync(`${VAULT}/${FOLDER}/Pictures.md`, "before\n\nafter\n")
+  const context = await browser.newContext()
+  const app = await context.newPage()
+  const waits = waitsOn(app)
+  const text = (): Promise<string> => app.evaluate(() => (window as any).__view.state.doc.toString())
+  const rows = () => app.locator(".nib-switcher-item").allTextContents()
+  const named = (rows: string[]) => rows.filter((row) => row.startsWith("Insert image…"))
+  try {
+    await app.goto(`${APP_URL}#${encodeURIComponent(`${FOLDER}/Pictures.md`)}`)
+    await waits.until(async () => (await text()).startsWith("before"))
+    await app.evaluate((at) => {
+      const view = (window as any).__view
+      view.focus()
+      view.dispatch({ selection: { anchor: at } })
+    }, "before\n".length)
+    await app.keyboard.press("Control+o")
+    await app.waitForSelector(".nib-switcher-input:focus")
+    await waits.until(async () => (await rows()).length > 0)
+    const empty = await rows()
+    await app.keyboard.type("insert im")
+    await waits.until(async () => named(await rows()).length > 0)
+    check(
+      named(empty).length === 0 && named(await rows()).length === 1 && (await rows())[0]!.startsWith("Insert image…"),
+      "the palette offers to insert an image once that is typed, and not before",
+      JSON.stringify([empty.slice(0, 3), await rows()]),
+    )
+
+    const buffer = Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==",
+      "base64",
+    )
+    const [chooser] = await Promise.all([app.waitForEvent("filechooser"), app.keyboard.press("Enter")])
+    await chooser.setFiles({ name: "A dot.png", mimeType: "image/png", buffer })
+    const LINK = "![A dot.png](<A dot.png>)"
+    const file = `${VAULT}/${FOLDER}/A dot.png`
+    await waits.until(async () => existsSync(file) && readFileSync(file).equals(buffer))
+    await app.keyboard.type("!")
+    check(
+      (await text()) === `before\n${LINK}!\nafter\n` && readFileSync(file).equals(buffer),
+      "and picking it puts the image chosen beside the note, and its link at the cursor",
+      await text(),
+    )
+  } finally {
+    await context.close()
+    rmSync(`${VAULT}/${FOLDER}`, { recursive: true, force: true })
+  }
+}
+
+// The app on a desktop asks with the system's file dialog, which gives a path.
+// The page has a stand-in for the shell.
+{
+  const context = await browser.newContext()
+  const app = await context.newPage()
+  app.on("pageerror", (e) => pageErrors.push(`inserting an image: ${e}`))
+  await app.addInitScript(() => {
+    const shell = {
+      pick: null as string | null,
+      inside: null as string | null,
+      refuse: "",
+      filters: [] as string[],
+      copied: [] as string[],
+    }
+    const answers: Record<string, (args: any) => unknown> = {
+      current_vault: () => "/vault",
+      list_index: () => ({ notes: ["trip/day/a.md"], folders: ["trip", "trip/day"] }),
+      note_links: () => ({ links: {}, tags: {} }),
+      read_note: () => ({ text: "start", stamp: "1-1" }),
+      write_note: () => "1-1",
+      "plugin:dialog|open": ({ options }) => {
+        shell.filters = options.filters[0].extensions
+        return shell.pick
+      },
+      picked_image: ({ path }) => ({ name: path.split("/").pop(), inside: shell.inside }),
+      free_image_path: ({ path }) => path.replace(/(\.\w+)$/, " 2$1"),
+      copy_image: ({ from, path }) => {
+        if (shell.refuse) throw shell.refuse
+        shell.copied.push(`${from} to ${path}`)
+      },
+    }
+    Object.assign(window, {
+      __shell: shell,
+      __TAURI_INTERNALS__: {
+        metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main", windowLabel: "main" } },
+        transformCallback: () => 0,
+        convertFileSrc: (path: string) => path,
+        invoke: async (command: string, args: unknown) => answers[command]?.(args) ?? null,
+      },
+    })
+  })
+  const waits = waitsOn(app)
+  const text = (): Promise<string> => app.evaluate(() => (window as any).__view.state.doc.toString())
+  const copied = (): Promise<string[]> => app.evaluate(() => (window as any).__shell.copied)
+  const said = () => app.locator("#status").innerText()
+  /** Insert the image at `pick` with the palette, at the end of the note. */
+  const insert = async (shell: { pick: string | null; inside?: string; refuse?: string }) => {
+    await app.evaluate((shell) => {
+      Object.assign((window as any).__shell, { inside: null, refuse: "" }, shell)
+      const view = (window as any).__view
+      view.focus()
+      view.dispatch({ selection: { anchor: view.state.doc.length } })
+    }, shell)
+    await app.keyboard.press("Control+o")
+    await app.waitForSelector(".nib-switcher-input:focus")
+    await app.keyboard.type("insert")
+    await app.locator(".nib-switcher-item", { hasText: "Insert image…" }).click()
+  }
+  try {
+    await app.goto(`${APP_URL}#${encodeURIComponent("trip/day/a.md")}`)
+    await waits.until(async () => (await text()) === "start")
+
+    await insert({ pick: "/home/me/Beach #1.JPG" })
+    const COPY = "![Beach -1 2.JPG](<Beach -1 2.JPG>)"
+    await waits.until(async () => (await copied()).length === 1)
+    check(
+      (await text()) === `start${COPY}` && (await copied()).join() === "/home/me/Beach #1.JPG to trip/day/Beach -1 2.JPG",
+      "in the app, an image picked in the file dialog is copied beside the note and linked",
+      JSON.stringify([await text(), await copied()]),
+    )
+    const filters: string[] = await app.evaluate(() => (window as any).__shell.filters)
+    check(filters.includes("jpg") && filters.includes("JPG"), "the dialog shows images, whatever the case of their names", filters.join())
+
+    await insert({ pick: "/vault/trip/maps/50% b.png", inside: "trip/maps/50% b.png" })
+    const LINKED = `start${COPY}![50% b.png](<../maps/50%25 b.png>)`
+    check(
+      (await waits.until(async () => (await text()) === LINKED)) && (await copied()).length === 1,
+      "one that is in the vault already is linked to where it is, and not copied",
+      JSON.stringify([await text(), await copied()]),
+    )
+
+    await insert({ pick: "/home/me/b.png", refuse: "disk full" })
+    const refused = await waits.until(async () => (await said()) === "the image was not saved: disk full")
+    check(refused && (await text()) === LINKED, "one that cannot be copied leaves no link, and the status line says why", `${await said()}; ${await text()}`)
+
+    await insert({ pick: null })
+    await app.keyboard.type("!")
+    check(
+      (await waits.until(async () => (await text()) === `${LINKED}!`)) && (await copied()).length === 1,
+      "and a dialog that is dismissed inserts nothing, with the keyboard back in the note",
+      await text(),
+    )
+  } finally {
+    await context.close()
+  }
+}
+
 await finish()

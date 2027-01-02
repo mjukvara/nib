@@ -11,7 +11,7 @@ import type { Commands, Events } from "./backend"
  *
  * So the value has to be JSON as well as TypeScript. Each call meets a vault
  * at `<dir>/vault` that holds `note.md`, with the text "see [[other]] #tag",
- * and an empty `folder`. `<stamp>` stands for any stamp in an answer.
+ * and an empty `folder`, and has `<dir>/picked.png` beside it. `<stamp>` stands for any stamp in an answer.
  *
  * An argument that may be null needs a call whose answer differs from the one
  * null gives. The shell takes one it does not know the name of as null, and
@@ -59,6 +59,15 @@ export const samples = {
       { "args": { "path": "folder/a.png", "data": "iVBORw==" }, "returns": null },
       { "args": { "path": "a.png", "data": "not base64" }, "throws": "the image did not arrive whole" },
       { "args": { "path": "a.sh", "data": "iVBORw==" }, "throws": "nib cannot show this kind of image: a.sh" }
+    ],
+    "picked_image": [
+      { "args": { "path": "<dir>/picked.png" }, "returns": { "name": "picked.png", "inside": null } },
+      { "args": { "path": "<dir>/vault/folder/a.png" }, "returns": { "name": "a.png", "inside": "folder/a.png" } },
+      { "args": { "path": "<dir>/a.heic" }, "throws": "nib cannot show this kind of image: a.heic" }
+    ],
+    "copy_image": [
+      { "args": { "from": "<dir>/picked.png", "path": "folder/a.png" }, "returns": null },
+      { "args": { "from": "<dir>/vault/note.md", "path": "a.png" }, "throws": "nib cannot show this kind of image: note.md" }
     ],
     "rename_note": [{ "args": { "from": "note.md", "to": "new.md" }, "returns": null }],
     "rename_folder": [{ "args": { "from": "folder", "to": "new" }, "returns": null }],

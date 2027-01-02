@@ -73,6 +73,8 @@ export interface Commands {
   write_note(args: { path: string; text: string; expected: string | null; check: boolean }): string
   free_image_path(args: { path: string }): string
   add_image(args: { path: string; data: string }): void
+  picked_image(args: { path: string }): PickedImage
+  copy_image(args: { from: string; path: string }): void
   rename_note(args: { from: string; to: string }): void
   rename_folder(args: { from: string; to: string }): void
   delete_note(args: { path: string }): void
@@ -233,6 +235,38 @@ export async function addImage(path: string, image: Blob): Promise<void> {
     if (!res.ok) throw new Error(await res.text())
   })
 }
+
+/** An image file picked anywhere on the disk. */
+export interface PickedImage {
+  name: string
+  /** Its path in the vault, or null for one that is not in there. */
+  inside: string | null
+}
+
+/** Both cases, as the dialog on Linux tells `a.JPG` from `a.jpg`. */
+const IMAGE_FILES = ["png", "jpg", "jpeg", "gif", "webp", "avif", "svg", "bmp", "ico"].flatMap((extension) => [
+  extension,
+  extension.toUpperCase(),
+])
+
+/** Whether `chooseImage` has a dialog to ask with. Elsewhere the page's own file field asks. */
+export const hasFileDialog = desktop && !android
+
+/** Ask for an image with the system's file dialog. Returns its path, or null if the dialog was dismissed. */
+export function chooseImage(): Promise<string | null> {
+  return openDialog({
+    directory: false,
+    multiple: false,
+    title: "Insert image",
+    filters: [{ name: "Images", extensions: IMAGE_FILES }],
+  })
+}
+
+/** Look at the image at `path`, which `chooseImage` gave. Rejects for a kind nib cannot show. */
+export const pickedImage = (path: string): Promise<PickedImage> => invoke("picked_image", { path })
+
+/** Save a copy of the image at `from`, which `chooseImage` gave, as `addImage` does. */
+export const copyImage = (from: string, path: string): Promise<void> => invoke("copy_image", { from, path })
 
 /** Read by the browser rather than letter by letter here, which a large screenshot would be felt in. */
 function base64Of(blob: Blob): Promise<string> {
